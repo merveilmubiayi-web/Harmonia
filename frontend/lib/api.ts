@@ -1,0 +1,141 @@
+"use client";
+
+import { supabase } from "./supabase";
+import type {
+  AuditEvent,
+  ChatMessage,
+  Conversation,
+  Integration,
+  IntegrationStatus,
+  Member,
+  Mission,
+  MissionDetail,
+  MissionResult,
+  Organization,
+  PendingApproval,
+  Role,
+} from "./types";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+    this.name = "ApiError";
+  }
+}
+
+// Chaque appel relit la session en cours : après un rafraîchissement de jeton par
+// Supabase, on ne veut jamais envoyer un Authorization périmé.
+async function authedFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data.session) {
+    throw new ApiError(401, "Session expirée. Reconnectez-vous.");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/api/v1${path}`, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${data.session.access_token}`,
+        ...(init.headers || {}),
+      },
+    });
+  } catch {
+    throw new ApiError(0, "Impossible de joindre l'API. Le backend FastAPI est-il démarré ?");
+  }
+
+  if (!response.ok) {
+    let detail = response.statusText || `Erreur ${response.status}`;
+    try {
+      const body = await response.json();
+      if (typeof body?.detail === "string") detail = body.detail;
+    } catch {
+      // Le corps n'était pas du JSON : on garde le statusText.
+    }
+    throw new ApiError(response.status, detail);
+  }
+
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+export const api = {
+  me: () => authedFetch<{ id: string; email: string | null }>("/me"),
+
+  listOrganizations: () => authedFetch<Organization[]>("/organizations"),
+  createOrganization: (name: string) =>
+    authedFetch<Organization>("/organizations", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+  updateOrganization: (orgId: string, name: string) =>
+    authedFetch<Organization>(`/organizations/${orgId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    }),
+
+  listMembers: (orgId: string) => authedFetch<Member[]>(`/organizations/${orgId}/members`),
+  addMember: (orgId: string, email: string, role: Role) =>
+    authedFetch<Member>(`/organizations/${orgId}/members`, {
+      method: "POST",
+      body: JSON.stringify({ email, role }),
+    }),
+  updateMember: (orgId: string, userId: string, patch: { role?: Role; status?: "active" | "suspended" }) =>
+    authedFetch<Member>(`/organizations/${orgId}/members/${userId}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+
+  listConversations: (orgId: string) => authedFetch<Conversation[]>(`/organizations/${orgId}/conversations`),
+  createConversation: (orgId: string, title?: string) =>
+    authedFetch<Conversation>(`/organizations/${orgId}/conversations`, {
+      method: "POST",
+      body: JSON.stringify({ title: title && title.trim() ? title.trim() : "Nouvelle conversation" }),
+    }),
+
+  listMessages: (orgId: string, conversationId: string) =>
+    authedFetch<ChatMessage[]>(`/organizations/${orgId}/conversations/${conversationId}/messages`),
+  postMessage: (orgId: string, conversationId: string, content: string) =>
+    authedFetch<MissionResult>(`/organizations/${orgId}/conversations/${conversationId}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ content }),
+    }),
+
+  listApprovals: (orgId: string, status: PendingApproval["status"] = "pending") =>
+    authedFetch<PendingApproval[]>(`/organizations/${orgId}/approvals?status=${status}`),
+  decideApproval: (orgId: string, approvalId: string, decision: "approve" | "reject", note?: string) =>
+    authedFetch<MissionResult>(`/organizations/${orgId}/approvals/${approvalId}/decision`, {
+      method: "POST",
+      body: JSON.stringify({ decision, note: note || null }),
+    }),
+
+  auditLogs: (orgId: string, limit = 50) =>
+    authedFetch<AuditEvent[]>(`/organizations/${orgId}/audit-logs?limit=${limit}`),
+
+  listMissions: (orgId: string) => authedFetch<Mission[]>(`/organizations/${orgId}/missions`),
+  getMission: (orgId: string, missionId: string) =>
+    authedFetch<MissionDetail>(`/organizations/${orgId}/missions/${missionId}`),
+
+  listIntegrations: (orgId: string) => authedFetch<Integration[]>(`/organizations/${orgId}/integrations`),
+  createIntegration: (orgId: string, provider: string, secretReference?: string) =>
+    authedFetch<Integration>(`/organizations/${orgId}/integrations`, {
+      method: "POST",
+      body: JSON.stringify({ provider, secret_reference: secretReference || null }),
+    }),
+  updateIntegration: (
+    orgId: string,
+    integrationId: string,
+    patch: { status?: IntegrationStatus; secret_reference?: string }
+  ) =>
+    authedFetch<Integration>(`/organizations/${orgId}/integrations/${integrationId}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  deleteIntegration: (orgId: string, integrationId: string) =>
+    authedFetch<void>(`/organizations/${orgId}/integrations/${integrationId}`, { method: "DELETE" }),
+};

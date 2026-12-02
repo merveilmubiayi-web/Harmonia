@@ -1,0 +1,111 @@
+// Formes de données renvoyées par l'API FastAPI (backend/app/schemas.py, services/*).
+// Tenues à jour à la main : elles doivent correspondre à ce que le backend retourne.
+
+export type Role = "owner" | "admin" | "member" | "approver";
+export type MemberStatus = "active" | "invited" | "suspended";
+
+export interface Organization {
+  id: string;
+  name: string;
+  created_at: string;
+  role: Role;
+}
+
+export interface Member {
+  user_id: string;
+  email: string;
+  role: Role;
+  status: MemberStatus;
+  created_at: string;
+}
+
+export interface Conversation {
+  id: string;
+  title: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type MessageRole = "user" | "assistant" | "agent" | "system";
+
+export interface ChatMessage {
+  id: string;
+  role: MessageRole;
+  agent_key: string | null;
+  content: string;
+  created_at: string;
+}
+
+export type MissionStatus = "queued" | "running" | "waiting_approval" | "completed" | "failed" | "cancelled";
+export type TaskStatus = MissionStatus;
+
+export interface Mission {
+  id: string;
+  conversation_id: string | null;
+  title: string;
+  objective?: string;
+  status: MissionStatus;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Task {
+  id: string;
+  agent_key: string;
+  title: string;
+  status: TaskStatus;
+  position: number;
+  created_at: string;
+  input?: { instruction?: string; action?: string } | null;
+  output?: Record<string, unknown> | null;
+}
+
+export interface MissionDetail {
+  mission: Mission;
+  tasks: Task[];
+  pending_approvals: PendingApproval[];
+}
+
+export interface PendingApproval {
+  id: string;
+  task_id: string;
+  mission_id?: string;
+  agent_key?: string;
+  task_title?: string;
+  action_summary: string;
+  status: "pending" | "approved" | "rejected" | "expired";
+  requested_by?: string;
+  decided_by?: string | null;
+  decision_note?: string | null;
+  created_at: string;
+  decided_at?: string | null;
+}
+
+export interface MissionResult {
+  mission: Mission;
+  message: string;
+  tasks: Task[];
+  pending_approvals: PendingApproval[];
+  planner_mode: string | null;
+}
+
+export type IntegrationStatus = "not_configured" | "connected" | "error" | "disconnected";
+
+export interface Integration {
+  id: string;
+  provider: string;
+  status: IntegrationStatus;
+  secret_reference: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AuditEvent {
+  id: string;
+  actor_id: string | null;
+  event_type: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+}

@@ -1,0 +1,221 @@
+"""Routes HTTP de l'API v1. Toutes les routes métier sont authentifiées et scopées par organisation."""
+
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+
+from app.access import require_capability
+from app.agents.base import LLMClient
+from app.agents.llm import get_llm
+from app.audit import list_events
+from app.auth import AuthUser, get_current_user
+from app.db import get_conn
+from app.permissions import Capability
+from app.schemas import (
+    ApprovalDecision,
+    ConversationCreate,
+    IntegrationCreate,
+    IntegrationUpdate,
+    MemberAdd,
+    MemberUpdate,
+    MessageCreate,
+    OrganizationCreate,
+    OrganizationUpdate,
+)
+from app.services import approvals as approval_service
+from app.services import conversations as conversation_service
+from app.services import integrations as integration_service
+from app.services import missions as mission_service
+from app.services import organizations as organization_service
+
+router = APIRouter()
+
+ApprovalStatus = Literal["pending", "approved", "rejected", "expired"]
+
+
+@router.get("/me")
+def read_me(user: AuthUser = Depends(get_current_user)) -> dict:
+    return {"id": str(user.id), "email": user.email}
+
+
+# ----- organisations et membres -----
+
+@router.get("/organizations")
+def list_my_organizations(user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> list[dict]:
+    return organization_service.list_organizations(conn, user)
+
+
+@router.post("/organizations", status_code=201)
+def create_organization(
+    payload: OrganizationCreate,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    return organization_service.create_organization(conn, user, payload.name)
+
+
+@router.patch("/organizations/{organization_id}")
+def update_organization(
+    organization_id: UUID,
+    payload: OrganizationUpdate,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    return organization_service.update_organization(conn, user, organization_id, payload.name)
+
+
+@router.get("/organizations/{organization_id}/members")
+def list_members(organization_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> list[dict]:
+    return organization_service.list_members(conn, user, organization_id)
+
+
+@router.post("/organizations/{organization_id}/members", status_code=201)
+def add_member(
+    organization_id: UUID,
+    payload: MemberAdd,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    return organization_service.add_member(conn, user, organization_id, payload)
+
+
+@router.patch("/organizations/{organization_id}/members/{target_user_id}")
+def update_member(
+    organization_id: UUID,
+    target_user_id: UUID,
+    payload: MemberUpdate,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    return organization_service.update_member(conn, user, organization_id, target_user_id, payload)
+
+
+# ----- conversations et messages -----
+
+@router.get("/organizations/{organization_id}/conversations")
+def list_conversations(organization_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> list[dict]:
+    return conversation_service.list_conversations(conn, user, organization_id)
+
+
+@router.post("/organizations/{organization_id}/conversations", status_code=201)
+def create_conversation(
+    organization_id: UUID,
+    payload: ConversationCreate,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    return conversation_service.create_conversation(conn, user, organization_id, payload.title)
+
+
+@router.get("/organizations/{organization_id}/conversations/{conversation_id}/messages")
+def list_messages(
+    organization_id: UUID,
+    conversation_id: UUID,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> list[dict]:
+    return conversation_service.list_messages(conn, user, organization_id, conversation_id)
+
+
+@router.post("/organizations/{organization_id}/conversations/{conversation_id}/messages", status_code=201)
+def post_message(
+    organization_id: UUID,
+    conversation_id: UUID,
+    payload: MessageCreate,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+    llm: LLMClient | None = Depends(get_llm),
+) -> dict:
+    return conversation_service.post_message(conn, user, organization_id, conversation_id, payload.content, llm)
+
+
+# ----- missions, approbations, audit -----
+
+@router.get("/organizations/{organization_id}/missions")
+def list_missions(organization_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> list[dict]:
+    require_capability(conn, user, organization_id, Capability.MISSION_READ)
+    return mission_service.list_missions(conn, organization_id)
+
+
+@router.get("/organizations/{organization_id}/missions/{mission_id}")
+def get_mission(
+    organization_id: UUID,
+    mission_id: UUID,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    require_capability(conn, user, organization_id, Capability.MISSION_READ)
+    return mission_service.get_mission_detail(conn, organization_id=organization_id, mission_id=mission_id)
+
+
+@router.get("/organizations/{organization_id}/approvals")
+def list_approvals(
+    organization_id: UUID,
+    status: ApprovalStatus = "pending",
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> list[dict]:
+    return approval_service.list_approvals(conn, user, organization_id, status)
+
+
+@router.post("/organizations/{organization_id}/approvals/{approval_id}/decision")
+def decide_approval(
+    organization_id: UUID,
+    approval_id: UUID,
+    payload: ApprovalDecision,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+    llm: LLMClient | None = Depends(get_llm),
+) -> dict:
+    return approval_service.decide_approval(
+        conn, user, organization_id, approval_id, payload.decision, payload.note, llm
+    )
+
+
+@router.get("/organizations/{organization_id}/integrations")
+def list_integrations(
+    organization_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)
+) -> list[dict]:
+    return integration_service.list_integrations(conn, user, organization_id)
+
+
+@router.post("/organizations/{organization_id}/integrations", status_code=201)
+def create_integration(
+    organization_id: UUID,
+    payload: IntegrationCreate,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    return integration_service.create_integration(conn, user, organization_id, payload)
+
+
+@router.patch("/organizations/{organization_id}/integrations/{integration_id}")
+def update_integration(
+    organization_id: UUID,
+    integration_id: UUID,
+    payload: IntegrationUpdate,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    return integration_service.update_integration(conn, user, organization_id, integration_id, payload)
+
+
+@router.delete("/organizations/{organization_id}/integrations/{integration_id}", status_code=204)
+def delete_integration(
+    organization_id: UUID,
+    integration_id: UUID,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> None:
+    integration_service.delete_integration(conn, user, organization_id, integration_id)
+
+
+@router.get("/organizations/{organization_id}/audit-logs")
+def get_audit_logs(
+    organization_id: UUID,
+    limit: int = Query(default=50, ge=1, le=200),
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> list[dict]:
+    return list_events(conn, user, organization_id, limit)

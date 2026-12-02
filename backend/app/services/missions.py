@@ -1,0 +1,173 @@
+"""Persistance des missions, tâches et demandes d'approbation.
+
+Ce module ne contient aucune règle de décision : il lit et écrit, les règles sont dans
+l'orchestrateur et dans les services d'approbation.
+"""
+
+from uuid import UUID
+
+from fastapi import HTTPException
+from psycopg import Connection
+from psycopg.types.json import Jsonb
+
+
+def _json(value: dict | None):
+    return Jsonb(value) if value is not None else None
+
+
+def insert_mission(
+    conn: Connection,
+    *,
+    organization_id: UUID,
+    conversation_id: UUID | None,
+    created_by: UUID,
+    title: str,
+    objective: str,
+) -> dict:
+    return conn.execute(
+        """
+        insert into public.missions (organization_id, conversation_id, created_by, title, objective, status)
+        values (%s, %s, %s, %s, %s, 'running')
+        returning id, organization_id, conversation_id, title, objective, status, created_at
+        """,
+        (organization_id, conversation_id, created_by, title, objective),
+    ).fetchone()
+
+
+def lock_mission(conn: Connection, *, organization_id: UUID, mission_id: UUID) -> dict:
+    row = conn.execute(
+        """
+        select id, objective, status
+        from public.missions
+        where id = %s and organization_id = %s
+        for update
+        """,
+        (mission_id, organization_id),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Mission introuvable")
+    return row
+
+
+def set_mission_status(conn: Connection, *, mission_id: UUID, status: str) -> None:
+    conn.execute("update public.missions set status = %s where id = %s", (status, mission_id))
+
+
+def insert_task(
+    conn: Connection,
+    *,
+    organization_id: UUID,
+    mission_id: UUID,
+    position: int,
+    agent_key: str,
+    title: str,
+    instruction: str,
+    action: str,
+    status: str,
+    output: dict | None = None,
+) -> dict:
+    return conn.execute(
+        """
+        insert into public.tasks (organization_id, mission_id, position, agent_key, title, input, output, status)
+        values (%s, %s, %s, %s, %s, %s, %s, %s)
+        returning id, agent_key, title, status
+        """,
+        (
+            organization_id,
+            mission_id,
+            position,
+            agent_key,
+            title,
+            Jsonb({"instruction": instruction, "action": action}),
+            _json(output),
+            status,
+        ),
+    ).fetchone()
+
+
+def set_task_state(conn: Connection, *, task_id: UUID, status: str, output: dict | None) -> None:
+    conn.execute(
+        "update public.tasks set status = %s, output = %s where id = %s",
+        (status, _json(output), task_id),
+    )
+
+
+def list_tasks(conn: Connection, mission_id: UUID) -> list[dict]:
+    return conn.execute(
+        """
+        select id, agent_key, title, status, input, output, position, created_at
+        from public.tasks
+        where mission_id = %s
+        order by position, created_at
+        """,
+        (mission_id,),
+    ).fetchall()
+
+
+def insert_approval(
+    conn: Connection,
+    *,
+    organization_id: UUID,
+    task_id: UUID,
+    requested_by: UUID,
+    action_summary: str,
+) -> UUID:
+    row = conn.execute(
+        """
+        insert into public.approvals (organization_id, task_id, requested_by, action_summary)
+        values (%s, %s, %s, %s)
+        returning id
+        """,
+        (organization_id, task_id, requested_by, action_summary),
+    ).fetchone()
+    return row["id"]
+
+
+def latest_approval(conn: Connection, task_id: UUID) -> dict | None:
+    return conn.execute(
+        """
+        select id, status, decision_note
+        from public.approvals
+        where task_id = %s
+        order by created_at desc
+        limit 1
+        """,
+        (task_id,),
+    ).fetchone()
+
+
+def get_mission_detail(conn: Connection, *, organization_id: UUID, mission_id: UUID) -> dict:
+    mission = conn.execute(
+        """
+        select id, conversation_id, title, objective, status, created_by, created_at, updated_at
+        from public.missions
+        where id = %s and organization_id = %s
+        """,
+        (mission_id, organization_id),
+    ).fetchone()
+    if mission is None:
+        raise HTTPException(status_code=404, detail="Mission introuvable")
+    pending = conn.execute(
+        """
+        select a.id, a.task_id, a.action_summary, a.status, a.created_at
+        from public.approvals a
+        join public.tasks t on t.id = a.task_id
+        where t.mission_id = %s and a.status = 'pending'
+        order by a.created_at
+        """,
+        (mission_id,),
+    ).fetchall()
+    return {"mission": mission, "tasks": list_tasks(conn, mission_id), "pending_approvals": pending}
+
+
+def list_missions(conn: Connection, organization_id: UUID, limit: int = 50) -> list[dict]:
+    return conn.execute(
+        """
+        select id, conversation_id, title, status, created_by, created_at, updated_at
+        from public.missions
+        where organization_id = %s
+        order by created_at desc
+        limit %s
+        """,
+        (organization_id, limit),
+    ).fetchall()

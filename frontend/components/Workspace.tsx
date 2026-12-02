@@ -1,0 +1,219 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import { api, ApiError } from "@/lib/api";
+import type { Conversation, Organization } from "@/lib/types";
+import { useAuth } from "@/app/providers";
+import { ChatPanel } from "./ChatPanel";
+import { ApprovalsPanel } from "./ApprovalsPanel";
+import { MembersPanel } from "./MembersPanel";
+import { MissionsPanel } from "./MissionsPanel";
+import { SettingsPanel } from "./SettingsPanel";
+
+type Tab = "chat" | "approvals" | "members" | "missions" | "settings";
+
+export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; onLeaveOrg: () => void }) {
+  const { signOut } = useAuth();
+  const [org, setOrg] = useState(initialOrg);
+  const canManageOrg = org.role === "owner" || org.role === "admin";
+  const [tab, setTab] = useState<Tab>("chat");
+  const [conversations, setConversations] = useState<Conversation[] | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [newTitle, setNewTitle] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pendingCount, setPendingCount] = useState(0);
+
+  async function refreshConversations(selectAfter?: string) {
+    try {
+      const list = await api.listConversations(org.id);
+      setConversations(list);
+      if (selectAfter) {
+        setSelectedId(selectAfter);
+      } else if (!selectedId && list.length > 0) {
+        setSelectedId(list[0].id);
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Chargement des conversations impossible.");
+    }
+  }
+
+  useEffect(() => {
+    refreshConversations();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [org.id]);
+
+  async function handleNewConversation(event: FormEvent) {
+    event.preventDefault();
+    try {
+      const conv = await api.createConversation(org.id, newTitle);
+      setNewTitle("");
+      setConversations((prev) => [conv, ...(prev || [])]);
+      setSelectedId(conv.id);
+      setTab("chat");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Création impossible.");
+    }
+  }
+
+  const selectedConversation = conversations?.find((c) => c.id === selectedId) || null;
+
+  return (
+    <div style={{ display: "flex", height: "100vh" }}>
+      <aside
+        className="scrollbar-thin"
+        style={{
+          width: 280,
+          borderRight: "1px solid var(--border-soft)",
+          display: "flex",
+          flexDirection: "column",
+          background: "var(--bg-sunken)",
+        }}
+      >
+        <div style={{ padding: "20px 20px 16px", borderBottom: "1px solid var(--border-soft)" }}>
+          <div style={{ fontSize: 11, color: "var(--accent-strong)", letterSpacing: 1 }}>HARMONIA</div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 4 }}>
+            <strong style={{ fontSize: 16 }}>{org.name}</strong>
+          </div>
+          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+            <button className="btn btn-ghost" style={{ fontSize: 12, padding: "5px 10px" }} onClick={onLeaveOrg}>
+              Changer
+            </button>
+            <button className="btn btn-ghost" style={{ fontSize: 12, padding: "5px 10px" }} onClick={() => signOut()}>
+              Déconnexion
+            </button>
+          </div>
+        </div>
+
+        <nav style={{ display: "flex", flexDirection: "column", padding: 12, gap: 4 }}>
+          <TabButton active={tab === "chat"} onClick={() => setTab("chat")} label="Conversations" />
+          <TabButton
+            active={tab === "approvals"}
+            onClick={() => setTab("approvals")}
+            label="Validations"
+            badge={pendingCount}
+          />
+          <TabButton active={tab === "members"} onClick={() => setTab("members")} label="Membres" />
+          <TabButton active={tab === "missions"} onClick={() => setTab("missions")} label="Missions" />
+          {canManageOrg && (
+            <TabButton active={tab === "settings"} onClick={() => setTab("settings")} label="Paramètres" />
+          )}
+        </nav>
+
+        {tab === "chat" && (
+          <div style={{ flex: 1, overflowY: "auto", padding: "0 12px 12px", display: "flex", flexDirection: "column", gap: 4 }}>
+            <form onSubmit={handleNewConversation} style={{ display: "flex", gap: 6, padding: "4px 0 10px" }}>
+              <input
+                placeholder="Nouvelle conversation…"
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                style={{
+                  flex: 1,
+                  background: "var(--bg-raised)",
+                  border: "1px solid var(--border)",
+                  borderRadius: 6,
+                  padding: "8px 10px",
+                  fontSize: 13.5,
+                }}
+              />
+              <button type="submit" className="btn" style={{ fontSize: 13, padding: "8px 10px" }}>
+                +
+              </button>
+            </form>
+            {conversations === null ? (
+              <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Chargement…</p>
+            ) : (
+              conversations.map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => setSelectedId(c.id)}
+                  className="btn-ghost"
+                  style={{
+                    textAlign: "left",
+                    border: 0,
+                    borderRadius: 6,
+                    padding: "9px 10px",
+                    background: c.id === selectedId ? "var(--bg-raised)" : "transparent",
+                    color: "var(--text)",
+                    fontSize: 13.5,
+                  }}
+                >
+                  {c.title}
+                </button>
+              ))
+            )}
+          </div>
+        )}
+      </aside>
+
+      <main style={{ flex: 1, minWidth: 0 }}>
+        {error && (
+          <div style={{ padding: "16px 24px 0" }}>
+            <div className="error-banner">{error}</div>
+          </div>
+        )}
+
+        {tab === "chat" &&
+          (selectedConversation ? (
+            <ChatPanel orgId={org.id} conversation={selectedConversation} onApprovalsPending={setPendingCount} />
+          ) : (
+            <div style={{ padding: 24, color: "var(--text-muted)" }}>
+              Créez une conversation pour commencer à donner des missions à ATLAS.
+            </div>
+          ))}
+        {tab === "approvals" && <ApprovalsPanel orgId={org.id} onCountChange={setPendingCount} />}
+        {tab === "members" && <MembersPanel orgId={org.id} />}
+        {tab === "missions" && <MissionsPanel orgId={org.id} />}
+        {tab === "settings" && canManageOrg && (
+          <SettingsPanel org={org} onOrgRenamed={(name) => setOrg((prev) => ({ ...prev, name }))} />
+        )}
+      </main>
+    </div>
+  );
+}
+
+function TabButton({
+  active,
+  onClick,
+  label,
+  badge,
+}: {
+  active: boolean;
+  onClick: () => void;
+  label: string;
+  badge?: number;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        textAlign: "left",
+        border: 0,
+        borderRadius: 6,
+        padding: "9px 10px",
+        background: active ? "var(--bg-raised)" : "transparent",
+        color: active ? "var(--text)" : "var(--text-muted)",
+        fontSize: 13.5,
+        fontWeight: active ? 600 : 400,
+      }}
+    >
+      <span>{label}</span>
+      {!!badge && (
+        <span
+          style={{
+            background: "var(--accent)",
+            color: "var(--accent-ink)",
+            borderRadius: 999,
+            fontSize: 11,
+            padding: "1px 7px",
+            fontWeight: 600,
+          }}
+        >
+          {badge}
+        </span>
+      )}
+    </button>
+  );
+}

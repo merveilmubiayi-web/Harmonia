@@ -1,0 +1,463 @@
+"""ATLAS : graphe LangGraph de traitement d'une mission.
+
+L'état d'une mission vit dans PostgreSQL, pas en mémoire. Une mission peut donc
+attendre une validation humaine, puis être reprise par une autre requête.
+
+    START ──(nouvelle mission)──> plan ──> execute ──> finish ──> END
+          └────────(reprise)───────────> execute ──> finish ──> END
+
+- plan    : établit le plan, refuse les agents non autorisés pour le rôle, crée les tâches.
+- execute : exécute les tâches dans l'ordre. Une action sensible produit un brouillon,
+            crée une approbation et met la mission en pause. Une approbation accordée
+            ne déclenche aucune action externe tant qu'aucun connecteur n'existe.
+- finish  : statut final, synthèse et journal.
+"""
+
+import json
+import logging
+from dataclasses import dataclass
+from typing import Any, TypedDict
+from uuid import UUID
+
+from fastapi import HTTPException
+from langgraph.graph import END, START, StateGraph
+from psycopg import Connection
+
+from app.agents.base import AgentOutput, LLMClient, LLMNotConfiguredError
+from app.agents.specialists import AGENT_SPECS, run_agent
+from app.audit import record_event
+from app.auth import AuthUser
+from app.orchestrator.planner import build_plan
+from app.permissions import Role, can_use_agent, requires_approval
+from app.services import missions as mission_db
+
+logger = logging.getLogger(__name__)
+
+TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
+STATUS_LABELS = {
+    "queued": "en file",
+    "running": "en cours",
+    "waiting_approval": "en attente de validation",
+    "completed": "terminée",
+    "failed": "en échec",
+    "cancelled": "annulée",
+}
+
+SYNTHESIS_PROMPT = """[SYNTHESE]
+Tu es ATLAS, l'orchestrateur de AI TEAM. Rédige la réponse finale destinée à l'utilisateur, en français.
+Appuie-toi uniquement sur les résultats fournis. Mentionne les tâches en échec, les données manquantes
+et les actions en attente de validation ou non exécutées. N'invente aucun chiffre ni aucune source.
+Réponds uniquement avec un JSON : {"message": "..."}"""
+
+NOT_EXECUTED_REASON = (
+    "Aucun connecteur d'exécution n'est configuré pour cette action. "
+    "L'approbation est enregistrée, mais l'action n'a pas été exécutée."
+)
+
+
+class MissionState(TypedDict, total=False):
+    mission_id: str
+    objective: str
+    resume: bool
+    paused: bool
+    planner_mode: str
+    message: str
+    final_status: str
+
+
+@dataclass(frozen=True)
+class MissionContext:
+    conn: Connection
+    organization_id: UUID
+    actor: AuthUser
+    actor_role: Role
+    llm: LLMClient | None
+
+
+# ---------- utilitaires ----------
+
+def _set_task(ctx: MissionContext, mission_id: UUID, task: dict, status: str, output: dict | None) -> None:
+    mission_db.set_task_state(ctx.conn, task_id=task["id"], status=status, output=output)
+    record_event(
+        ctx.conn,
+        ctx.organization_id,
+        ctx.actor.id,
+        "task.status_changed",
+        {"mission_id": str(mission_id), "task_id": str(task["id"]), "agent_key": task["agent_key"], "status": status},
+    )
+
+
+def _call_agent(
+    ctx: MissionContext,
+    agent_key: str,
+    instruction: str,
+    previous: list[dict],
+) -> tuple[AgentOutput | None, dict | None]:
+    try:
+        return run_agent(agent_key, instruction, previous, ctx.llm), None
+    except LLMNotConfiguredError as exc:
+        return None, {"error": "llm_non_configure", "message": str(exc)}
+    except Exception as exc:
+        # Une erreur d'agent ne fait pas tomber la mission : elle est enregistrée et visible.
+        logger.error("Échec de l'agent %s (%s)", agent_key, type(exc).__name__)
+        return None, {"error": "erreur_agent", "message": f"L'agent a échoué ({type(exc).__name__})."}
+
+
+def _previous_results(ctx: MissionContext, mission_id: UUID) -> list[dict]:
+    results: list[dict] = []
+    for task in mission_db.list_tasks(ctx.conn, mission_id):
+        output = task["output"] or {}
+        if task["status"] == "completed":
+            entry: dict[str, Any] = {
+                "agent": task["agent_key"],
+                "titre": task["title"],
+                "statut": "terminee",
+                "resultat": output.get("draft", output),
+            }
+            if "execution" in output:
+                entry["execution"] = output["execution"]
+            results.append(entry)
+        elif task["status"] == "failed":
+            results.append({
+                "agent": task["agent_key"],
+                "titre": task["title"],
+                "statut": "echec",
+                "erreur": output.get("message", ""),
+            })
+    return results
+
+
+def _draft_summary(task: dict) -> str:
+    output = task["output"] or {}
+    draft = output.get("draft") or {}
+    return (draft.get("summary") or output.get("message") or task["title"]).strip()
+
+
+# ---------- nœuds du graphe ----------
+
+def _plan_node(ctx: MissionContext, state: MissionState) -> dict:
+    # build_plan() peut appeler le LLM (planification). À cet instant, la connexion est
+    # inactive : start_mission() a déjà validé la création de la mission avant d'invoquer
+    # le graphe, donc aucun verrou n'est tenu pendant cet appel.
+    mission_id = UUID(state["mission_id"])
+    planned, mode = build_plan(state["objective"], ctx.llm)
+    for position, item in enumerate(planned):
+        common = dict(
+            organization_id=ctx.organization_id,
+            mission_id=mission_id,
+            position=position,
+            agent_key=item.agent_key,
+            title=item.title,
+            instruction=item.instruction,
+            action=item.action,
+        )
+        if not can_use_agent(ctx.actor_role, item.agent_key):
+            mission_db.insert_task(
+                ctx.conn,
+                **common,
+                status="cancelled",
+                output={"error": "permission_refusee", "message": "Votre rôle ne permet pas d'utiliser cet agent."},
+            )
+            record_event(
+                ctx.conn,
+                ctx.organization_id,
+                ctx.actor.id,
+                "agent.permission_denied",
+                {"mission_id": str(mission_id), "agent_key": item.agent_key},
+            )
+        else:
+            mission_db.insert_task(ctx.conn, **common, status="queued")
+    # La liste des tâches est enregistrée avant la première tâche exécutée : si la
+    # connexion est interrompue juste après, la mission a un plan durable à reprendre,
+    # plutôt qu'un statut "running" sans aucune tâche.
+    ctx.conn.commit()
+    return {"planner_mode": mode}
+
+
+def _still_waiting(ctx: MissionContext, mission_id: UUID, task: dict) -> bool:
+    """Retourne True si la tâche attend encore une décision humaine.
+
+    Aucun appel IA ici : la mise à jour est validée immédiatement, par cohérence avec
+    le reste du nœud et pour ne pas faire grossir une transaction pour rien.
+    """
+    approval = mission_db.latest_approval(ctx.conn, task["id"])
+    if approval is None:
+        _set_task(ctx, mission_id, task, "failed", {
+            "error": "approbation_manquante",
+            "message": "Aucune demande d'approbation n'est associée à cette tâche.",
+        })
+        ctx.conn.commit()
+        return False
+    if approval["status"] == "pending":
+        return True
+    draft = (task["output"] or {}).get("draft")
+    if approval["status"] == "approved":
+        _set_task(ctx, mission_id, task, "completed", {
+            "draft": draft,
+            "execution": {"executed": False, "reason": NOT_EXECUTED_REASON},
+        })
+    else:
+        _set_task(ctx, mission_id, task, "cancelled", {
+            "draft": draft,
+            "decision": approval["status"],
+            "note": approval["decision_note"],
+        })
+    ctx.conn.commit()
+    return False
+
+
+def _request_approval(
+    ctx: MissionContext,
+    mission_id: UUID,
+    task: dict,
+    instruction: str,
+    action: str,
+    previous: list[dict],
+) -> bool:
+    """Produit un brouillon, crée la demande d'approbation. Retourne True si la mission doit se mettre en pause.
+
+    Appelée juste après que _execute_node a validé le passage de la tâche à "running" :
+    aucune transaction n'est donc ouverte pendant l'appel IA ci-dessous. Le résultat
+    (brouillon + demande d'approbation, ou échec) est validé en un seul commit avant
+    de rendre la main.
+    """
+    output, error = _call_agent(ctx, task["agent_key"], instruction, previous)
+    if error is not None:
+        _set_task(ctx, mission_id, task, "failed", error)
+        ctx.conn.commit()
+        return False
+    draft = output.model_dump()
+    summary = (output.summary or "").strip()[:500] or "Action sensible proposée par un agent"
+    approval_id = mission_db.insert_approval(
+        ctx.conn,
+        organization_id=ctx.organization_id,
+        task_id=task["id"],
+        requested_by=ctx.actor.id,
+        action_summary=summary,
+    )
+    _set_task(ctx, mission_id, task, "waiting_approval", {"draft": draft, "action": action})
+    mission_db.set_mission_status(ctx.conn, mission_id=mission_id, status="waiting_approval")
+    record_event(
+        ctx.conn,
+        ctx.organization_id,
+        ctx.actor.id,
+        "approval.requested",
+        {"approval_id": str(approval_id), "task_id": str(task["id"]), "action": action},
+    )
+    ctx.conn.commit()
+    return True
+
+
+def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
+    mission_id = UUID(state["mission_id"])
+    for task in mission_db.list_tasks(ctx.conn, mission_id):
+        if task["status"] in TERMINAL_STATUSES:
+            continue
+        if task["status"] == "waiting_approval":
+            if _still_waiting(ctx, mission_id, task):
+                return {"paused": True}
+            continue
+        instruction = task["input"].get("instruction", "")
+        action = task["input"].get("action", "read")
+        previous = _previous_results(ctx, mission_id)
+        # "running" est validé AVANT l'appel IA, qui peut prendre plusieurs dizaines de
+        # secondes (jusqu'à ~60s par tentative, 2 reprises incluses côté client OpenAI) :
+        # aucun verrou ni transaction ne reste ouvert pendant cet appel. Une tâche encore
+        # marquée "running" au début d'une reprise (processus interrompu pendant l'appel
+        # précédent) retombe ici et est simplement retentée : aucune action externe
+        # n'existe encore, donc rejouer un agent est sans risque de duplication réelle.
+        mission_db.set_task_state(ctx.conn, task_id=task["id"], status="running", output=task["output"])
+        ctx.conn.commit()
+        if requires_approval(action):
+            if _request_approval(ctx, mission_id, task, instruction, action, previous):
+                return {"paused": True}
+            continue
+        output, error = _call_agent(ctx, task["agent_key"], instruction, previous)
+        if error is not None:
+            _set_task(ctx, mission_id, task, "failed", error)
+        else:
+            _set_task(ctx, mission_id, task, "completed", output.model_dump())
+        ctx.conn.commit()
+    return {"paused": False}
+
+
+def _final_status(tasks: list[dict]) -> str:
+    statuses = {task["status"] for task in tasks}
+    if tasks and statuses <= {"cancelled"}:
+        return "cancelled"
+    if "failed" in statuses:
+        return "failed"
+    return "completed"
+
+
+def _plain_summary(tasks: list[dict]) -> str:
+    lines = ["Synthèse ATLAS :"]
+    for task in tasks:
+        output = task["output"] or {}
+        detail = output.get("summary") or (output.get("draft") or {}).get("summary") or output.get("message") or ""
+        label = AGENT_SPECS[task["agent_key"]].label
+        status = STATUS_LABELS.get(task["status"], task["status"])
+        line = f"- {label} — {task['title']} : {status}"
+        if detail:
+            line += f". {detail[:300]}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def _task_for_synthesis(task: dict) -> dict:
+    output = task["output"] or {}
+    return {
+        "agent": AGENT_SPECS[task["agent_key"]].label,
+        "titre": task["title"],
+        "statut": STATUS_LABELS.get(task["status"], task["status"]),
+        "resultat": output.get("draft", output) if task["status"] == "completed" else None,
+        "erreur": output.get("message") if task["status"] == "failed" else None,
+    }
+
+
+def _synthesize(ctx: MissionContext, objective: str, tasks: list[dict], status: str) -> str:
+    if ctx.llm is None:
+        return (
+            "Aucun modèle IA n'est configuré : les agents n'ont pas pu analyser la demande. "
+            "Renseignez OPENAI_API_KEY côté serveur, puis relancez la mission.\n\n"
+            + _plain_summary(tasks)
+        )
+    payload = {
+        "demande": objective,
+        "statut_mission": STATUS_LABELS.get(status, status),
+        "taches": [_task_for_synthesis(task) for task in tasks],
+    }
+    try:
+        data = ctx.llm.complete_json(
+            system=SYNTHESIS_PROMPT,
+            user=json.dumps(payload, ensure_ascii=False, default=str),
+        )
+        text = data.get("message")
+        if isinstance(text, str) and text.strip():
+            return text.strip()[:6000]
+    except Exception as exc:
+        logger.error("Échec de la synthèse ATLAS (%s)", type(exc).__name__)
+    return _plain_summary(tasks)
+
+
+def _finish_node(ctx: MissionContext, state: MissionState) -> dict:
+    mission_id = UUID(state["mission_id"])
+    tasks = mission_db.list_tasks(ctx.conn, mission_id)
+    # Lecture seule jusqu'ici : on referme explicitement avant un éventuel appel IA de
+    # synthèse ci-dessous, pour ne jamais laisser la connexion inactive-mais-ouverte
+    # pendant cet appel.
+    ctx.conn.commit()
+    if state.get("paused"):
+        status = "waiting_approval"
+        waiting = next(task for task in tasks if task["status"] == "waiting_approval")
+        message = (
+            f"Une action sensible attend votre validation humaine : {_draft_summary(waiting)}. "
+            "Les tâches suivantes reprendront après votre décision."
+        )
+    else:
+        status = _final_status(tasks)
+        message = _synthesize(ctx, state["objective"], tasks, status)
+    mission_db.set_mission_status(ctx.conn, mission_id=mission_id, status=status)
+    record_event(
+        ctx.conn,
+        ctx.organization_id,
+        ctx.actor.id,
+        "mission.status_changed",
+        {"mission_id": str(mission_id), "status": status},
+    )
+    ctx.conn.commit()
+    return {"final_status": status, "message": message}
+
+
+def _build_graph(ctx: MissionContext):
+    graph = StateGraph(MissionState)
+    graph.add_node("plan", lambda state: _plan_node(ctx, state))
+    graph.add_node("execute", lambda state: _execute_node(ctx, state))
+    graph.add_node("finish", lambda state: _finish_node(ctx, state))
+    graph.add_conditional_edges(
+        START,
+        lambda state: "execute" if state.get("resume") else "plan",
+        {"plan": "plan", "execute": "execute"},
+    )
+    graph.add_edge("plan", "execute")
+    graph.add_edge("execute", "finish")
+    graph.add_edge("finish", END)
+    return graph.compile()
+
+
+# ---------- API publique du module ----------
+
+def _result(conn: Connection, organization_id: UUID, mission_id: UUID, final: dict) -> dict:
+    detail = mission_db.get_mission_detail(conn, organization_id=organization_id, mission_id=mission_id)
+    return {
+        "mission": detail["mission"],
+        "message": final.get("message", ""),
+        "tasks": detail["tasks"],
+        "pending_approvals": detail["pending_approvals"],
+        "planner_mode": final.get("planner_mode"),
+    }
+
+
+def start_mission(
+    conn: Connection,
+    *,
+    organization_id: UUID,
+    actor: AuthUser,
+    actor_role: Role,
+    conversation_id: UUID | None,
+    objective: str,
+    llm: LLMClient | None,
+) -> dict:
+    mission = mission_db.insert_mission(
+        conn,
+        organization_id=organization_id,
+        conversation_id=conversation_id,
+        created_by=actor.id,
+        title=objective[:80],
+        objective=objective,
+    )
+    record_event(
+        conn,
+        organization_id,
+        actor.id,
+        "mission.created",
+        {"mission_id": str(mission["id"]), "conversation_id": str(conversation_id) if conversation_id else None},
+    )
+    # Validé avant d'invoquer le graphe (planification, puis exécution : potentiellement
+    # plusieurs appels IA successifs). La mission existe durablement même si la suite échoue.
+    conn.commit()
+    ctx = MissionContext(conn, organization_id, actor, actor_role, llm)
+    final = _build_graph(ctx).invoke({
+        "mission_id": str(mission["id"]),
+        "objective": objective,
+        "resume": False,
+        "paused": False,
+    })
+    return _result(conn, organization_id, mission["id"], final)
+
+
+def resume_mission(
+    conn: Connection,
+    *,
+    organization_id: UUID,
+    actor: AuthUser,
+    actor_role: Role,
+    mission_id: UUID,
+    llm: LLMClient | None,
+) -> dict:
+    mission = mission_db.lock_mission(conn, organization_id=organization_id, mission_id=mission_id)
+    if mission["status"] != "waiting_approval":
+        raise HTTPException(status_code=409, detail="Cette mission n'attend pas de validation")
+    mission_db.set_mission_status(conn, mission_id=mission_id, status="running")
+    # Valide le passage à "running" et libère immédiatement le verrou FOR UPDATE pris par
+    # lock_mission ci-dessus : il ne reste donc posé que le temps d'une vérification et
+    # d'une écriture, jamais pendant les appels IA qui peuvent suivre dans le graphe.
+    conn.commit()
+    ctx = MissionContext(conn, organization_id, actor, actor_role, llm)
+    final = _build_graph(ctx).invoke({
+        "mission_id": str(mission_id),
+        "objective": mission["objective"],
+        "resume": True,
+        "paused": False,
+    })
+    return _result(conn, organization_id, mission_id, final)
