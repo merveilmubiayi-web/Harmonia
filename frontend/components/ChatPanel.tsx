@@ -2,164 +2,67 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
-import type { ChatMessage, Conversation } from "@/lib/types";
+import type { ChatMessage, Conversation, Task } from "@/lib/types";
 
-interface ChatPanelProps {
-  orgId: string;
-  conversation: Conversation;
-  onApprovalsPending: (count: number) => void;
-}
-
-// Message affiché à l'écran : soit une ligne persistée en base, soit la réponse
-// d'ATLAS après une reprise de mission (le backend ne la stocke pas encore en base,
-// voir README « Limites connues »).
-type DisplayMessage = ChatMessage | { id: string; role: "assistant"; agent_key: string; content: string; created_at: string; local: true };
+interface ChatPanelProps { orgId: string; conversation: Conversation; onApprovalsPending: (count: number) => void; }
+type DisplayMessage = ChatMessage | { id:string; role:"assistant"; agent_key:string; content:string; created_at:string; local:true };
 
 export function ChatPanel({ orgId, conversation, onApprovalsPending }: ChatPanelProps) {
-  const [messages, setMessages] = useState<DisplayMessage[] | null>(null);
-  const [input, setInput] = useState("");
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const [messages,setMessages]=useState<DisplayMessage[]|null>(null);
+  const [input,setInput]=useState("");
+  const [sending,setSending]=useState(false);
+  const [error,setError]=useState<string|null>(null);
+  const [latestTasks,setLatestTasks]=useState<Task[]>([]);
+  const bottomRef=useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    let active = true;
-    setMessages(null);
-    setError(null);
-    api
-      .listMessages(orgId, conversation.id)
-      .then((list) => {
-        if (active) setMessages(list);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof ApiError ? err.message : "Chargement impossible.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [orgId, conversation.id]);
+  useEffect(()=>{
+    let active=true; setMessages(null); setError(null); setLatestTasks([]);
+    api.listMessages(orgId,conversation.id).then(list=>{if(active)setMessages(list)}).catch(err=>{if(active)setError(err instanceof ApiError?err.message:"Chargement impossible.")});
+    return()=>{active=false};
+  },[orgId,conversation.id]);
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, sending]);
+  useEffect(()=>{bottomRef.current?.scrollIntoView({behavior:"smooth"})},[messages,sending,latestTasks]);
 
-  async function handleSend(event: FormEvent) {
-    event.preventDefault();
-    const content = input.trim();
-    if (!content || sending) return;
-
-    const optimisticUser: DisplayMessage = {
-      id: `local-${Date.now()}`,
-      role: "user",
-      agent_key: null,
-      content,
-      created_at: new Date().toISOString(),
-    };
-    setMessages((prev) => [...(prev || []), optimisticUser]);
-    setInput("");
-    setSending(true);
-    setError(null);
-
-    try {
-      const result = await api.postMessage(orgId, conversation.id, content);
-      setMessages((prev) => [
-        ...(prev || []),
-        {
-          id: `local-${Date.now()}-assistant`,
-          role: "assistant",
-          agent_key: "atlas",
-          content: result.message,
-          created_at: new Date().toISOString(),
-          local: true,
-        },
-      ]);
-      onApprovalsPending(result.pending_approvals.length);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Envoi impossible.");
-    } finally {
-      setSending(false);
-    }
+  async function handleSend(event:FormEvent){
+    event.preventDefault(); const content=input.trim(); if(!content||sending)return;
+    const optimistic:DisplayMessage={id:`local-${Date.now()}`,role:"user",agent_key:null,content,created_at:new Date().toISOString()};
+    setMessages(prev=>[...(prev||[]),optimistic]); setInput(""); setSending(true); setError(null); setLatestTasks([]);
+    try{
+      const result=await api.postMessage(orgId,conversation.id,content);
+      setMessages(prev=>[...(prev||[]),{id:`local-${Date.now()}-assistant`,role:"assistant",agent_key:"atlas",content:result.message,created_at:new Date().toISOString(),local:true}]);
+      setLatestTasks(result.tasks||[]); onApprovalsPending(result.pending_approvals.length);
+    }catch(err){setError(err instanceof ApiError?err.message:"Envoi impossible.");}
+    finally{setSending(false);}
   }
 
-  return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      <header style={{ padding: "16px 24px", borderBottom: "1px solid var(--border-soft)" }}>
-        <h2 style={{ fontSize: 17 }}>{conversation.title}</h2>
-      </header>
-
-      <div
-        className="scrollbar-thin"
-        style={{ flex: 1, overflowY: "auto", padding: "24px", display: "flex", flexDirection: "column", gap: 14 }}
-      >
-        {messages === null ? (
-          <p style={{ color: "var(--text-muted)" }}>Chargement de la conversation…</p>
-        ) : messages.length === 0 ? (
-          <p style={{ color: "var(--text-muted)" }}>
-            Décrivez une mission ou posez une question à ATLAS pour démarrer cette conversation.
-          </p>
-        ) : (
-          messages.map((m) => <MessageBubble key={m.id} message={m} />)
-        )}
-        {sending && <p style={{ color: "var(--text-muted)", fontSize: 13.5 }}>ATLAS coordonne les agents…</p>}
-        <div ref={bottomRef} />
-      </div>
-
-      {error && (
-        <div style={{ padding: "0 24px 12px" }}>
-          <div className="error-banner">{error}</div>
-        </div>
-      )}
-
-      <form
-        onSubmit={handleSend}
-        style={{
-          display: "flex",
-          gap: 10,
-          border: "1px solid var(--border)",
-          borderRadius: 10,
-          padding: 10,
-          margin: "0 24px 24px",
-          background: "var(--bg-raised)",
-        }}
-      >
-        <textarea
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              handleSend(e as unknown as FormEvent);
-            }
-          }}
-          placeholder="Donnez une mission à ATLAS…"
-          rows={2}
-          style={{ flex: 1, resize: "vertical", background: "transparent", border: 0, outline: 0, padding: 10 }}
-        />
-        <button type="submit" className="btn btn-primary" disabled={sending || !input.trim()} style={{ alignSelf: "flex-end" }}>
-          Envoyer
-        </button>
-      </form>
+  return <section className="chat-panel">
+    <header className="chat-topbar">
+      <div className="chat-avatar">✧</div>
+      <div className="chat-heading"><h2>ATLAS · Assistant IA</h2><p>Mission : {conversation.title}</p></div>
+      <span className="chat-status">En cours</span>
+      <button className="chat-more" type="button" aria-label="Options de conversation" title="Options">⋮</button>
+    </header>
+    <div className="chat-stream scrollbar-thin">
+      {messages===null?<p className="chat-muted">Chargement de la conversation…</p>:messages.length===0?
+        <div className="chat-empty"><div className="chat-empty-orb">✧</div><h2>Bonjour, je suis ATLAS.</h2><p>Décrivez une mission ou posez une question pour commencer.</p></div>:
+        messages.map(m=><MessageBubble key={m.id} message={m}/>)}
+      {latestTasks.length>0&&<div className="mission-result"><h3>Mission générée</h3>{latestTasks.map((task,i)=><div className="mission-task" key={task.id}><span>{i+1}. {task.title}</span><small>{task.status==="completed"?"Terminée":task.status==="running"?"En cours":task.status==="waiting_approval"?"En attente de validation":"À traiter"}</small></div>)}</div>}
+      {sending&&<div className="atlas-thinking"><span className="thinking-dot"/> ATLAS coordonne les agents…</div>}
+      <div ref={bottomRef}/>
     </div>
-  );
+    {error&&<div className="chat-error"><div className="error-banner">{error}</div></div>}
+    <form onSubmit={handleSend} className="chat-composer">
+      <textarea value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();if(input.trim()&&!sending){const form=e.currentTarget.form;if(form)form.requestSubmit()}}}} placeholder="Décrivez une mission ou posez une question…" rows={1} aria-label="Message à ATLAS"/>
+      <button type="submit" className="chat-send btn btn-primary" disabled={sending||!input.trim()} aria-label="Envoyer le message">Envoyer</button>
+    </form>
+    <p className="chat-hint">Entrée pour envoyer · Maj + Entrée pour une nouvelle ligne</p>
+  </section>;
 }
 
-function MessageBubble({ message }: { message: DisplayMessage }) {
-  const isUser = message.role === "user";
-  return (
-    <div
-      style={{
-        alignSelf: isUser ? "flex-end" : "flex-start",
-        maxWidth: "80%",
-        background: isUser ? "var(--bg-raised)" : "var(--bg-sunken)",
-        border: `1px solid ${isUser ? "var(--border)" : "var(--border-soft)"}`,
-        borderRadius: 12,
-        padding: "12px 16px",
-      }}
-    >
-      <div style={{ fontSize: 11, color: "var(--accent-strong)", marginBottom: 6, letterSpacing: 0.3 }}>
-        {isUser ? "VOUS" : "ATLAS"}
-      </div>
-      <div style={{ whiteSpace: "pre-wrap" }}>{message.content}</div>
-    </div>
-  );
+function MessageBubble({message}:{message:DisplayMessage}){
+ const isUser=message.role==="user";
+ return <article className={`chat-message ${isUser?"user":"assistant"}`}>
+   <div className="chat-message-author">{isUser?"VOUS":"ATLAS"}</div>
+   <div className="chat-message-content">{message.content}</div>
+ </article>;
 }

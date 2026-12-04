@@ -21,7 +21,7 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [pendingCount, setPendingCount] = useState(0);
+  const [pendingCount, setPendingCount] = useState(0);\n  const [mobileOpen, setMobileOpen] = useState(false);
 
   async function refreshConversations(selectAfter?: string) {
     try {
@@ -58,9 +58,9 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
   const selectedConversation = conversations?.find((c) => c.id === selectedId) || null;
 
   return (
-    <div style={{ display: "flex", height: "100vh" }}>
+    <div className="workspace-shell">\n      <div className="workspace-mobilebar"><strong>✧ HARMONIA</strong><button type="button" className="btn btn-ghost" onClick={() => setMobileOpen(v => !v)} aria-label="Ouvrir le menu">☰</button></div>
       <aside
-        className="scrollbar-thin"
+        className={`workspace-sidebar scrollbar-thin ${mobileOpen ? "mobile-open" : ""}`}
         style={{
           width: 280,
           borderRight: "1px solid var(--border-soft)",
@@ -85,17 +85,17 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
         </div>
 
         <nav style={{ display: "flex", flexDirection: "column", padding: 12, gap: 4 }}>
-          <TabButton active={tab === "chat"} onClick={() => setTab("chat")} label="Conversations" />
+          <TabButton active={tab === "chat"} onClick={() => { setTab("chat"); setMobileOpen(false); }} label="Conversations" />
           <TabButton
             active={tab === "approvals"}
-            onClick={() => setTab("approvals")}
+            onClick={() => { setTab("approvals"); setMobileOpen(false); }}
             label="Validations"
             badge={pendingCount}
           />
-          <TabButton active={tab === "members"} onClick={() => setTab("members")} label="Membres" />
-          <TabButton active={tab === "missions"} onClick={() => setTab("missions")} label="Missions" />
+          <TabButton active={tab === "members"} onClick={() => { setTab("members"); setMobileOpen(false); }} label="Membres" />
+          <TabButton active={tab === "missions"} onClick={() => { setTab("missions"); setMobileOpen(false); }} label="Missions" />
           {canManageOrg && (
-            <TabButton active={tab === "settings"} onClick={() => setTab("settings")} label="Paramètres" />
+            <TabButton active={tab === "settings"} onClick={() => { setTab("settings"); setMobileOpen(false); }} label="Paramètres" />
           )}
         </nav>
 
@@ -145,7 +145,7 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
         )}
       </aside>
 
-      <main style={{ flex: 1, minWidth: 0 }}>
+      <main className="workspace-main" style={{ flex: 1, minWidth: 0 }}>
         {error && (
           <div style={{ padding: "16px 24px 0" }}>
             <div className="error-banner">{error}</div>
