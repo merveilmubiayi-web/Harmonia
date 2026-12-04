@@ -100,7 +100,7 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
       id: `local-${Date.now()}`,
       role: "user",
       agent_key: null,
-      content: files.length ? `${content}\\n\\nPièces jointes : ${files.map((file) => file.name).join(", ")}` : content,
+      content: files.length ? `${content}\n\nPièces jointes : ${files.map((file) => file.name).join(", ")}` : content,
       created_at: new Date().toISOString(),
     };
     setMessages((prev) => [...(prev || []), optimisticUser]);
@@ -109,18 +109,9 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
     setError(null);
 
     try {
-      const result = await api.postMessage(orgId, conversation.id, content);
-      setMessages((prev) => [
-        ...(prev || []),
-        {
-          id: `local-${Date.now()}-assistant`,
-          role: "assistant",
-          agent_key: "atlas",
-          content: result.message,
-          created_at: new Date().toISOString(),
-          local: true,
-        },
-      ]);
+      const result = await api.postMessage(orgId, conversation.id, content, files);
+      const refreshedMessages = await api.listMessages(orgId, conversation.id);
+      setMessages(refreshedMessages);
       setMissionView({
         mission: result.mission,
         tasks: result.tasks,
