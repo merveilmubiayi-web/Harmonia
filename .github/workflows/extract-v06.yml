@@ -1,0 +1,53 @@
+name: Extract and validate Harmonia v0.6
+on:
+  push:
+    branches:
+      - merveilmubiayi-web-patch-1
+    paths:
+      - harmonia-v0.6-refonte-visuelle.zip
+      - .github/workflows/extract-v06.yml
+permissions:
+  contents: write
+jobs:
+  extract-test-stage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: merveilmubiayi-web-patch-1
+          fetch-depth: 0
+      - name: Extract source archive
+        run: |
+          mkdir -p /tmp/harmonia-v06
+          unzip -q harmonia-v0.6-refonte-visuelle.zip -d /tmp/harmonia-v06
+          test -f /tmp/harmonia-v06/frontend/package.json
+          test -f /tmp/harmonia-v06/backend/requirements.txt
+      - name: Install frontend dependencies
+        working-directory: /tmp/harmonia-v06/frontend
+        run: npm ci
+      - name: Build frontend
+        working-directory: /tmp/harmonia-v06/frontend
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key
+        run: npm run build
+      - name: Install backend dependencies
+        working-directory: /tmp/harmonia-v06/backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pip install -r requirements.txt
+      - name: Run backend tests
+        working-directory: /tmp/harmonia-v06/backend
+        run: pytest -q
+      - name: Stage extracted source on main baseline
+        run: |
+          git fetch origin main
+          git checkout -B harmonia-v06-integration origin/main
+          cp -a /tmp/harmonia-v06/. .
+          rm -f frontend/.env.local
+          git add -A
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Stage Harmonia v0.6 frontend refactor for review"
+          git push --force-with-lease origin harmonia-v06-integration
