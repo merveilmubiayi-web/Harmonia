@@ -1,6 +1,12 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+
+type Locale = "fr" | "en";
+const copy = {
+ fr: { signIn:"Connexion", signUp:"Créer un compte", fullName:"Nom complet", yourName:"Votre nom complet", email:"Adresse e-mail", emailExample:"Ex: nom@exemple.com", password:"Mot de passe", yourPassword:"Votre mot de passe", confirm:"Confirmer le mot de passe", confirmPlaceholder:"Confirmez votre mot de passe", forgot:"Mot de passe oublié ?", wait:"Un instant…", submitIn:"Se connecter", submitUp:"Créer mon compte", reset:"Envoyer le lien de réinitialisation", back:"Retour à la connexion", or:"Ou continuer avec", help:"Besoin d'aide ?", resetTitle:"Réinitialiser le mot de passe", resetText:"Saisissez l’adresse e-mail de votre compte. Nous vous enverrons un lien sécurisé.", mismatch:"Les deux mots de passe ne correspondent pas.", sent:"Si cette adresse possède un compte, un lien de réinitialisation vient de lui être envoyé.", created:"Compte créé. Vérifiez votre boîte mail pour confirmer votre adresse.", error:t.error, socialError:t.socialError, tagline:"L'intelligence artificielle au service de vos missions et de la gestion d'équipe.", terms:"Conditions d'utilisation", privacy:"Politique de confidentialité" },
+ en: { signIn:"Sign in", signUp:"Create an account", fullName:"Full name", yourName:"Your full name", email:"Email address", emailExample:"e.g. name@example.com", password:"Password", yourPassword:"Your password", confirm:"Confirm password", confirmPlaceholder:"Confirm your password", forgot:"Forgot password?", wait:"Please wait…", submitIn:"Sign in", submitUp:"Create my account", reset:"Send reset link", back:"Back to sign in", or:"Or continue with", help:"Need help?", resetTitle:"Reset your password", resetText:"Enter your account email. We will send you a secure reset link.", mismatch:"The passwords do not match.", sent:"If an account exists for this address, a reset link has been sent.", created:"Account created. Check your inbox to confirm your email address.", error:"Something went wrong.", socialError:"Social sign-in is unavailable.", tagline:"Artificial intelligence for your missions and team management.", terms:"Terms of use", privacy:"Privacy policy" }
+} as const;
 import { useAuth } from "@/app/providers";
 import { supabase } from "@/lib/supabase";
 
@@ -15,6 +21,8 @@ function EyeIcon({visible}:{visible:boolean}){return <svg width="19" height="19"
 export function AuthScreen() {
   const { signIn, signUp } = useAuth();
   const [mode,setMode]=useState<"signin"|"signup"|"reset">("signin");
+  const [locale,setLocale]=useState<Locale>("fr");
+  const t=copy[locale];
   const [fullName,setFullName]=useState("");
   const [email,setEmail]=useState("");
   const [password,setPassword]=useState("");
@@ -27,17 +35,17 @@ export function AuthScreen() {
 
   async function handleSubmit(event:FormEvent){
     event.preventDefault();if(busy)return;setError(null);setNotice(null);
-    if(mode==="signup"&&password!==confirmPassword){setError("Les deux mots de passe ne correspondent pas.");return;}
+    if(mode==="signup"&&password!==confirmPassword){setError(t.mismatch);return;}
     setBusy(true);
     try{
       if(mode==="reset"){
         const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:`${window.location.origin}/reset-password`});
         if(error)throw error;
-        setNotice("Si cette adresse possède un compte, un lien de réinitialisation vient de lui être envoyé.");
+        setNotice(t.sent);
       }else if(mode==="signin"){await signIn(email,password);}
       else{
         const outcome=await signUp(fullName.trim(),email,password);
-        if(outcome==="check_email"){setNotice("Compte créé. Vérifiez votre boîte mail pour confirmer votre adresse.");setMode("signin");}
+        if(outcome==="check_email"){setNotice(t.created);setMode("signin");}
       }
     }catch(err){setError(err instanceof Error?err.message:"Une erreur est survenue.");}
     finally{setBusy(false);}
@@ -51,21 +59,21 @@ export function AuthScreen() {
     setMode(next);setError(null);setNotice(null);setPassword("");setConfirmPassword("");setShowPassword(false);setShowConfirm(false);
   }
   return <main className="auth-shell">
-    <header className="auth-topbar"><a className="auth-brand" href="/" aria-label="Harmonia accueil"><span className="brand-mark">✧</span><span><b>HARMONIA</b><small>ATLAS</small></span></a><div className="auth-top-actions"><span>FR</span><span aria-hidden="true">ⓘ</span></div></header>
+    <header className="auth-topbar"><a className="auth-brand" href="/" aria-label="Harmonia accueil"><span className="brand-mark">✧</span><span><b>HARMONIA</b><small>ATLAS</small></span></a><div className="auth-top-actions"><label className="auth-language-label" htmlFor="auth-language">Langue</label><select id="auth-language" className="auth-language-select" value={locale} onChange={e=>setLocale(e.target.value as Locale)} aria-label="Choisir la langue"><option value="fr">FR</option><option value="en">EN</option></select><span className="auth-help-mark" title={t.help} aria-label={t.help}>?</span></div></header>
     <section className="auth-layout">
-      <div className="auth-story"><div className="atlas-orb" aria-hidden="true"><span/><i/><b/></div><p className="auth-eyebrow">HARMONIA</p><h1>ATLAS</h1><h2>Intelligence in Harmony</h2><p className="auth-description">L'intelligence artificielle au service de vos missions<br className="desktop-only"/> et de la gestion d'équipe.</p></div>
+      <div className="auth-story"><div className="atlas-orb" aria-hidden="true"><span/><i/><b/></div><p className="auth-eyebrow">HARMONIA</p><h1>ATLAS</h1><h2>Intelligence in Harmony</h2><p className="auth-description">{t.tagline}</p></div>
       <div className="auth-form-side"><form onSubmit={handleSubmit} className="auth-card">
-        {mode!=="reset"?<div className="auth-tabs"><button type="button" onClick={()=>changeMode("signin")} className={mode==="signin"?"active":""}>Connexion</button><button type="button" onClick={()=>changeMode("signup")} className={mode==="signup"?"active":""}>Créer un compte</button></div>:<div className="auth-reset-heading"><h2>Réinitialiser le mot de passe</h2><p>Saisissez l’adresse e-mail de votre compte. Nous vous enverrons un lien sécurisé.</p></div>}
-        {mode==="signup"&&<><label className="auth-label" htmlFor="fullName">Nom complet</label><div className="auth-input-wrap"><FieldIcon name="user"/><input id="fullName" type="text" required autoComplete="name" placeholder="Votre nom complet" value={fullName} onChange={e=>setFullName(e.target.value)}/></div></>}
-        <label className="auth-label" htmlFor="email">Adresse e-mail</label><div className="auth-input-wrap"><FieldIcon name="mail"/><input id="email" type="email" required autoComplete="email" placeholder="Ex: nom@exemple.com" value={email} onChange={e=>setEmail(e.target.value)}/></div>
-        {mode!=="reset"&&<><label className="auth-label" htmlFor="password">Mot de passe</label><div className="auth-input-wrap"><FieldIcon name="lock"/><input id="password" type={showPassword?"text":"password"} required minLength={8} autoComplete={mode==="signin"?"current-password":"new-password"} placeholder="Votre mot de passe" value={password} onChange={e=>setPassword(e.target.value)}/><button type="button" className="password-toggle" onClick={()=>setShowPassword(v=>!v)} aria-label={showPassword?"Masquer le mot de passe":"Afficher le mot de passe"}><EyeIcon visible={showPassword}/></button></div></>}
-        {mode==="signup"&&<><label className="auth-label" htmlFor="confirmPassword">Confirmer le mot de passe</label><div className="auth-input-wrap"><FieldIcon name="lock"/><input id="confirmPassword" type={showConfirm?"text":"password"} required minLength={8} autoComplete="new-password" placeholder="Confirmez votre mot de passe" value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)}/><button type="button" className="password-toggle" onClick={()=>setShowConfirm(v=>!v)} aria-label={showConfirm?"Masquer la confirmation":"Afficher la confirmation"}><EyeIcon visible={showConfirm}/></button></div></>}
-        {mode==="signin"&&<button type="button" className="forgot-link" onClick={()=>changeMode("reset")}>Mot de passe oublié ?</button>}
+        {mode!=="reset"?<div className="auth-tabs"><button type="button" onClick={()=>changeMode("signin")} className={mode==="signin"?"active":""}>{t.signIn}</button><button type="button" onClick={()=>changeMode("signup")} className={mode==="signup"?"active":""}>{t.signUp}</button></div>:<div className="auth-reset-heading"><h2>{t.resetTitle}</h2><p>{t.resetText}</p></div>}
+        {mode==="signup"&&<><label className="auth-label" htmlFor="fullName">{t.fullName}</label><div className="auth-input-wrap"><FieldIcon name="user"/><input id="fullName" type="text" required autoComplete="name" placeholder={t.yourName} value={fullName} onChange={e=>setFullName(e.target.value)}/></div></>}
+        <label className="auth-label" htmlFor="email">{t.email}</label><div className="auth-input-wrap"><FieldIcon name="mail"/><input id="email" type="email" required autoComplete="email" placeholder={t.emailExample} value={email} onChange={e=>setEmail(e.target.value)}/></div>
+        {mode!=="reset"&&<><label className="auth-label" htmlFor="password">{t.password}</label><div className="auth-input-wrap"><FieldIcon name="lock"/><input id="password" type={showPassword?"text":"password"} required minLength={8} autoComplete={mode==="signin"?"current-password":"new-password"} placeholder={t.yourPassword} value={password} onChange={e=>setPassword(e.target.value)}/><button type="button" className="password-toggle" onClick={()=>setShowPassword(v=>!v)} aria-label={showPassword?"Masquer le mot de passe":"Afficher le mot de passe"}><EyeIcon visible={showPassword}/></button></div></>}
+        {mode==="signup"&&<><label className="auth-label" htmlFor="confirmPassword">{t.confirm}</label><div className="auth-input-wrap"><FieldIcon name="lock"/><input id="confirmPassword" type={showConfirm?"text":"password"} required minLength={8} autoComplete="new-password" placeholder={t.confirmPlaceholder} value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)}/><button type="button" className="password-toggle" onClick={()=>setShowConfirm(v=>!v)} aria-label={showConfirm?"Masquer la confirmation":"Afficher la confirmation"}><EyeIcon visible={showConfirm}/></button></div></>}
+        {mode==="signin"&&<button type="button" className="forgot-link" onClick={()=>changeMode("reset")}>{t.forgot}</button>}
         {error&&<div className="error-banner" role="alert">{error}</div>}{notice&&<div className="auth-notice" role="status">{notice}</div>}
-        <button type="submit" className="auth-submit" disabled={busy}>{busy?"Un instant…":mode==="signin"?"Se connecter":mode==="signup"?"Créer mon compte":"Envoyer le lien de réinitialisation"}</button>
-        {mode==="reset"&&<button type="button" className="auth-back" onClick={()=>changeMode("signin")}>Retour à la connexion</button>}
-        {mode!=="reset"&&<><div className="auth-divider"><span>Ou continuer avec</span></div><div className="auth-social"><button type="button" onClick={()=>oauth("google")} disabled={busy}><GoogleIcon/> Google</button><button type="button" onClick={()=>oauth("apple")} disabled={busy}><AppleIcon/> Apple</button></div></>}
-        <p className="auth-legal">Besoin d'aide ?<br/><span>Conditions d'utilisation&nbsp; · &nbsp;Politique de confidentialité</span></p>
+        <button type="submit" className="auth-submit" disabled={busy}>{busy?t.wait:mode==="signin"?t.submitIn:mode==="signup"?t.submitUp:t.reset}</button>
+        {mode==="reset"&&<button type="button" className="auth-back" onClick={()=>changeMode("signin")}>{t.back}</button>}
+        {mode!=="reset"&&<><div className="auth-divider"><span>{t.or}</span></div><div className="auth-social"><button type="button" onClick={()=>oauth("google")} disabled={busy}><span className="auth-social-icon"><GoogleIcon/></span><span>Google</span></button><button type="button" onClick={()=>oauth("apple")} disabled={busy}><span className="auth-social-icon"><AppleIcon/></span><span>Apple</span></button></div></>}
+        <p className="auth-legal">{t.help}<br/><span>{t.terms}&nbsp; · &nbsp;{t.privacy}</span></p>
       </form></div>
     </section>
   </main>;
