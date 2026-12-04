@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.permissions import Role
 
@@ -31,8 +31,22 @@ class ConversationCreate(BaseModel):
     title: str = Field(default="Nouvelle conversation", min_length=1, max_length=160)
 
 
+class MessageAttachment(BaseModel):
+    object_path: str = Field(min_length=1, max_length=1024)
+    file_name: str = Field(min_length=1, max_length=255)
+    mime_type: str = Field(min_length=1, max_length=160)
+    size_bytes: int = Field(gt=0, le=20 * 1024 * 1024)
+
+
 class MessageCreate(BaseModel):
-    content: str = Field(min_length=1, max_length=8000)
+    content: str = Field(default="", max_length=8000)
+    attachments: list[MessageAttachment] = Field(default_factory=list, max_length=5)
+
+    @model_validator(mode="after")
+    def require_content_or_attachments(self):
+        if not self.content.strip() and not self.attachments:
+            raise ValueError("Ajoutez un message ou au moins une pièce jointe.")
+        return self
 
 
 class ApprovalDecision(BaseModel):
