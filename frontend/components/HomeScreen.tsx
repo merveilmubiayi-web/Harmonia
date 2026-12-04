@@ -7,7 +7,7 @@ import { CheckCircleIcon, ChatIcon, DocumentIcon, ReportIcon, TargetIcon, UsersI
 
 interface HomeScreenProps {
   displayName: string;
-  onStartConversation: (firstMessage?: string) => void;
+  onStartConversation: (firstMessage?: string, files?: File[]) => void;
   onNavigate: (view: "approvals" | "members" | "missions") => void;
 }
 
@@ -23,10 +23,10 @@ const QUICK_ACTIONS = (onNavigate: HomeScreenProps["onNavigate"], onStart: (m?: 
 export function HomeScreen({ displayName, onStartConversation, onNavigate }: HomeScreenProps) {
   const [draft, setDraft] = useState("");
 
-  function send() {
+  function send(files: File[] = []) {
     const text = draft.trim();
     setDraft("");
-    onStartConversation(text || undefined);
+    onStartConversation(text || (files.length ? "Analyse les documents joints et présente les éléments importants." : undefined), files);
   }
 
   return (
