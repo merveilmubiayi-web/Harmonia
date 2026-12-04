@@ -18,7 +18,7 @@ from app.config import get_settings
 BUCKET = "harmonia-attachments"
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_TEXT_CHARS = 40_000
-ALLOWED_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".csv", ".txt", ".md", ".json"}
+ALLOWED_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".csv", ".txt", ".md", ".json", ".jpg", ".jpeg", ".png", ".webp"}
 TIMEOUT = httpx.Timeout(35.0, connect=10.0)
 
 
@@ -109,6 +109,8 @@ def extract_attachment_text(path: str, file_name: str, mime_type: str, expected_
             text = "\n".join(" | ".join(row) for row in rows)
         elif suffix == ".json":
             text = json.dumps(json.loads(data.decode("utf-8-sig")), ensure_ascii=False, indent=2)
+        elif suffix in {".jpg", ".jpeg", ".png", ".webp"}:
+            text = "[Image jointe. L'analyse visuelle n'est pas encore activée pour cette conversation.]"
         else:
             text = data.decode("utf-8-sig")
     except HTTPException:
