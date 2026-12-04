@@ -82,17 +82,22 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
     setView("chat");
   }
 
-  async function startConversation(firstMessage?: string) {
+  async function startConversation(firstMessage?: string, files: File[] = []) {
     try {
-      const conv = await api.createConversation(org.id, firstMessage ? firstMessage.slice(0, 48) : undefined);
+      const hasInitialMessage = Boolean(firstMessage?.trim() || files.length);
+      const title = firstMessage?.trim() || (files.length ? "Analyse des documents joints" : undefined);
+      const conv = await api.createConversation(org.id, title ? title.slice(0, 48) : undefined);
+      if (hasInitialMessage) {
+        await api.postMessage(
+          org.id,
+          conv.id,
+          firstMessage?.trim() || "Analyse les documents joints et présente les éléments importants.",
+          files
+        );
+      }
       setConversations((prev) => [conv, ...(prev || [])]);
       openConversation(conv);
-      if (firstMessage) {
-        // La première question est déjà tapée sur l'accueil : on l'envoie dès l'ouverture
-        // du fil, pour ne pas la faire retaper.
-        await api.postMessage(org.id, conv.id, firstMessage);
-        refreshMissions();
-      }
+      if (hasInitialMessage) refreshMissions();
     } catch {
       setView("conversations");
     }
