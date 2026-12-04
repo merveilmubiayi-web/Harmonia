@@ -1,11 +1,9 @@
 """Un seul appel à l'API d'administration Supabase Auth : inviter par e-mail.
 
-C'est le seul endroit de l'application qui utilise la clé service_role, et la seule
-raison de l'utiliser : créer un compte Supabase non confirmé pour quelqu'un qui n'en a
-pas encore, afin de pouvoir créer immédiatement son appartenance à l'organisation
-(colonne memberships.user_id, qui référence auth.users et ne peut donc pas pointer vers
-personne). Le reste de l'application ne s'en sert jamais — tout le reste passe par le
-JWT de la personne ou par la connexion PostgreSQL du rôle serveur (voir db.py).
+Ce module utilise la clé service_role pour inviter un utilisateur qui n'a pas encore
+de compte Supabase. Le service des pièces jointes privées l'utilise séparément pour
+télécharger les objets après validation du membre, de l'organisation et du chemin du
+fichier. Cette clé reste strictement côté serveur et n'est jamais exposée au navigateur.
 
 Supabase envoie lui-même l'e-mail d'invitation (modèle « Invite user », configurable
 dans le tableau de bord du projet) : aucun fournisseur d'e-mail tiers n'est nécessaire
