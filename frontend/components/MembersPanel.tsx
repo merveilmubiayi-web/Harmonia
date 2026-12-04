@@ -82,8 +82,7 @@ export function MembersPanel({ orgId }: { orgId: string }) {
   }
 
   return (
-    <div style={{ padding: 24, maxWidth: 760, display: "flex", flexDirection: "column", gap: 16 }}>
-      <h2 style={{ fontSize: 20 }}>Membres de l&rsquo;organisation</h2>
+    <div className="scrollbar-thin" style={{ padding: 20, overflowY: "auto", height: "100%", display: "flex", flexDirection: "column", gap: 16 }}>
       {error && <div className="error-banner">{error}</div>}
 
       <form onSubmit={handleInvite} className="card" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>

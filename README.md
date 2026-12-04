@@ -32,6 +32,15 @@ Ce changement a une conséquence directe sur les tests : le mécanisme précéde
 - **Vue Missions/Tâches** (frontend) : liste des missions d'une organisation, détail d'une mission (tâches, statut, sortie de chaque agent, approbations liées).
 - **Page Paramètres** (frontend) : renommage de l'organisation, gestion des connecteurs — visible seulement pour propriétaire/administrateur.
 
+## v0.6 — refonte visuelle (frontend uniquement)
+
+Reconstruction complète de l'interface pour correspondre à une maquette de référence fournie : fond presque noir teinté violet, dégradé de marque violet → magenta → or (orbe d'accueil, barres de progression, bouton d'envoi), tiroir de navigation plein écran (plus de disposition bureau avec panneaux côte à côte), écran d'accueil avec orbe animé en CSS et actions rapides, fil de discussion avec carte de mission intégrée (tâches + barres de progression + validation en ligne). Aucun changement côté backend.
+
+- **Bouton micro / saisie vocale** : visible, **volontairement désactivé** (« bientôt disponible »). Ni capture audio ni transcription ne sont implémentées — ce n'est pas qu'un habillage restant à activer, c'est une fonctionnalité entière non construite (il faudrait a minima l'enregistrement audio côté navigateur et un point d'entrée de transcription côté serveur, par exemple Whisper).
+- **Icône haut-parleur** (accueil) : décorative, désactivée, même logique que le micro.
+- Composants ajoutés : `AppShell.tsx` (orchestration tiroir/écrans), `Drawer.tsx`, `TopBar.tsx`, `HomeScreen.tsx`, `ConversationsList.tsx`, `OrbVisual.tsx` (orbe en CSS pur, sans dépendance), `MessageInputBar.tsx`, `components/icons/Icons.tsx` (icônes SVG maison, sans dépendance). `Workspace.tsx` (ancienne disposition bureau) supprimé.
+- `MissionsPanel.tsx` reconstruit en navigation liste ↔ détail (plutôt qu'une scission façon bureau), cohérent avec le reste de l'interface, pensée mobile d'abord.
+
 ## Prérequis
 
 - Python 3.11 ou plus récent (testé avec 3.12)
@@ -116,10 +125,8 @@ Parcours couvert par l'interface :
 - Si le projet exige la confirmation par e-mail, l'inscription affiche le message correspondant au lieu de connecter directement.
 - Liste et création d'organisations ; le créateur devient propriétaire.
 - Conversations : liste, création, envoi de messages à ATLAS, affichage de la réponse et du nombre d'approbations en attente.
-- Onglet **Validations** : liste des demandes en attente pour l'organisation, décision (valider/rejeter), affichage du résultat de la reprise de mission.
-- Onglet **Membres** : liste, invitation par e-mail (compte créé automatiquement si besoin, statut « Invité(e) » jusqu'à la première connexion), changement de rôle, suspension/réactivation.
-- Onglet **Missions** : liste des missions de l'organisation, détail d'une mission (tâches, statut, sortie de chaque agent, approbations liées).
-- Onglet **Paramètres** (propriétaire et administrateur uniquement) : renommage de l'organisation, liste des connecteurs avec statut, ajout/retrait.
+- Navigation par **tiroir plein écran** (icône menu sur l'accueil, flèche retour ailleurs) plutôt que des onglets côte à côte — pensé mobile d'abord. Depuis le tiroir : **Conversations**, **Validations** (décision valider/rejeter, résultat affiché), **Membres** (invitation par e-mail, statut « Invité(e) » jusqu'à la première connexion, rôle, suspension/réactivation), **Missions** (liste puis détail : tâches, statut, sortie de chaque agent, approbations liées), **Paramètres** (propriétaire/administrateur uniquement : renommage, connecteurs).
+- Accueil avec orbe animé, salutation, actions rapides, et carte de mission intégrée directement dans le fil de discussion (tâches avec barres de progression, validation en ligne).
 
 `POST .../approvals/{id}/decision` enregistre lui aussi la réponse d'ATLAS dans `messages` (même logique que `post_message`) : rouvrir la conversation après une décision affiche bien la suite de l'échange, pas seulement l'onglet Validations.
 

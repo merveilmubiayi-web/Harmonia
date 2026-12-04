@@ -51,8 +51,7 @@ export function ApprovalsPanel({ orgId, onCountChange }: ApprovalsPanelProps) {
   }
 
   return (
-    <div style={{ padding: 24, maxWidth: 760, display: "flex", flexDirection: "column", gap: 16 }}>
-      <h2 style={{ fontSize: 20 }}>Validations en attente</h2>
+    <div className="scrollbar-thin" style={{ padding: 20, overflowY: "auto", height: "100%", display: "flex", flexDirection: "column", gap: 16 }}>
       {error && <div className="error-banner">{error}</div>}
 
       {approvals === null ? (

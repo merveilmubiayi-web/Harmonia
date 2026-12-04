@@ -44,8 +44,12 @@ export function OrgScreen({ onSelect }: { onSelect: (org: Organization) => void 
   return (
     <main style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
       <div style={{ width: "100%", maxWidth: 480, display: "flex", flexDirection: "column", gap: 20 }}>
+        <div className="brand-wordmark" style={{ justifyContent: "center", marginBottom: 4 }}>
+          <span className="brand-mark" />
+          HARMONIA
+        </div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-          <h1 style={{ fontSize: 24 }}>Vos organisations</h1>
+          <h1 style={{ fontSize: 22 }}>Vos organisations</h1>
           <button className="btn btn-ghost" onClick={() => signOut()} style={{ fontSize: 13 }}>
             Se déconnecter
           </button>

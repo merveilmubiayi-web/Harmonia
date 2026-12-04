@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { Mission, MissionDetail, MissionStatus } from "@/lib/types";
+import { BackIcon } from "./icons/Icons";
 
 export function MissionsPanel({ orgId }: { orgId: string }) {
   const [missions, setMissions] = useState<Mission[] | null>(null);
@@ -26,57 +27,28 @@ export function MissionsPanel({ orgId }: { orgId: string }) {
     setDetail(null);
     api
       .getMission(orgId, selectedId)
-      .then((d) => {
-        if (active) setDetail(d);
-      })
-      .catch((err) => setError(err instanceof ApiError ? err.message : "Chargement impossible."));
+      .then((d) => active && setDetail(d))
+      .catch((err) => active && setError(err instanceof ApiError ? err.message : "Chargement impossible."));
     return () => {
       active = false;
     };
   }, [orgId, selectedId]);
 
-  return (
-    <div style={{ display: "flex", height: "100%" }}>
-      <div
-        className="scrollbar-thin"
-        style={{ width: 300, borderRight: "1px solid var(--border-soft)", overflowY: "auto", padding: 16 }}
-      >
-        <h2 style={{ fontSize: 17, marginBottom: 14 }}>Missions</h2>
+  if (selectedId) {
+    return (
+      <div className="scrollbar-thin" style={{ overflowY: "auto", height: "100%", padding: 20 }}>
+        <button
+          onClick={() => setSelectedId(null)}
+          className="btn-ghost"
+          style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "var(--text-muted)", marginBottom: 16, padding: "4px 0" }}
+        >
+          <BackIcon size={15} /> Toutes les missions
+        </button>
         {error && <div className="error-banner">{error}</div>}
-        {missions === null ? (
-          <p style={{ color: "var(--text-muted)", fontSize: 13.5 }}>Chargement…</p>
-        ) : missions.length === 0 ? (
-          <p style={{ color: "var(--text-muted)", fontSize: 13.5 }}>
-            Aucune mission pour l&rsquo;instant : elles apparaissent dès qu&rsquo;une conversation en déclenche une.
-          </p>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            {missions.map((m) => (
-              <button
-                key={m.id}
-                onClick={() => setSelectedId(m.id)}
-                className="card"
-                style={{
-                  textAlign: "left",
-                  padding: "10px 12px",
-                  borderColor: m.id === selectedId ? "var(--accent)" : "var(--border-soft)",
-                }}
-              >
-                <div style={{ fontSize: 13.5, fontWeight: 500, marginBottom: 4 }}>{m.title}</div>
-                <StatusBadge status={m.status} />
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="scrollbar-thin" style={{ flex: 1, overflowY: "auto", padding: 24 }}>
-        {!selectedId ? (
-          <p style={{ color: "var(--text-muted)" }}>Sélectionnez une mission pour voir son détail.</p>
-        ) : detail === null ? (
+        {detail === null ? (
           <p style={{ color: "var(--text-muted)" }}>Chargement…</p>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 720 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 640 }}>
             <div>
               <h2 style={{ fontSize: 19 }}>{detail.mission.title}</h2>
               <div style={{ marginTop: 8 }}>
@@ -101,9 +73,7 @@ export function MissionsPanel({ orgId }: { orgId: string }) {
                       <StatusBadge status={t.status} />
                     </div>
                     {t.input?.instruction && (
-                      <p style={{ fontSize: 13, color: "var(--text-muted)", margin: "0 0 6px" }}>
-                        {t.input.instruction}
-                      </p>
+                      <p style={{ fontSize: 13, color: "var(--text-muted)", margin: "0 0 6px" }}>{t.input.instruction}</p>
                     )}
                     {t.output && (
                       <pre
@@ -143,6 +113,28 @@ export function MissionsPanel({ orgId }: { orgId: string }) {
           </div>
         )}
       </div>
+    );
+  }
+
+  return (
+    <div className="scrollbar-thin" style={{ overflowY: "auto", height: "100%", padding: 16 }}>
+      {error && <div className="error-banner">{error}</div>}
+      {missions === null ? (
+        <p style={{ color: "var(--text-muted)", fontSize: 13.5 }}>Chargement…</p>
+      ) : missions.length === 0 ? (
+        <p style={{ color: "var(--text-muted)", fontSize: 13.5 }}>
+          Aucune mission pour l&rsquo;instant : elles apparaissent dès qu&rsquo;une conversation en déclenche une.
+        </p>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {missions.map((m) => (
+            <button key={m.id} onClick={() => setSelectedId(m.id)} className="card" style={{ textAlign: "left" }}>
+              <div style={{ fontSize: 13.5, fontWeight: 500, marginBottom: 4 }}>{m.title}</div>
+              <StatusBadge status={m.status} />
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -158,9 +150,5 @@ const STATUS_LABELS: Record<MissionStatus, { label: string; color: string }> = {
 
 function StatusBadge({ status }: { status: MissionStatus }) {
   const info = STATUS_LABELS[status] || { label: status, color: "var(--text-muted)" };
-  return (
-    <span style={{ fontSize: 12, color: info.color, fontWeight: 500 }}>
-      {info.label}
-    </span>
-  );
+  return <span style={{ fontSize: 12, color: info.color, fontWeight: 500 }}>{info.label}</span>;
 }
