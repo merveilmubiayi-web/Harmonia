@@ -10,7 +10,7 @@ interface ChatPanelProps {
   orgId: string;
   conversation: Conversation;
   onApprovalsPending: (count: number) => void;
-  onMissionChange: (mission: { status: MissionStatus } | null) => void;
+  onMissionChange?: (mission: { status: MissionStatus } | null) => void;
 }
 
 type DisplayMessage = ChatMessage | { id: string; role: "assistant"; agent_key: string; content: string; created_at: string; local: true; attachments?: ChatMessage["attachments"] };
@@ -53,7 +53,7 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
     setMessages(null);
     setMissionView(null);
     setError(null);
-    onMissionChange(null);
+    onMissionChange?.(null);
 
     api
       .listMessages(orgId, conversation.id)
@@ -76,7 +76,7 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
           tasks: detail.tasks,
           pendingApprovalIds: detail.pending_approvals.map((a) => a.id),
         });
-        onMissionChange({ status: detail.mission.status });
+        onMissionChange?.({ status: detail.mission.status });
       })
       .catch(() => {
         /* Pas grave si la mission ne se charge pas : le fil de discussion reste utilisable. */
@@ -117,7 +117,7 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
         tasks: result.tasks,
         pendingApprovalIds: result.pending_approvals.map((a) => a.id),
       });
-      onMissionChange({ status: result.mission.status });
+      onMissionChange?.({ status: result.mission.status });
       onApprovalsPending(result.pending_approvals.length);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Envoi impossible.");
