@@ -310,8 +310,9 @@ function MissionCard({
 
 function AttachmentChip({ attachment }: { attachment: NonNullable<ChatMessage["attachments"]>[number] }) {
   const [opening, setOpening] = useState(false);
+  const [failed, setFailed] = useState(false);
   async function openFile() {
-    if (opening) return;
+    if (opening || failed) return;
     setOpening(true);
     try {
       const { data, error } = await supabase.storage
@@ -319,6 +320,8 @@ function AttachmentChip({ attachment }: { attachment: NonNullable<ChatMessage["a
         .createSignedUrl(attachment.object_path, 60);
       if (error || !data?.signedUrl) throw error || new Error("Lien indisponible");
       window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+    } catch {
+      setFailed(true);
     } finally {
       setOpening(false);
     }
@@ -327,7 +330,7 @@ function AttachmentChip({ attachment }: { attachment: NonNullable<ChatMessage["a
     <button type="button" className="btn-ghost" onClick={openFile} disabled={opening}
       style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 9px", border: "1px solid var(--border)", borderRadius: 9, fontSize: 11.5, color: "var(--accent-strong)" }}>
       <span>📎</span><span style={{ maxWidth: 170, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{attachment.file_name}</span>
-      <span style={{ color: "var(--text-faint)" }}>{opening ? "…" : "↗"}</span>
+      <span style={{ color: "var(--text-faint)" }}>{opening ? "…" : failed ? "!" : "↗"}</span>
     </button>
   );
 }
