@@ -47,3 +47,15 @@ h1,h2,h3{font-family:var(--font-display);font-weight:600;margin:0}button,textare
 @keyframes atlas-orbit-a{from{rotate:0deg}to{rotate:360deg}}
 @keyframes atlas-orbit-b{from{rotate:0deg}to{rotate:360deg}}
 @media(prefers-reduced-motion:reduce){.atlas-orb,.atlas-orb:before,.atlas-orb:after,.atlas-orb span,.atlas-orb i,.atlas-orb b{animation:none!important}}
+
+/* OAuth buttons: icon and label share a true centered flex axis */
+.auth-social button{min-height:46px;display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 14px;line-height:1;white-space:nowrap;text-align:center}
+.auth-social button .auth-social-icon{width:20px;height:20px;flex:0 0 20px;display:grid;place-items:center}
+.auth-social button .auth-social-icon svg{display:block;width:19px;height:19px;flex:none}
+.auth-social button>span:last-child{display:block;line-height:20px}
+.auth-top-actions{align-items:center;gap:10px}
+.auth-language-label{font-size:11px;color:#8f929c}
+.auth-language-select{appearance:none;-webkit-appearance:none;min-width:58px;height:32px;padding:0 26px 0 11px;border:1px solid rgba(231,195,128,.26);border-radius:8px;background:rgba(255,255,255,.045);color:#e9d4a9;font:600 11px var(--font-body);letter-spacing:.08em;cursor:pointer;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23d9b66f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 8px center}
+.auth-language-select option{background:#171923;color:#f4f0e9}
+.auth-help-mark{width:19px;height:19px;display:grid;place-items:center;border:1px solid rgba(255,255,255,.25);border-radius:50%;font-size:11px;color:#a9a7af}
+@media(max-width:760px){.auth-top-actions{gap:8px}.auth-language-label{display:none}}
