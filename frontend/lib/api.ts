@@ -103,6 +103,7 @@ export const api = {
     authedFetch<ChatMessage[]>(`/organizations/${orgId}/conversations/${conversationId}/messages`),
   postMessage: async (orgId: string, conversationId: string, content: string, files: File[] = []) => {
     const attachments: Omit<MessageAttachment, "id">[] = [];
+    const uploadedPaths: string[] = [];
     if (files.length > 5) throw new ApiError(400, "Vous pouvez joindre jusqu'à 5 fichiers par message.");
     const { data: authData, error: authError } = await supabase.auth.getUser();
     if (authError || !authData.user) throw new ApiError(401, "Session expirée. Reconnectez-vous.");
@@ -114,33 +115,45 @@ export const api = {
       txt: "text/plain", md: "text/markdown", json: "application/json",
       jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
     };
-    for (const file of files) {
-      const extension = file.name.split(".").pop()?.toLowerCase() || "";
-      if (!allowed.has(extension)) {
-        throw new ApiError(415, `Format non pris en charge : ${file.name}. Formats acceptés : PDF, DOCX, XLSX, CSV, TXT, MD et JSON.`);
-      }
-      if (file.size <= 0 || file.size > 20 * 1024 * 1024) {
-        throw new ApiError(413, `Le fichier ${file.name} doit peser entre 1 octet et 20 Mo.`);
-      }
-      const safeName = file.name.normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").replace(/[^a-zA-Z0-9._-]/g, "_").slice(-100);
-      const objectPath = `${orgId}/${conversationId}/${authData.user.id}/${crypto.randomUUID()}-${safeName}`;
-      const { error: uploadError } = await supabase.storage.from("harmonia-attachments").upload(objectPath, file, {
-        contentType: file.type || mimeByExtension[extension],
-        upsert: false,
-      });
-      if (uploadError) throw new ApiError(400, `Envoi de « ${file.name} » impossible : ${uploadError.message}`);
-      attachments.push({
-        object_path: objectPath,
-        file_name: file.name,
-        mime_type: file.type || mimeByExtension[extension],
-        size_bytes: file.size,
-      } as Omit<MessageAttachment, "id">);
-    }
 
-    return authedFetch<MissionResult>(`/organizations/${orgId}/conversations/${conversationId}/messages`, {
-      method: "POST",
-      body: JSON.stringify({ content, attachments }),
-    });
+    try {
+      for (const file of files) {
+        const extension = file.name.split(".").pop()?.toLowerCase() || "";
+        if (!allowed.has(extension)) {
+          throw new ApiError(415, `Format non pris en charge : ${file.name}. Formats acceptés : PDF, DOCX, XLSX, CSV, TXT, MD et JSON.`);
+        }
+        if (file.size <= 0 || file.size > 20 * 1024 * 1024) {
+          throw new ApiError(413, `Le fichier ${file.name} doit peser entre 1 octet et 20 Mo.`);
+        }
+        const safeName = file.name.normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").replace(/[^a-zA-Z0-9._-]/g, "_").slice(-100);
+        const objectPath = `${orgId}/${conversationId}/${authData.user.id}/${crypto.randomUUID()}-${safeName}`;
+        const mimeType = file.type || mimeByExtension[extension];
+        const { error: uploadError } = await supabase.storage.from("harmonia-attachments").upload(objectPath, file, {
+          contentType: mimeType,
+          upsert: false,
+        });
+        if (uploadError) throw new ApiError(400, `Envoi de « ${file.name} » impossible : ${uploadError.message}`);
+        uploadedPaths.push(objectPath);
+        attachments.push({
+          object_path: objectPath,
+          file_name: file.name,
+          mime_type: mimeType,
+          size_bytes: file.size,
+        });
+      }
+
+      return await authedFetch<MissionResult>(`/organizations/${orgId}/conversations/${conversationId}/messages`, {
+        method: "POST",
+        body: JSON.stringify({ content, attachments }),
+      });
+    } catch (error) {
+      // Clean up only definite client/configuration failures. A network/5xx failure may
+      // happen after the backend has committed the message and its attachment rows.
+      if (uploadedPaths.length && error instanceof ApiError && [400, 401, 403, 413, 415, 422, 503].includes(error.status)) {
+        await supabase.storage.from("harmonia-attachments").remove(uploadedPaths);
+      }
+      throw error;
+    }
   },
 
   listApprovals: (orgId: string, status: PendingApproval["status"] = "pending") =>
