@@ -127,7 +127,7 @@ def post_message(
     conn=Depends(get_conn),
     llm: LLMClient | None = Depends(get_llm),
 ) -> dict:
-    return conversation_service.post_message(conn, user, organization_id, conversation_id, payload.content, llm)
+    return conversation_service.post_message(\n        conn, user, organization_id, conversation_id, payload.content, payload.attachments, llm\n    )
 
 
 # ----- missions, approbations, audit -----
