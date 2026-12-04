@@ -8,7 +8,7 @@ interface AuthContextValue {
   session: Session | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (email: string, password: string) => Promise<"signed_in" | "check_email">;
+  signUp: (fullName: string, email: string, password: string) => Promise<"signed_in" | "check_email">;
   signOut: () => Promise<void>;
 }
 
