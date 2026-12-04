@@ -21,7 +21,8 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [pendingCount, setPendingCount] = useState(0);\n  const [mobileOpen, setMobileOpen] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   async function refreshConversations(selectAfter?: string) {
     try {
@@ -58,7 +59,8 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
   const selectedConversation = conversations?.find((c) => c.id === selectedId) || null;
 
   return (
-    <div className="workspace-shell">\n      <div className="workspace-mobilebar"><strong>✧ HARMONIA</strong><button type="button" className="btn btn-ghost" onClick={() => setMobileOpen(v => !v)} aria-label="Ouvrir le menu">☰</button></div>
+    <div className="workspace-shell">
+      <div className="workspace-mobilebar"><strong>✧ HARMONIA</strong><button type="button" className="btn btn-ghost" onClick={() => setMobileOpen(v => !v)} aria-label="Ouvrir le menu">☰</button></div>
       <aside
         className={`workspace-sidebar scrollbar-thin ${mobileOpen ? "mobile-open" : ""}`}
         style={{
