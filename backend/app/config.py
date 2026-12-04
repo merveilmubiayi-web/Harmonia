@@ -26,9 +26,8 @@ class Settings(BaseSettings):
     supabase_url: str | None = None
     # Secret JWT des projets Supabase encore en HS256 (legacy). Facultatif.
     supabase_jwt_secret: str | None = None
-    # Clé service_role : UNIQUEMENT pour inviter un utilisateur par e-mail (app/supabase_admin.py).
-    # Jamais utilisée ailleurs, jamais exposée au frontend. Sans elle, l'invitation d'une
-    # adresse sans compte existant échoue proprement (503) plutôt que de faire semblant.
+    # Clé service_role : uniquement pour les invitations e-mail et le téléchargement
+    # serveur des pièces jointes privées. Jamais exposée au frontend.
     supabase_service_role_key: str | None = None
 
     # URL publique du frontend, utilisée comme redirection après acceptation d'une invitation.
