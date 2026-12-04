@@ -23,11 +23,11 @@ TIMEOUT = httpx.Timeout(35.0, connect=10.0)
 
 
 def _download(path: str, expected_prefix: str) -> bytes:
+    if not path.startswith(expected_prefix) or ".." in PurePosixPath(path).parts:
+        raise HTTPException(status_code=400, detail="Chemin de pièce jointe invalide.")
     settings = get_settings()
     if not settings.supabase_url or not settings.supabase_service_role_key:
         raise HTTPException(status_code=503, detail="Le stockage sécurisé des pièces jointes n'est pas configuré.")
-    if not path.startswith(expected_prefix) or ".." in PurePosixPath(path).parts:
-        raise HTTPException(status_code=400, detail="Chemin de pièce jointe invalide.")
     url = f"{settings.supabase_url.rstrip('/')}/storage/v1/object/{BUCKET}/{quote(path, safe='/')}"
     headers = {
         "apikey": settings.supabase_service_role_key,
