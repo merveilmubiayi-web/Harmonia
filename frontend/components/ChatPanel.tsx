@@ -147,7 +147,7 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
         tasks: result.tasks,
         pendingApprovalIds: result.pending_approvals.map((a) => a.id),
       });
-      onMissionChange({ status: result.mission.status });
+      onMissionChange?.({ status: result.mission.status });
       onApprovalsPending(result.pending_approvals.length);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Décision impossible.");
