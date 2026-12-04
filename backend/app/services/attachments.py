@@ -18,7 +18,7 @@ from app.config import get_settings
 BUCKET = "harmonia-attachments"
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_TEXT_CHARS = 40_000
-ALLOWED_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".csv", ".txt", ".md", ".json", ".jpg", ".jpeg", ".png", ".webp"}
+ALLOWED_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".pptx", ".csv", ".txt", ".md", ".json", ".jpg", ".jpeg", ".png", ".webp"}
 TIMEOUT = httpx.Timeout(35.0, connect=10.0)
 
 
@@ -103,6 +103,20 @@ def extract_attachment_text(path: str, file_name: str, mime_type: str, expected_
             text = _docx_text(data)
         elif suffix == ".xlsx":
             text = _xlsx_text(data)
+        elif suffix == ".pptx":
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                slide_names = sorted(
+                    name for name in archive.namelist()
+                    if name.startswith("ppt/slides/slide") and name.endswith(".xml")
+                )[:100]
+                slide_text = []
+                for name in slide_names:
+                    if archive.getinfo(name).file_size <= MAX_FILE_BYTES:
+                        root = ET.fromstring(archive.read(name))
+                        words = [node.text or "" for node in root.iter() if node.tag.endswith("}t")]
+                        if words:
+                            slide_text.append(" ".join(words))
+                text = "\\n\\n".join(slide_text)
         elif suffix == ".csv":
             decoded = data.decode("utf-8-sig")
             rows = csv.reader(io.StringIO(decoded))
