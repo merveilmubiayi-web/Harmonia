@@ -40,6 +40,7 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
   const [missions, setMissions] = useState<Mission[] | null>(null);
   const [members, setMembers] = useState<Member[] | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const refreshConversations = useCallback(async () => {
     try {
@@ -83,23 +84,28 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
   }
 
   async function startConversation(firstMessage?: string, files: File[] = []) {
+    setActionError(null);
+    const hasInitialMessage = Boolean(firstMessage?.trim() || files.length);
+    const title = firstMessage?.trim() || (files.length ? "Analyse des documents joints" : undefined);
     try {
-      const hasInitialMessage = Boolean(firstMessage?.trim() || files.length);
-      const title = firstMessage?.trim() || (files.length ? "Analyse des documents joints" : undefined);
       const conv = await api.createConversation(org.id, title ? title.slice(0, 48) : undefined);
-      if (hasInitialMessage) {
-        await api.postMessage(
-          org.id,
-          conv.id,
-          firstMessage?.trim() || "Analyse les documents joints et présente les éléments importants.",
-          files
-        );
-      }
       setConversations((prev) => [conv, ...(prev || [])]);
+      if (hasInitialMessage) {
+        try {
+          await api.postMessage(
+            org.id,
+            conv.id,
+            firstMessage?.trim() || "Analyse les documents joints et présente les éléments importants.",
+            files
+          );
+          refreshMissions();
+        } catch (err) {
+          setActionError(err instanceof ApiError ? err.message : "Le premier message n'a pas pu être envoyé.");
+        }
+      }
       openConversation(conv);
-      if (hasInitialMessage) refreshMissions();
-    } catch {
-      setView("conversations");
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "La conversation n'a pas pu être créée.");
     }
   }
 
@@ -159,6 +165,7 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
       <TopBar {...topBarProps} />
 
       <main style={{ flex: 1, minHeight: 0 }}>
+        {actionError && <div style={{ padding: "12px 16px 0" }}><div className="error-banner" role="alert">{actionError}</div></div>}
         {view === "home" && (
           <HomeScreen
             displayName={me?.email?.split("@")[0] || "là"}
