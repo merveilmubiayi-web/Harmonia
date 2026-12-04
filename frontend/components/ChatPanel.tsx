@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { ChatMessage, Conversation, Mission, MissionStatus, Task } from "@/lib/types";
 import { MessageInputBar } from "./MessageInputBar";
+import { supabase } from "@/lib/supabase";
 
 interface ChatPanelProps {
   orgId: string;
@@ -91,15 +92,15 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, sending, missionView]);
 
-  async function handleSend() {
-    const content = input.trim();
-    if (!content || sending) return;
+  async function handleSend(files: File[] = []) {
+    const content = input.trim() || (files.length ? "Analyse les documents joints et présente les éléments importants." : "");
+    if ((!content && files.length === 0) || sending) return;
 
     const optimisticUser: DisplayMessage = {
       id: `local-${Date.now()}`,
       role: "user",
       agent_key: null,
-      content,
+      content: files.length ? `${content}\\n\\nPièces jointes : ${files.map((file) => file.name).join(", ")}` : content,
       created_at: new Date().toISOString(),
     };
     setMessages((prev) => [...(prev || []), optimisticUser]);
@@ -225,6 +226,13 @@ function MessageBubble({ message }: { message: DisplayMessage }) {
         </div>
       )}
       <div style={{ whiteSpace: "pre-wrap", fontSize: 14.5 }}>{message.content}</div>
+      {message.attachments && message.attachments.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginTop: 9 }}>
+          {message.attachments.map((attachment) => (
+            <AttachmentChip key={attachment.id} attachment={attachment} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -305,5 +313,30 @@ function MissionCard({
         </div>
       )}
     </div>
+  );
+}
+
+
+function AttachmentChip({ attachment }: { attachment: NonNullable<ChatMessage["attachments"]>[number] }) {
+  const [opening, setOpening] = useState(false);
+  async function openFile() {
+    if (opening) return;
+    setOpening(true);
+    try {
+      const { data, error } = await supabase.storage
+        .from("harmonia-attachments")
+        .createSignedUrl(attachment.object_path, 60);
+      if (error || !data?.signedUrl) throw error || new Error("Lien indisponible");
+      window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+    } finally {
+      setOpening(false);
+    }
+  }
+  return (
+    <button type="button" className="btn-ghost" onClick={openFile} disabled={opening}
+      style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 9px", border: "1px solid var(--border)", borderRadius: 9, fontSize: 11.5, color: "var(--accent-strong)" }}>
+      <span>📎</span><span style={{ maxWidth: 170, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{attachment.file_name}</span>
+      <span style={{ color: "var(--text-faint)" }}>{opening ? "…" : "↗"}</span>
+    </button>
   );
 }
