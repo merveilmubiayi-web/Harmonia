@@ -108,10 +108,10 @@ export const api = {
     const { data: authData, error: authError } = await supabase.auth.getUser();
     if (authError || !authData.user) throw new ApiError(401, "Session expirée. Reconnectez-vous.");
 
-    const allowed = new Set(["pdf", "docx", "xlsx", "csv", "txt", "md", "json", "jpg", "jpeg", "png", "webp"]);
+    const allowed = new Set(["pdf", "docx", "xlsx", "pptx", "csv", "txt", "md", "json", "jpg", "jpeg", "png", "webp"]);
     const mimeByExtension: Record<string, string> = {
       pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", csv: "text/csv",
+      xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", csv: "text/csv",
       txt: "text/plain", md: "text/markdown", json: "application/json",
       jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
     };
@@ -120,7 +120,7 @@ export const api = {
       for (const file of files) {
         const extension = file.name.split(".").pop()?.toLowerCase() || "";
         if (!allowed.has(extension)) {
-          throw new ApiError(415, `Format non pris en charge : ${file.name}. Formats acceptés : PDF, DOCX, XLSX, CSV, TXT, MD et JSON.`);
+          throw new ApiError(415, `Format non pris en charge : ${file.name}. Formats acceptés : PDF, DOCX, XLSX, PPTX, CSV, TXT, MD et JSON.`);
         }
         if (file.size <= 0 || file.size > 20 * 1024 * 1024) {
           throw new ApiError(413, `Le fichier ${file.name} doit peser entre 1 octet et 20 Mo.`);
