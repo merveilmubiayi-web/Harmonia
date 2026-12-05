@@ -24,6 +24,7 @@ const MISSION_LABEL: Record<MissionStatus, string> = {
   completed: "Terminée",
   failed: "Échouée",
   cancelled: "Annulée",
+  paused: "Interrompue — reprise possible",
 };
 
 export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; onLeaveOrg: () => void }) {

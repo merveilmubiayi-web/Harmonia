@@ -28,6 +28,7 @@ const STATUS_LABELS: Record<MissionStatus, string> = {
   completed: "Terminée",
   failed: "Échouée",
   cancelled: "Annulée",
+  paused: "Interrompue — reprise possible",
 };
 
 const TASK_PROGRESS: Record<Task["status"], number> = {
@@ -37,6 +38,7 @@ const TASK_PROGRESS: Record<Task["status"], number> = {
   completed: 100,
   failed: 100,
   cancelled: 100,
+  paused: 6,
 };
 
 export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionChange }: ChatPanelProps) {
@@ -45,6 +47,7 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [decidingApprovalId, setDecidingApprovalId] = useState<string | null>(null);
+  const [cancellingMission, setCancellingMission] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -196,6 +199,26 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
     }
   }
 
+  async function cancelCurrentMission() {
+    const missionId = missionView?.mission.id;
+    if (!missionId || cancellingMission || missionView?.mission.status !== "running") return;
+    setCancellingMission(true);
+    setError(null);
+    try {
+      await api.cancelMission(orgId, missionId);
+      setMissionView((current) => current ? {
+        ...current,
+        mission: { ...current.mission, status: "paused" },
+        tasks: current.tasks,
+      } : current);
+      onMissionChange?.({ status: "paused" });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Impossible d’interrompre la mission.");
+    } finally {
+      setCancellingMission(false);
+    }
+  }
+
   async function decide(approvalId: string, decision: "approve" | "reject") {
     setDecidingApprovalId(approvalId);
     setError(null);
@@ -246,11 +269,18 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
           <MissionCard
             view={missionView}
             decidingApprovalId={decidingApprovalId}
+            cancellingMission={cancellingMission}
             onDecide={decide}
+            onCancel={cancelCurrentMission}
           />
         )}
 
-        {sending && <p style={{ color: "var(--text-muted)", fontSize: 13.5 }}>ATLAS coordonne les agents…</p>}
+        {sending && missionView?.mission.status === "cancelled" && (
+          <p style={{ color: "var(--text-muted)", fontSize: 13.5 }}>Mission interrompue. Arrêt du traitement en cours…</p>
+        )}
+        {sending && missionView?.mission.status !== "cancelled" && (
+          <p style={{ color: "var(--text-muted)", fontSize: 13.5 }}>ATLAS coordonne les agents…</p>
+        )}
         <div ref={bottomRef} />
       </div>
 
@@ -304,10 +334,6 @@ function taskOutput(task: Task): Record<string, unknown> {
   return draft && typeof draft === "object" ? (draft as Record<string, unknown>) : output;
 }
 
-function stringList(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && !!item.trim()) : [];
-}
-
 function draftSummary(task: Task | undefined): string | null {
   if (!task) return null;
   const output = taskOutput(task);
@@ -315,60 +341,26 @@ function draftSummary(task: Task | undefined): string | null {
 }
 
 function AgentResult({ task }: { task: Task }) {
-  const rawOutput = task.output || {};
-  const activity = Array.isArray(rawOutput.activity) ? (rawOutput.activity as AgentActivity[]) : [];
-  const output = taskOutput(task);
-  const summary = typeof output.summary === "string" ? output.summary : null;
-  const findings = stringList(output.findings);
-  const risks = stringList(output.risks);
-  const missing = stringList(output.missing_data);
-  const sources = stringList(output.sources);
-  const error = typeof output.message === "string" ? output.message : null;
-  const sections = [
-    { label: "Constats", values: findings },
-    { label: "Risques signalés", values: risks },
-    { label: "Informations manquantes", values: missing },
-    { label: "Sources fournies", values: sources },
-  ].filter((section) => section.values.length > 0);
-
-  if (!summary && !error && sections.length === 0 && activity.length === 0) return null;
+  const activity = Array.isArray(task.output?.activity) ? (task.output.activity as AgentActivity[]) : [];
+  if (activity.length === 0) return null;
 
   return (
     <div style={{ marginTop: 10 }}>
-      {activity.length > 0 && (
-        <div aria-live="polite" aria-relevant="additions" style={{ borderLeft: "2px solid var(--accent-strong)", marginLeft: 3, paddingLeft: 11, display: "grid", gap: 9 }}>
-          <div style={{ fontSize: 11, fontWeight: 650, color: "var(--accent-strong)" }}>
-            Journal d’activité
-            {task.status === "running" && <span style={{ marginLeft: 7, color: "var(--text-muted)", fontWeight: 400 }}>• En cours</span>}
+      <div aria-live="polite" aria-relevant="additions" style={{ borderLeft: "2px solid var(--accent-strong)", marginLeft: 3, paddingLeft: 11, display: "grid", gap: 9 }}>
+        <div style={{ fontSize: 11, fontWeight: 650, color: "var(--accent-strong)" }}>
+          Journal d’activité
+          {task.status === "running" && <span style={{ marginLeft: 7, color: "var(--text-muted)", fontWeight: 400 }}>• En cours</span>}
+        </div>
+        {activity.map((event, index) => (
+          <div key={event.created_at + "-" + index} style={{ display: "grid", gridTemplateColumns: "48px 1fr", gap: 8, alignItems: "start" }}>
+            <span style={{ fontSize: 10, color: "var(--text-faint)", fontVariantNumeric: "tabular-nums" }}>
+              {Number.isNaN(Date.parse(event.created_at)) ? "—" : new Date(event.created_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+            </span>
+            <span style={{ fontSize: 12, lineHeight: 1.45, color: "var(--text)" }}>{event.message}</span>
           </div>
-          {activity.map((event, index) => (
-            <div key={event.created_at + "-" + index} style={{ display: "grid", gridTemplateColumns: "48px 1fr", gap: 8, alignItems: "start" }}>
-              <span style={{ fontSize: 10, color: "var(--text-faint)", fontVariantNumeric: "tabular-nums" }}>
-                {Number.isNaN(Date.parse(event.created_at)) ? "—" : new Date(event.created_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-              </span>
-              <span style={{ fontSize: 12, lineHeight: 1.45, color: "var(--text)" }}>{event.message}</span>
-            </div>
-          ))}
-          {task.status === "running" && <div style={{ fontSize: 11, color: "var(--text-muted)" }}>L’agent travaille actuellement…</div>}
-        </div>
-      )}
-      {(summary || error || sections.length > 0) && (
-        <details open={task.agent_key === "auditor" || task.status === "failed" || task.status === "waiting_approval"} style={{ marginTop: 10, borderTop: "1px solid var(--border-soft)", paddingTop: 8 }}>
-          <summary style={{ cursor: "pointer", fontSize: 12, color: "var(--accent-strong)" }}>
-            Voir le résultat et les contrôles
-          </summary>
-      {summary && <p style={{ fontSize: 12.5, lineHeight: 1.55, margin: "8px 0", color: "var(--text)" }}>{summary}</p>}
-      {error && <p style={{ fontSize: 12.5, color: "var(--danger)", margin: "8px 0" }}>{error}</p>}
-      {sections.map((section) => (
-        <div key={section.label} style={{ marginTop: 9 }}>
-          <div style={{ fontSize: 11, fontWeight: 650, color: "var(--text-muted)", marginBottom: 4 }}>{section.label}</div>
-          <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 4 }}>
-            {section.values.map((value, index) => <li key={index} style={{ fontSize: 12, lineHeight: 1.45 }}>{value}</li>)}
-          </ul>
-        </div>
-      ))}
-        </details>
-      )}
+        ))}
+        {task.status === "running" && <div style={{ fontSize: 11, color: "var(--text-muted)" }}>L’agent travaille actuellement…</div>}
+      </div>
     </div>
   );
 }
@@ -376,11 +368,15 @@ function AgentResult({ task }: { task: Task }) {
 function MissionCard({
   view,
   decidingApprovalId,
+  cancellingMission,
   onDecide,
+  onCancel,
 }: {
   view: MissionView;
   decidingApprovalId: string | null;
+  cancellingMission: boolean;
   onDecide: (approvalId: string, decision: "approve" | "reject") => void;
+  onCancel: () => void;
 }) {
   const pendingTask = view.tasks.find((t) => t.status === "waiting_approval");
   const approvalId = view.pendingApprovalIds[0];
@@ -389,8 +385,21 @@ function MissionCard({
     <div className="card" style={{ alignSelf: "stretch", borderColor: "var(--border)" }}>
       <div style={{ fontSize: 11, color: "var(--text-faint)", marginBottom: 2 }}>Mission générée</div>
       <div style={{ fontWeight: 600, fontSize: 14.5, marginBottom: 2 }}>{view.mission.title}</div>
-      <div style={{ fontSize: 12, color: "var(--accent-strong)", marginBottom: 14 }}>
-        {STATUS_LABELS[view.mission.status]}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 14 }}>
+        <div style={{ fontSize: 12, color: "var(--accent-strong)" }}>
+          {STATUS_LABELS[view.mission.status]}
+        </div>
+        {view.mission.status === "running" && (
+          <button
+            type="button"
+            className="btn"
+            onClick={onCancel}
+            disabled={cancellingMission}
+            style={{ borderColor: "var(--danger)", color: "var(--danger)", fontSize: 12, padding: "7px 11px" }}
+          >
+            {cancellingMission ? "Arrêt demandé…" : "■ Interrompre"}
+          </button>
+        )}
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>

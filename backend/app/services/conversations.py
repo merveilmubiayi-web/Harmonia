@@ -9,7 +9,7 @@ from app.access import require_capability
 from app.agents.base import LLMClient
 from app.audit import record_event
 from app.auth import AuthUser
-from app.orchestrator.graph import start_mission
+from app.orchestrator.graph import resume_mission, start_mission
 from app.permissions import Capability
 from app.schemas import MessageAttachment
 from app.services.attachments import extract_attachment_text
@@ -162,18 +162,43 @@ def post_message(
     # plusieurs appels IA : une panne pendant la mission ne fait jamais perdre le message.
     conn.commit()
 
-    result = start_mission(
-        conn,
-        organization_id=organization_id,
-        actor=actor,
-        actor_role=membership.role,
-        conversation_id=conversation_id,
-        objective=(
-            clean_content
-            + ("\n\n" + "\n\n".join(attachment_context) if attachment_context else "")
-        ),
-        llm=llm,
-    )
+    resume_commands = {"continue", "continuer", "continuez", "reprendre", "reprends", "reprenez", "poursuis", "poursuivre"}
+    is_resume_command = clean_content.casefold().strip(" .,!?:;\t\r\n") in resume_commands
+    paused_mission = None
+    if is_resume_command and not attachments:
+        paused_mission = conn.execute(
+            """
+            select id
+            from public.missions
+            where organization_id = %s and conversation_id = %s and status = 'paused'
+            order by created_at desc
+            limit 1
+            """,
+            (organization_id, conversation_id),
+        ).fetchone()
+
+    if paused_mission:
+        result = resume_mission(
+            conn,
+            organization_id=organization_id,
+            actor=actor,
+            actor_role=membership.role,
+            mission_id=paused_mission["id"],
+            llm=llm,
+        )
+    else:
+        result = start_mission(
+            conn,
+            organization_id=organization_id,
+            actor=actor,
+            actor_role=membership.role,
+            conversation_id=conversation_id,
+            objective=(
+                clean_content
+                + ("\n\n" + "\n\n".join(attachment_context) if attachment_context else "")
+            ),
+            llm=llm,
+        )
     conn.execute(
         """
         insert into public.messages (organization_id, conversation_id, role, agent_key, content)

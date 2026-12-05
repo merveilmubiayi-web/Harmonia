@@ -12,6 +12,7 @@ import type {
   Mission,
   MissionDetail,
   MissionResult,
+  MissionStatus,
   Organization,
   PendingApproval,
   Role,
@@ -170,6 +171,11 @@ export const api = {
   listMissions: (orgId: string) => authedFetch<Mission[]>(`/organizations/${orgId}/missions`),
   getMission: (orgId: string, missionId: string) =>
     authedFetch<MissionDetail>(`/organizations/${orgId}/missions/${missionId}`),
+  cancelMission: (orgId: string, missionId: string) =>
+    authedFetch<{ mission_id: string; status: MissionStatus }>(
+      `/organizations/${orgId}/missions/${missionId}/cancel`,
+      { method: "POST" }
+    ),
 
   listIntegrations: (orgId: string) => authedFetch<Integration[]>(`/organizations/${orgId}/integrations`),
   createIntegration: (orgId: string, provider: string, secretReference?: string) =>
