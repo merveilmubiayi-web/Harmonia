@@ -53,6 +53,42 @@ def set_mission_status(conn: Connection, *, mission_id: UUID, status: str) -> No
     conn.execute("update public.missions set status = %s where id = %s", (status, mission_id))
 
 
+def get_mission_status(conn: Connection, *, organization_id: UUID, mission_id: UUID) -> str:
+    row = conn.execute(
+        "select status from public.missions where id = %s and organization_id = %s",
+        (mission_id, organization_id),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Mission introuvable")
+    return row["status"]
+
+
+def cancel_mission(conn: Connection, *, organization_id: UUID, mission_id: UUID) -> dict:
+    mission = conn.execute(
+        "select id, status from public.missions where id = %s and organization_id = %s for update",
+        (mission_id, organization_id),
+    ).fetchone()
+    if mission is None:
+        raise HTTPException(status_code=404, detail="Mission introuvable")
+    if mission["status"] in {"completed", "failed", "cancelled"}:
+        raise HTTPException(status_code=409, detail="Cette mission est déjà terminée.")
+    conn.execute(
+        "update public.missions set status = 'cancelled' where id = %s",
+        (mission_id,),
+    )
+    conn.execute(
+        """
+        update public.tasks
+        set status = 'cancelled',
+            output = coalesce(output, '{}'::jsonb) || %s
+        where mission_id = %s and status = 'queued'
+        """,
+        (Jsonb({"message": "Tâche annulée à la demande de l'utilisateur."}), mission_id),
+    )
+    conn.commit()
+    return {"mission_id": mission_id, "status": "cancelled"}
+
+
 def insert_task(
     conn: Connection,
     *,
