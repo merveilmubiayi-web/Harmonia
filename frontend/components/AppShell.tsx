@@ -83,30 +83,37 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
     setView("chat");
   }
 
-  async function startConversation(firstMessage?: string, files: File[] = []) {
+  async function startConversation(firstMessage?: string, files: File[] = []): Promise<void> {
     setActionError(null);
     const hasInitialMessage = Boolean(firstMessage?.trim() || files.length);
     const title = firstMessage?.trim() || (files.length ? "Analyse des documents joints" : undefined);
+
+    let conv: Conversation;
     try {
-      const conv = await api.createConversation(org.id, title ? title.slice(0, 48) : undefined);
-      setConversations((prev) => [conv, ...(prev || [])]);
-      if (hasInitialMessage) {
-        try {
-          await api.postMessage(
-            org.id,
-            conv.id,
-            firstMessage?.trim() || "Analyse les documents joints et présente les éléments importants.",
-            files
-          );
-          refreshMissions();
-        } catch (err) {
-          setActionError(err instanceof ApiError ? err.message : "Le premier message n'a pas pu être envoyé.");
-        }
-      }
-      openConversation(conv);
+      conv = await api.createConversation(org.id, title ? title.slice(0, 48) : undefined);
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "La conversation n'a pas pu être créée.");
+      throw err;
     }
+
+    setConversations((prev) => [conv, ...(prev || [])]);
+    if (hasInitialMessage) {
+      try {
+        await api.postMessage(
+          org.id,
+          conv.id,
+          firstMessage?.trim() || "Analyse les documents joints et présente les éléments importants.",
+          files
+        );
+      } catch (err) {
+        // Ne pas quitter l'accueil : le composant de saisie conserve le texte et les fichiers pour réessayer.
+        setActionError(err instanceof ApiError ? err.message : "Le premier message n'a pas pu être envoyé.");
+        throw err;
+      }
+      refreshMissions();
+    }
+
+    openConversation(conv);
   }
 
   function goBack() {
