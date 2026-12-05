@@ -120,7 +120,7 @@ export const api = {
       for (const file of files) {
         const extension = file.name.split(".").pop()?.toLowerCase() || "";
         if (!allowed.has(extension)) {
-          throw new ApiError(415, `Format non pris en charge : ${file.name}. Formats acceptés : PDF, DOCX, XLSX, PPTX, CSV, TXT, MD et JSON.`);
+          throw new ApiError(415, `Format non pris en charge : ${file.name}. Formats acceptés : PDF, DOCX, XLSX, PPTX, CSV, TXT, MD, JSON, JPG, PNG et WEBP.`);
         }
         if (file.size <= 0 || file.size > 20 * 1024 * 1024) {
           throw new ApiError(413, `Le fichier ${file.name} doit peser entre 1 octet et 20 Mo.`);
