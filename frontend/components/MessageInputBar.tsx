@@ -108,7 +108,7 @@ export function MessageInputBar({ value, onChange, onSubmit, placeholder, disabl
           </button>
         )}
       </form>
-      <p style={{ margin: "7px 8px 0", fontSize: 10.5, color: "var(--text-faint)" }}>Jusqu’à 5 documents · 20 Mo par fichier · PDF, Word, Excel, PowerPoint, CSV et texte</p>
+      <p style={{ margin: "7px 8px 0", fontSize: 10.5, color: "var(--text-faint)" }}>Jusqu’à 5 fichiers · 20 Mo par fichier · PDF, Word, Excel, PowerPoint, CSV et texte</p>
     </div>
   );
 }
