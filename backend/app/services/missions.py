@@ -64,6 +64,7 @@ def get_mission_status(conn: Connection, *, organization_id: UUID, mission_id: U
 
 
 def cancel_mission(conn: Connection, *, organization_id: UUID, mission_id: UUID) -> dict:
+    """Met une mission en pause sans perdre les tâches, résultats ni validations."""
     mission = conn.execute(
         "select id, status from public.missions where id = %s and organization_id = %s for update",
         (mission_id, organization_id),
@@ -72,30 +73,14 @@ def cancel_mission(conn: Connection, *, organization_id: UUID, mission_id: UUID)
         raise HTTPException(status_code=404, detail="Mission introuvable")
     if mission["status"] in {"completed", "failed", "cancelled"}:
         raise HTTPException(status_code=409, detail="Cette mission est déjà terminée.")
+    if mission["status"] == "paused":
+        raise HTTPException(status_code=409, detail="Cette mission est déjà interrompue.")
     conn.execute(
-        "update public.missions set status = 'cancelled' where id = %s",
-        (mission_id,),
-    )
-    conn.execute(
-        """
-        update public.tasks
-        set status = 'cancelled',
-            output = coalesce(output, '{}'::jsonb) || %s
-        where mission_id = %s and status in ('queued', 'waiting_approval')
-        """,
-        (Jsonb({"message": "Tâche annulée à la demande de l'utilisateur."}), mission_id),
-    )
-    conn.execute(
-        """
-        update public.approvals
-        set status = 'expired'
-        where task_id in (select id from public.tasks where mission_id = %s)
-          and status = 'pending'
-        """,
+        "update public.missions set status = 'paused' where id = %s",
         (mission_id,),
     )
     conn.commit()
-    return {"mission_id": mission_id, "status": "cancelled"}
+    return {"mission_id": mission_id, "status": "paused"}
 
 
 def insert_task(
