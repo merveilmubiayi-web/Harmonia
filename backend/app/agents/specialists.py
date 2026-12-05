@@ -69,13 +69,19 @@ AGENT_SPECS: dict[str, AgentSpec] = {
 }
 
 
-def run_agent(agent_key: str, instruction: str, previous_results: list[dict], llm: LLMClient | None) -> AgentOutput:
+def run_agent(
+    agent_key: str,
+    instruction: str,
+    previous_results: list[dict],
+    llm: LLMClient | None,
+    original_request: str | None = None,
+) -> AgentOutput:
     if llm is None:
         raise LLMNotConfiguredError("Aucun modèle IA n'est configuré (OPENAI_API_KEY).")
     spec = AGENT_SPECS[agent_key]
     system = f"[AGENT:{spec.key}]\n{spec.label}. {spec.role_prompt}\n{OUTPUT_RULES}"
     user = json.dumps(
-        {"instruction": instruction, "demande_originale": instruction.split("[DEMANDE ORIGINALE DE L'UTILISATEUR]")[-1].split("[FIN DE LA DEMANDE ORIGINALE]")[0].strip() if "[DEMANDE ORIGINALE DE L'UTILISATEUR]" in instruction else instruction, "resultats_precedents": previous_results},
+        {"instruction": instruction, "demande_originale": original_request or instruction, "resultats_precedents": previous_results},
         ensure_ascii=False,
         default=str,
     )
