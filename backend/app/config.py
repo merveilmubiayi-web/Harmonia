@@ -1,6 +1,6 @@
 """Configuration du backend.
 
-Toutes les clés (OpenAI, Supabase, base de données) restent côté serveur.
+Toutes les clés (OpenAI, OpenRouter, Supabase, base de données) restent côté serveur.
 Le fichier .env est lu à la racine du dépôt puis dans backend/ ; les variables
 d'environnement réelles ont priorité.
 """
@@ -33,8 +33,13 @@ class Settings(BaseSettings):
     # URL publique du frontend, utilisée comme redirection après acceptation d'une invitation.
     frontend_url: str = "http://localhost:3000"
 
+    # Fournisseur LLM : "openai" (défaut) ou "openrouter".
+    llm_provider: str = "openai"
     openai_api_key: str | None = None
     openai_model: str = "gpt-4.1-mini"
+    openrouter_api_key: str | None = None
+    openrouter_model: str = "openrouter/free"
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
 
     # Origines autorisées pour le navigateur, séparées par des virgules.
     cors_origins: str = "http://localhost:3000"
