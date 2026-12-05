@@ -615,6 +615,13 @@ def resume_mission(
     mission = mission_db.lock_mission(conn, organization_id=organization_id, mission_id=mission_id)
     if mission["status"] not in {"waiting_approval", "paused"}:
         raise HTTPException(status_code=409, detail="Cette mission n'est pas en pause et ne peut pas être reprise.")
+    if mission["status"] == "paused":
+        in_flight = conn.execute(
+            "select count(*) as total from public.tasks where mission_id = %s and status = 'running'",
+            (mission_id,),
+        ).fetchone()["total"]
+        if in_flight:
+            raise HTTPException(status_code=409, detail="L'arrêt est encore en cours. Réessayez dans quelques secondes.")
     mission_db.set_mission_status(conn, mission_id=mission_id, status="running")
     # Valide le passage à "running" et libère immédiatement le verrou FOR UPDATE pris par
     # lock_mission ci-dessus : il ne reste donc posé que le temps d'une vérification et
