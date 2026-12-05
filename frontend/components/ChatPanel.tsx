@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
-import type { ChatMessage, Conversation, Mission, MissionStatus, Task } from "@/lib/types";
+import type { AgentActivity, ChatMessage, Conversation, Mission, MissionStatus, Task } from "@/lib/types";
 import { MessageInputBar } from "./MessageInputBar";
 import { supabase } from "@/lib/supabase";
 
@@ -315,6 +315,8 @@ function draftSummary(task: Task | undefined): string | null {
 }
 
 function AgentResult({ task }: { task: Task }) {
+  const rawOutput = task.output || {};
+  const activity = Array.isArray(rawOutput.activity) ? (rawOutput.activity as AgentActivity[]) : [];
   const output = taskOutput(task);
   const summary = typeof output.summary === "string" ? output.summary : null;
   const findings = stringList(output.findings);
@@ -329,14 +331,32 @@ function AgentResult({ task }: { task: Task }) {
     { label: "Sources fournies", values: sources },
   ].filter((section) => section.values.length > 0);
 
-  if (!summary && !error && sections.length === 0) return null;
+  if (!summary && !error && sections.length === 0 && activity.length === 0) return null;
 
   return (
-    <details open={task.agent_key === "auditor" || task.status === "failed" || task.status === "waiting_approval"}
-      style={{ marginTop: 9, borderTop: "1px solid var(--border-soft)", paddingTop: 8 }}>
-      <summary style={{ cursor: "pointer", fontSize: 12, color: "var(--accent-strong)" }}>
-        Voir le résultat et les contrôles
-      </summary>
+    <div style={{ marginTop: 10 }}>
+      {activity.length > 0 && (
+        <div aria-live="polite" aria-relevant="additions" style={{ borderLeft: "2px solid var(--accent-strong)", marginLeft: 3, paddingLeft: 11, display: "grid", gap: 9 }}>
+          <div style={{ fontSize: 11, fontWeight: 650, color: "var(--accent-strong)" }}>
+            Activité en direct
+            {task.status === "running" && <span style={{ marginLeft: 7, color: "var(--text-muted)", fontWeight: 400 }}>• En cours</span>}
+          </div>
+          {activity.map((event, index) => (
+            <div key={event.created_at + "-" + index} style={{ display: "grid", gridTemplateColumns: "48px 1fr", gap: 8, alignItems: "start" }}>
+              <span style={{ fontSize: 10, color: "var(--text-faint)", fontVariantNumeric: "tabular-nums" }}>
+                {Number.isNaN(Date.parse(event.created_at)) ? "—" : new Date(event.created_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+              </span>
+              <span style={{ fontSize: 12, lineHeight: 1.45, color: "var(--text)" }}>{event.message}</span>
+            </div>
+          ))}
+          {task.status === "running" && <div style={{ fontSize: 11, color: "var(--text-muted)" }}>L’agent travaille actuellement…</div>}
+        </div>
+      )}
+      {(summary || error || sections.length > 0) && (
+        <details open={task.agent_key === "auditor" || task.status === "failed" || task.status === "waiting_approval"} style={{ marginTop: 10, borderTop: "1px solid var(--border-soft)", paddingTop: 8 }}>
+          <summary style={{ cursor: "pointer", fontSize: 12, color: "var(--accent-strong)" }}>
+            Voir le résultat et les contrôles
+          </summary>
       {summary && <p style={{ fontSize: 12.5, lineHeight: 1.55, margin: "8px 0", color: "var(--text)" }}>{summary}</p>}
       {error && <p style={{ fontSize: 12.5, color: "var(--danger)", margin: "8px 0" }}>{error}</p>}
       {sections.map((section) => (
@@ -347,7 +367,9 @@ function AgentResult({ task }: { task: Task }) {
           </ul>
         </div>
       ))}
-    </details>
+        </details>
+      )}
+    </div>
   );
 }
 
