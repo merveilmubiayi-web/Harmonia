@@ -1,3 +1,6 @@
+import io
+import zipfile
+
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -69,3 +72,21 @@ def test_rejects_attachment_path_outside_conversation(monkeypatch):
             "org/current-conversation/user/",
         )
     assert error.value.status_code == 400
+
+
+
+def test_extracts_powerpoint_slide_text(monkeypatch):
+    buffer = io.BytesIO()
+    slide = b'<p:sld xmlns:p="urn:p" xmlns:a="urn:a"><a:t>Plan commercial</a:t><a:t>Budget 2027</a:t></p:sld>'
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("ppt/slides/slide1.xml", slide)
+    monkeypatch.setattr(attachments, "_download", lambda *args: buffer.getvalue())
+
+    extracted = attachments.extract_attachment_text(
+        "org/conversation/user/presentation.pptx",
+        "presentation.pptx",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "org/conversation/user/",
+    )
+    assert "Plan commercial" in extracted
+    assert "Budget 2027" in extracted
