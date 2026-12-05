@@ -72,8 +72,10 @@ Appliquer **dans cet ordre**, une seule fois, dans le SQL Editor d'un projet de 
 2. `supabase/migrations/20261120053455_hardening_multi_tenant.sql` — durcissement : droits minimaux, clés composites garantissant qu'un enfant ne pointe pas vers une autre organisation, un seul propriétaire protégé, une seule approbation en attente par tâche, ordre fiable des événements.
 3. `supabase/migrations/20261120053605_lock_security_definer_functions.sql` — révoque l'exécution de `is_active_org_member` et `has_org_role` pour `anon`. Supabase accorde `EXECUTE` à `anon` par défaut à la création d'une fonction (privilège par défaut propre au projet, indépendant de `PUBLIC`), ce que la migration 2 ne révoquait pas.
 4. `supabase/migrations/20261122203157_integrations_table.sql` — table `integrations` (RLS activée, lecture seule pour `authenticated` : toute écriture passe par l'API, jamais directement).
+5. `supabase/migrations/20261205000211_harmonia_attachments_storage.sql` — bucket privé, table des pièces jointes et politiques RLS.
+6. `supabase/migrations/20261205000317_harmonia_attachment_fk_indexes.sql` — index sur les clés étrangères des pièces jointes.
 
-Ces quatre migrations sont **déjà appliquées** sur le projet Supabase « Harmonia » (`yekdqdyhftvwhgqmkmep`, organisation merveilmubiayi-web) : les noms de fichiers correspondent exactement aux versions enregistrées côté Supabase, pour rester compatibles avec la CLI (`supabase db pull` / `db push`). Pour un nouveau projet de développement, appliquer les quatre dans l'ordre ci-dessus.
+Ces six migrations sont **déjà appliquées** sur le projet Supabase « Harmonia » (`yekdqdyhftvwhgqmkmep`, organisation merveilmubiayi-web) : les noms de fichiers correspondent exactement aux versions enregistrées côté Supabase, pour rester compatibles avec la CLI (`supabase db pull` / `db push`). Pour un nouveau projet de développement, appliquer les six dans l'ordre ci-dessus.
 
 Vérifier ensuite que le rôle utilisé par `DATABASE_URL` contourne RLS (requête à exécuter avec ce rôle) :
 
