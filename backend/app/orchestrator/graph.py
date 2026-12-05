@@ -246,9 +246,9 @@ def _request_approval(
     de rendre la main.
     """
     label = AGENT_SPECS[task["agent_key"]].label
-    _activity(ctx, mission_id, task, f"{label} transmet ses consignes au modèle IA et attend le traitement.", "request_sent")
     output, error = _call_agent(ctx, task["agent_key"], instruction, previous)
     if error is not None:
+        _activity(ctx, mission_id, task, f"{label} n’a pas pu terminer : {error.get('message', 'erreur inconnue')}", "agent_failed")
         _set_task(ctx, mission_id, task, "failed", error)
         ctx.conn.commit()
         return False
