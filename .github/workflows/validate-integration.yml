@@ -4,6 +4,15 @@ on:
     branches:
       - main
       - harmonia-v06-integration
+      - harmonia-attachments-ux
+    paths:
+      - "frontend/**"
+      - "backend/**"
+      - "supabase/migrations/**"
+      - ".github/workflows/validate-integration.yml"
+  pull_request:
+    branches:
+      - main
     paths:
       - "frontend/**"
       - "backend/**"
