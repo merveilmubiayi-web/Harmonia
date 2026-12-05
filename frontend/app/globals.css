@@ -1,10 +1,16 @@
-@import url("https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap");
 
 :root {
-  --bg:#0d1016;--bg-raised:#14181f;--bg-sunken:#090b0f;--border:#242a35;--border-soft:#1b202a;
-  --text:#ecebe6;--text-muted:#9aa0ad;--text-faint:#5f6673;--accent:#d9a441;--accent-strong:#f0bb5c;
-  --accent-ink:#231a06;--danger:#d9704a;--success:#6fae7f;--radius-sm:6px;--radius-md:10px;
-  --font-display:"Fraunces",Georgia,serif;--font-body:"Inter",-apple-system,BlinkMacSystemFont,sans-serif;
+  --bg: #0a0912; --bg-raised: #15131f; --bg-sunken: #060509; --bg-overlay: rgba(6,5,10,.76);
+  --border: #262236; --border-soft: #1b1826; --text: #f3f1f9; --text-muted: #a39cb5; --text-faint: #635d76;
+  --grad-a: #8b5cf6; --grad-b: #e94fa1; --grad-c: #f5a623;
+  --gradient-brand: linear-gradient(135deg,var(--grad-a),var(--grad-b) 55%,var(--grad-c));
+  --accent: #c084fc; --accent-strong: #e9a6f7; --accent-ink: #1c0f26;
+  --danger: #f2765c; --success: #5fd8a3; --warning: #f5a623;
+  --radius-sm: 8px; --radius-md: 14px; --radius-lg: 22px; --radius-pill: 999px;
+  --font-display: "Space Grotesk","Inter",-apple-system,sans-serif;
+  --font-body: "Inter",-apple-system,BlinkMacSystemFont,sans-serif;
+  color-scheme: dark;
 }
 *{box-sizing:border-box}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:var(--font-body);font-size:15px;line-height:1.5}
 h1,h2,h3{font-family:var(--font-display);font-weight:600;margin:0}button,textarea,input,select{font:inherit;color:inherit}button{cursor:pointer}button:disabled{cursor:not-allowed;opacity:.5}a{color:var(--accent-strong)}::selection{background:var(--accent);color:var(--accent-ink)}:focus-visible{outline:2px solid var(--accent-strong);outline-offset:2px}
@@ -59,3 +65,25 @@ h1,h2,h3{font-family:var(--font-display);font-weight:600;margin:0}button,textare
 .auth-language-select option{background:#171923;color:#f4f0e9}
 .auth-help-mark{width:19px;height:19px;display:grid;place-items:center;border:1px solid rgba(255,255,255,.25);border-radius:50%;font-size:11px;color:#a9a7af}
 @media(max-width:760px){.auth-top-actions{gap:8px}.auth-language-label{display:none}}
+
+
+/* V0.6 workspace primitives */
+.brand-wordmark{font-family:var(--font-display);font-weight:700;letter-spacing:.22em;font-size:13px;display:inline-flex;align-items:center;gap:8px}
+.brand-mark{width:20px;height:20px;border-radius:7px;background:var(--gradient-brand);flex-shrink:0}
+.btn-orb{width:46px;height:46px;border-radius:50%;background:var(--gradient-brand);border:0;display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 6px 18px -6px rgba(233,79,161,.42)}
+.btn-orb:disabled{opacity:.35;box-shadow:none}
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:var(--radius-pill);background:var(--bg-sunken);color:var(--text-muted);border:1px solid var(--border-soft);white-space:nowrap}
+.pill-accent{background:rgba(192,132,252,.14);color:var(--accent-strong);border-color:rgba(192,132,252,.3)}
+.progress-track{height:5px;border-radius:var(--radius-pill);background:var(--bg-sunken);overflow:hidden}
+.progress-fill{height:100%;border-radius:var(--radius-pill);background:var(--gradient-brand);transition:width .3s ease}
+.avatar-stack{display:flex}
+.avatar{width:24px;height:24px;border-radius:50%;background:var(--gradient-brand);color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid var(--bg-raised);margin-left:-7px}
+.avatar:first-child{margin-left:0}
+.auth-submit{background:var(--gradient-brand);border-color:transparent;color:#fff}
+.auth-tabs button.active{background:var(--gradient-brand);color:#fff}
+.auth-brand{color:var(--accent-strong)}
+.auth-language-select{border-color:var(--border);background-color:var(--bg-raised);color:var(--accent-strong)}
+.auth-story{border-color:var(--border-soft)}
+.auth-eyebrow,.auth-story h1{color:var(--accent-strong)}
+.auth-description{color:var(--text-muted)}
+@media(prefers-reduced-motion:reduce){.atlas-orb,.atlas-orb:before,.atlas-orb:after,.atlas-orb span,.atlas-orb i,.atlas-orb b{animation:none!important}}

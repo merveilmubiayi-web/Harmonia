@@ -29,12 +29,21 @@ export interface Conversation {
 
 export type MessageRole = "user" | "assistant" | "agent" | "system";
 
+export interface MessageAttachment {
+  id: string;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number;
+  object_path: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: MessageRole;
   agent_key: string | null;
   content: string;
   created_at: string;
+  attachments?: MessageAttachment[];
 }
 
 export type MissionStatus = "queued" | "running" | "waiting_approval" | "completed" | "failed" | "cancelled";

@@ -1,0 +1,214 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { api, ApiError } from "@/lib/api";
+import type { Conversation, Member, Mission, MissionStatus, Organization } from "@/lib/types";
+import { Drawer, DrawerView } from "./Drawer";
+import { TopBar } from "./TopBar";
+import { HomeScreen } from "./HomeScreen";
+import { ConversationsList } from "./ConversationsList";
+import { ChatPanel } from "./ChatPanel";
+import { ApprovalsPanel } from "./ApprovalsPanel";
+import { MembersPanel } from "./MembersPanel";
+import { MissionsPanel } from "./MissionsPanel";
+import { SettingsPanel } from "./SettingsPanel";
+import { SpeakerIcon } from "./icons/Icons";
+
+type View = DrawerView | "chat";
+
+const TERMINAL: MissionStatus[] = ["completed", "failed", "cancelled"];
+const MISSION_LABEL: Record<MissionStatus, string> = {
+  queued: "En file",
+  running: "En cours",
+  waiting_approval: "Attend une validation",
+  completed: "Terminée",
+  failed: "Échouée",
+  cancelled: "Annulée",
+};
+
+export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; onLeaveOrg: () => void }) {
+  const [org, setOrg] = useState(initialOrg);
+  const canManageOrg = org.role === "owner" || org.role === "admin";
+
+  const [view, setView] = useState<View>("home");
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
+  const [chatMissionStatus, setChatMissionStatus] = useState<MissionStatus | null>(null);
+
+  const [me, setMe] = useState<{ email: string | null } | null>(null);
+  const [conversations, setConversations] = useState<Conversation[] | null>(null);
+  const [missions, setMissions] = useState<Mission[] | null>(null);
+  const [members, setMembers] = useState<Member[] | null>(null);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const refreshConversations = useCallback(async () => {
+    try {
+      setConversations(await api.listConversations(org.id));
+    } catch {
+      /* affiché localement par les écrans qui en ont besoin */
+    }
+  }, [org.id]);
+
+  const refreshMissions = useCallback(async () => {
+    try {
+      setMissions(await api.listMissions(org.id));
+    } catch {
+      /* silencieux : la pastille retombe à 0, l'onglet Missions affichera l'erreur */
+    }
+  }, [org.id]);
+
+  const refreshMembers = useCallback(async () => {
+    try {
+      setMembers(await api.listMembers(org.id));
+    } catch {
+      /* idem */
+    }
+  }, [org.id]);
+
+  useEffect(() => {
+    api.me().then(setMe).catch(() => setMe(null));
+    api
+      .listApprovals(org.id, "pending")
+      .then((list) => setPendingCount(list.length))
+      .catch(() => {});
+    refreshConversations();
+    refreshMissions();
+    refreshMembers();
+  }, [org.id, refreshConversations, refreshMissions, refreshMembers]);
+
+  function openConversation(conversation: Conversation) {
+    setSelectedConversation(conversation);
+    setChatMissionStatus(null);
+    setView("chat");
+  }
+
+  async function startConversation(firstMessage?: string, files: File[] = []) {
+    setActionError(null);
+    const hasInitialMessage = Boolean(firstMessage?.trim() || files.length);
+    const title = firstMessage?.trim() || (files.length ? "Analyse des documents joints" : undefined);
+    try {
+      const conv = await api.createConversation(org.id, title ? title.slice(0, 48) : undefined);
+      setConversations((prev) => [conv, ...(prev || [])]);
+      if (hasInitialMessage) {
+        try {
+          await api.postMessage(
+            org.id,
+            conv.id,
+            firstMessage?.trim() || "Analyse les documents joints et présente les éléments importants.",
+            files
+          );
+          refreshMissions();
+        } catch (err) {
+          setActionError(err instanceof ApiError ? err.message : "Le premier message n'a pas pu être envoyé.");
+        }
+      }
+      openConversation(conv);
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "La conversation n'a pas pu être créée.");
+    }
+  }
+
+  function goBack() {
+    if (view === "chat") {
+      setView("conversations");
+      refreshMissions();
+    } else {
+      setView("home");
+    }
+  }
+
+  const activeMembers = (members || []).filter((m) => m.status === "active");
+  const memberInitials = activeMembers.map((m) => m.email.trim()[0]?.toUpperCase() || "?");
+  const inProgressMissions = (missions || []).filter((m) => !TERMINAL.includes(m.status));
+  const missionsProgressFraction =
+    (missions || []).length === 0 ? 0 : (missions || []).filter((m) => m.status === "completed").length / missions!.length;
+  const latestMission = (missions || [])[0] || null;
+
+  const topBarProps = (() => {
+    switch (view) {
+      case "home":
+        return {
+          mode: "menu" as const,
+          onAction: () => setDrawerOpen(true),
+          title: "HARMONIA",
+          subtitle: "ATLAS • Assistant IA",
+          rightSlot: (
+            <button className="btn-ghost" disabled title="Bientôt disponible" style={{ padding: 8, borderRadius: "50%", color: "var(--text-faint)" }}>
+              <SpeakerIcon size={17} />
+            </button>
+          ),
+        };
+      case "conversations":
+        return { mode: "back" as const, onAction: goBack, title: "Conversations" };
+      case "chat":
+        return {
+          mode: "back" as const,
+          onAction: goBack,
+          title: selectedConversation?.title || "Conversation",
+          subtitle: "ATLAS • Assistant IA",
+          statusLabel: chatMissionStatus ? MISSION_LABEL[chatMissionStatus] : undefined,
+        };
+      case "approvals":
+        return { mode: "back" as const, onAction: goBack, title: "Validations" };
+      case "members":
+        return { mode: "back" as const, onAction: goBack, title: "Membres" };
+      case "missions":
+        return { mode: "back" as const, onAction: goBack, title: "Missions" };
+      case "settings":
+        return { mode: "back" as const, onAction: goBack, title: "Paramètres" };
+    }
+  })();
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
+      <TopBar {...topBarProps} />
+
+      <main style={{ flex: 1, minHeight: 0 }}>
+        {actionError && <div style={{ padding: "12px 16px 0" }}><div className="error-banner" role="alert">{actionError}</div></div>}
+        {view === "home" && (
+          <HomeScreen
+            displayName={me?.email?.split("@")[0] || "là"}
+            onStartConversation={startConversation}
+            onNavigate={(v) => setView(v)}
+          />
+        )}
+        {view === "conversations" && (
+          <ConversationsList conversations={conversations} onSelect={openConversation} />
+        )}
+        {view === "chat" && selectedConversation && (
+          <ChatPanel
+            orgId={org.id}
+            conversation={selectedConversation}
+            onApprovalsPending={setPendingCount}
+            onMissionChange={(m) => setChatMissionStatus(m?.status ?? null)}
+          />
+        )}
+        {view === "approvals" && <ApprovalsPanel orgId={org.id} onCountChange={setPendingCount} />}
+        {view === "members" && <MembersPanel orgId={org.id} />}
+        {view === "missions" && <MissionsPanel orgId={org.id} />}
+        {view === "settings" && canManageOrg && (
+          <SettingsPanel org={org} onOrgRenamed={(name) => setOrg((prev) => ({ ...prev, name }))} />
+        )}
+      </main>
+
+      <Drawer
+        org={org}
+        me={me}
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        onNavigate={(v) => setView(v)}
+        onNewConversation={() => startConversation()}
+        onLeaveOrg={onLeaveOrg}
+        conversationCount={(conversations || []).length}
+        pendingApprovalsCount={pendingCount}
+        activeMembersCount={activeMembers.length}
+        memberInitials={memberInitials}
+        missionsInProgress={inProgressMissions.length}
+        missionsProgressFraction={missionsProgressFraction}
+        latestMission={latestMission}
+        canManageOrg={canManageOrg}
+      />
+    </div>
+  );
+}

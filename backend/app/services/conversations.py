@@ -11,6 +11,8 @@ from app.audit import record_event
 from app.auth import AuthUser
 from app.orchestrator.graph import start_mission
 from app.permissions import Capability
+from app.schemas import MessageAttachment
+from app.services.attachments import extract_attachment_text
 
 
 def _get_conversation(conn: Connection, organization_id: UUID, conversation_id: UUID) -> dict:
@@ -59,10 +61,22 @@ def list_messages(conn: Connection, actor: AuthUser, organization_id: UUID, conv
     _get_conversation(conn, organization_id, conversation_id)
     return conn.execute(
         """
-        select id, role, agent_key, content, created_at
-        from public.messages
-        where conversation_id = %s
-        order by created_at, id
+        select
+          m.id, m.role, m.agent_key, m.content, m.created_at,
+          coalesce((
+            select json_agg(json_build_object(
+              'id', a.id,
+              'file_name', a.file_name,
+              'mime_type', a.mime_type,
+              'size_bytes', a.size_bytes,
+              'object_path', a.object_path
+            ) order by a.created_at)
+            from public.message_attachments a
+            where a.message_id = m.id
+          ), '[]'::json) as attachments
+        from public.messages m
+        where m.conversation_id = %s
+        order by m.created_at, m.id
         """,
         (conversation_id,),
     ).fetchall()
@@ -74,10 +88,35 @@ def post_message(
     organization_id: UUID,
     conversation_id: UUID,
     content: str,
+    attachments: list[MessageAttachment],
     llm: LLMClient | None,
 ) -> dict:
     membership = require_capability(conn, actor, organization_id, Capability.MISSION_CREATE)
     _get_conversation(conn, organization_id, conversation_id)
+
+    clean_content = content.strip() or "Analyse les documents joints et présente les éléments importants."
+    expected_prefix = f"{organization_id}/{conversation_id}/{actor.id}/"
+    attachment_context: list[str] = []
+    remaining_document_chars = 60_000
+    for attachment in attachments:
+        extracted = extract_attachment_text(
+            attachment.object_path,
+            attachment.file_name,
+            attachment.mime_type,
+            expected_prefix,
+        )
+        if len(extracted) > remaining_document_chars:
+            extracted = extracted[:remaining_document_chars] + "\n[Contenu tronqué : limite globale d'analyse atteinte.]"
+        remaining_document_chars = max(0, remaining_document_chars - len(extracted))
+        attachment_context.append(
+            f"DOCUMENT JOINT : {attachment.file_name}\n"
+            f"Type : {attachment.mime_type}\n"
+            f"Contenu extrait :\n{extracted or '[Aucun texte extractible dans ce fichier.]'}"
+        )
+
+    display_content = clean_content
+    if attachments:
+        display_content += "\n\nPièces jointes : " + ", ".join(a.file_name for a in attachments)
 
     user_message = conn.execute(
         """
@@ -85,14 +124,39 @@ def post_message(
         values (%s, %s, 'user', %s)
         returning id
         """,
-        (organization_id, conversation_id, content),
+        (organization_id, conversation_id, display_content),
     ).fetchone()
+    for attachment in attachments:
+        conn.execute(
+            """
+            insert into public.message_attachments (
+              organization_id, conversation_id, message_id, uploaded_by,
+              object_path, file_name, mime_type, size_bytes
+            )
+            values (%s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                organization_id,
+                conversation_id,
+                user_message["id"],
+                actor.id,
+                attachment.object_path,
+                attachment.file_name,
+                attachment.mime_type,
+                attachment.size_bytes,
+            ),
+        )
+
     record_event(
         conn,
         organization_id,
         actor.id,
         "message.received",
-        {"conversation_id": str(conversation_id), "message_id": str(user_message["id"])},
+        {
+            "conversation_id": str(conversation_id),
+            "message_id": str(user_message["id"]),
+            "attachment_count": len(attachments),
+        },
     )
     # Le message de l'utilisateur est acquis avant de lancer ATLAS, qui peut enchaîner
     # plusieurs appels IA : une panne pendant la mission ne fait jamais perdre le message.
@@ -104,7 +168,10 @@ def post_message(
         actor=actor,
         actor_role=membership.role,
         conversation_id=conversation_id,
-        objective=content,
+        objective=(
+            clean_content
+            + ("\n\n" + "\n\n".join(attachment_context) if attachment_context else "")
+        ),
         llm=llm,
     )
     conn.execute(

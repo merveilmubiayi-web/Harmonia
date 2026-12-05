@@ -32,6 +32,19 @@ Ce changement a une conséquence directe sur les tests : le mécanisme précéde
 - **Vue Missions/Tâches** (frontend) : liste des missions d'une organisation, détail d'une mission (tâches, statut, sortie de chaque agent, approbations liées).
 - **Page Paramètres** (frontend) : renommage de l'organisation, gestion des connecteurs — visible seulement pour propriétaire/administrateur.
 
+## v0.6 — refonte visuelle et pièces jointes sécurisées
+
+Reconstruction de l'interface autour de la maquette fournie : fond violet très sombre, dégradé violet → magenta → or, tiroir de navigation plein écran, écran d'accueil avec orbe animé et actions rapides, fil de discussion avec carte de mission intégrée. `AppShell.tsx` remplace l'ancien `Workspace` dans la route principale ; `Workspace.tsx` reste conservé pour compatibilité.
+
+- **Bouton micro / saisie vocale** : visible, **volontairement désactivé** (« bientôt disponible »). Ni capture audio ni transcription ne sont implémentées — ce n'est pas qu'un habillage restant à activer, c'est une fonctionnalité entière non construite (il faudrait a minima l'enregistrement audio côté navigateur et un point d'entrée de transcription côté serveur, par exemple Whisper).
+- **Icône haut-parleur** (accueil) : décorative, désactivée, même logique que le micro.
+- Composants ajoutés : `AppShell.tsx`, `Drawer.tsx`, `TopBar.tsx`, `HomeScreen.tsx`, `ConversationsList.tsx`, `OrbVisual.tsx`, `MessageInputBar.tsx` et les icônes SVG maison.
+- `MissionsPanel.tsx` reconstruit en navigation liste ↔ détail, pensée mobile d'abord.
+- **Pièces jointes** : bucket Supabase privé `harmonia-attachments`, références liées aux messages, accès contrôlé par RLS et extraction côté serveur pour PDF, DOCX, XLSX, PPTX, CSV, TXT, Markdown et JSON. Limites : 5 fichiers par message, 20 Mo par fichier.
+- **Images** : téléversement et conservation sécurisés disponibles ; l'analyse visuelle par ATLAS n'est pas encore implémentée.
+- Le backend utilise `SUPABASE_SERVICE_ROLE_KEY` uniquement côté serveur pour récupérer les documents privés après validation de l'organisation, de la conversation et de l'utilisateur. Ne jamais exposer cette clé dans le frontend.
+- Le micro et le haut-parleur restent désactivés jusqu'à l'implémentation réelle de la transcription et de la synthèse vocale.
+
 ## Prérequis
 
 - Python 3.11 ou plus récent (testé avec 3.12)
@@ -59,8 +72,10 @@ Appliquer **dans cet ordre**, une seule fois, dans le SQL Editor d'un projet de 
 2. `supabase/migrations/20261120053455_hardening_multi_tenant.sql` — durcissement : droits minimaux, clés composites garantissant qu'un enfant ne pointe pas vers une autre organisation, un seul propriétaire protégé, une seule approbation en attente par tâche, ordre fiable des événements.
 3. `supabase/migrations/20261120053605_lock_security_definer_functions.sql` — révoque l'exécution de `is_active_org_member` et `has_org_role` pour `anon`. Supabase accorde `EXECUTE` à `anon` par défaut à la création d'une fonction (privilège par défaut propre au projet, indépendant de `PUBLIC`), ce que la migration 2 ne révoquait pas.
 4. `supabase/migrations/20261122203157_integrations_table.sql` — table `integrations` (RLS activée, lecture seule pour `authenticated` : toute écriture passe par l'API, jamais directement).
+5. `supabase/migrations/20261205000211_harmonia_attachments_storage.sql` — bucket privé, table des pièces jointes et politiques RLS.
+6. `supabase/migrations/20261205000317_harmonia_attachment_fk_indexes.sql` — index sur les clés étrangères des pièces jointes.
 
-Ces quatre migrations sont **déjà appliquées** sur le projet Supabase « Harmonia » (`yekdqdyhftvwhgqmkmep`, organisation merveilmubiayi-web) : les noms de fichiers correspondent exactement aux versions enregistrées côté Supabase, pour rester compatibles avec la CLI (`supabase db pull` / `db push`). Pour un nouveau projet de développement, appliquer les quatre dans l'ordre ci-dessus.
+Ces six migrations sont **déjà appliquées** sur le projet Supabase « Harmonia » (`yekdqdyhftvwhgqmkmep`, organisation merveilmubiayi-web) : les noms de fichiers correspondent exactement aux versions enregistrées côté Supabase, pour rester compatibles avec la CLI (`supabase db pull` / `db push`). Pour un nouveau projet de développement, appliquer les six dans l'ordre ci-dessus.
 
 Vérifier ensuite que le rôle utilisé par `DATABASE_URL` contourne RLS (requête à exécuter avec ce rôle) :
 
@@ -77,7 +92,7 @@ Copier `.env.example` vers `.env` à la racine du dépôt, puis renseigner les v
 | `DATABASE_URL` | Connexion PostgreSQL Supabase, côté serveur uniquement |
 | `SUPABASE_URL` | Sert à vérifier l'émetteur des JWT et à récupérer la clé publique (JWKS) |
 | `SUPABASE_JWT_SECRET` | Facultatif, uniquement pour les projets encore en HS256 |
-| `SUPABASE_SERVICE_ROLE_KEY` | Uniquement pour inviter par e-mail une personne sans compte existant (`app/supabase_admin.py`). Sans elle, ces invitations échouent proprement (503) ; jamais utilisée ailleurs, jamais dans le frontend |
+| `SUPABASE_SERVICE_ROLE_KEY` | Côté serveur uniquement : invitations e-mail et téléchargement des pièces jointes privées après contrôle d'accès. Jamais dans le frontend |
 | `FRONTEND_URL` | URL publique du frontend ; sert de redirection après acceptation d'une invitation |
 | `OPENAI_API_KEY` | Vide = mode sans modèle : les agents signalent honnêtement qu'aucun modèle n'est configuré |
 | `OPENAI_MODEL` | Modèle utilisé, `gpt-4.1-mini` par défaut |
@@ -116,10 +131,8 @@ Parcours couvert par l'interface :
 - Si le projet exige la confirmation par e-mail, l'inscription affiche le message correspondant au lieu de connecter directement.
 - Liste et création d'organisations ; le créateur devient propriétaire.
 - Conversations : liste, création, envoi de messages à ATLAS, affichage de la réponse et du nombre d'approbations en attente.
-- Onglet **Validations** : liste des demandes en attente pour l'organisation, décision (valider/rejeter), affichage du résultat de la reprise de mission.
-- Onglet **Membres** : liste, invitation par e-mail (compte créé automatiquement si besoin, statut « Invité(e) » jusqu'à la première connexion), changement de rôle, suspension/réactivation.
-- Onglet **Missions** : liste des missions de l'organisation, détail d'une mission (tâches, statut, sortie de chaque agent, approbations liées).
-- Onglet **Paramètres** (propriétaire et administrateur uniquement) : renommage de l'organisation, liste des connecteurs avec statut, ajout/retrait.
+- Navigation par **tiroir plein écran** (icône menu sur l'accueil, flèche retour ailleurs) plutôt que des onglets côte à côte — pensé mobile d'abord. Depuis le tiroir : **Conversations**, **Validations** (décision valider/rejeter, résultat affiché), **Membres** (invitation par e-mail, statut « Invité(e) » jusqu'à la première connexion, rôle, suspension/réactivation), **Missions** (liste puis détail : tâches, statut, sortie de chaque agent, approbations liées), **Paramètres** (propriétaire/administrateur uniquement : renommage, connecteurs).
+- Accueil avec orbe animé, salutation, actions rapides, et carte de mission intégrée directement dans le fil de discussion (tâches avec barres de progression, validation en ligne).
 
 `POST .../approvals/{id}/decision` enregistre lui aussi la réponse d'ATLAS dans `messages` (même logique que `post_message`) : rouvrir la conversation après une décision affiche bien la suite de l'échange, pas seulement l'onglet Validations.
 
