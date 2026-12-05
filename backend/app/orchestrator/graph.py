@@ -44,6 +44,7 @@ STATUS_LABELS = {
     "completed": "terminée",
     "failed": "en échec",
     "cancelled": "annulée",
+    "paused": "interrompue — reprise possible",
 }
 
 SYNTHESIS_PROMPT = """[SYNTHÈSE FINALE — ATLAS]
@@ -322,11 +323,8 @@ def _request_approval(
     """
     label = AGENT_SPECS[task["agent_key"]].label
     output, error = _call_agent(ctx, task["agent_key"], instruction, previous, original_request)
-    if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "cancelled":
-        mission_db.cancel_queued_tasks(ctx.conn, mission_id=mission_id)
-        _set_task(ctx, mission_id, task, "cancelled", {
-            "message": "Mission interrompue à la demande de l'utilisateur."
-        })
+    if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "paused":
+        _set_task(ctx, mission_id, task, "queued", {"message": "Étape mise en attente après interruption ; elle sera reprise."})
         ctx.conn.commit()
         return False
     if error is not None:
@@ -360,14 +358,11 @@ def _request_approval(
 def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
     mission_id = UUID(state["mission_id"])
     for task in mission_db.list_tasks(ctx.conn, mission_id):
-        if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "cancelled":
-            mission_db.cancel_queued_tasks(ctx.conn, mission_id=mission_id)
-            if task["status"] not in TERMINAL_STATUSES:
-                _set_task(ctx, mission_id, task, "cancelled", {
-                    "message": "Mission interrompue à la demande de l'utilisateur."
-                })
-            ctx.conn.commit()
-            return {"paused": False}
+        if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "paused":
+            if task["status"] == "running":
+                _set_task(ctx, mission_id, task, "queued", {"message": "Étape mise en attente après interruption ; elle sera reprise."})
+                ctx.conn.commit()
+            return {"paused": True}
         if task["status"] in TERMINAL_STATUSES:
             continue
         if task["status"] == "waiting_approval":
@@ -410,13 +405,10 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
         _activity(ctx, mission_id, task, f"{label} : {opening}", "agent_started")
         if task["agent_key"] == "research":
             instruction, _ = _exa_research(ctx, mission_id, task, instruction)
-        if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "cancelled":
-            mission_db.cancel_queued_tasks(ctx.conn, mission_id=mission_id)
-            _set_task(ctx, mission_id, task, "cancelled", {
-                "message": "Mission interrompue à la demande de l'utilisateur."
-            })
+        if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "paused":
+            _set_task(ctx, mission_id, task, "queued", {"message": "Étape mise en attente après interruption ; elle sera reprise."})
             ctx.conn.commit()
-            return {"paused": False}
+            return {"paused": True}
         _activity(ctx, mission_id, task, f"{label} transmet les consignes et {len(previous)} résultat(s) précédent(s) au modèle IA.", "request_sent")
         if requires_approval(action):
             if _request_approval(ctx, mission_id, task, instruction, action, previous, original_objective):
@@ -425,13 +417,10 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
         output, error = _call_agent(ctx, task["agent_key"], instruction, previous, original_objective)
         # L'appel IA en cours n'est pas interruptible par le client HTTP synchrone ;
         # on vérifie immédiatement le drapeau d'annulation avant toute étape suivante.
-        if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "cancelled":
-            mission_db.cancel_queued_tasks(ctx.conn, mission_id=mission_id)
-            _set_task(ctx, mission_id, task, "cancelled", {
-                "message": "Mission interrompue. Le traitement en cours a été arrêté avant les étapes suivantes."
-            })
+        if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "paused":
+            _set_task(ctx, mission_id, task, "queued", {"message": "Étape mise en attente après interruption ; elle sera reprise."})
             ctx.conn.commit()
-            return {"paused": False}
+            return {"paused": True}
         if error is not None:
             _activity(ctx, mission_id, task, f"{label} n'a pas pu terminer : {error.get('message', 'erreur inconnue')}", "agent_failed")
             _set_task(ctx, mission_id, task, "failed", error)
@@ -518,9 +507,9 @@ def _finish_node(ctx: MissionContext, state: MissionState) -> dict:
     # synthèse ci-dessous, pour ne jamais laisser la connexion inactive-mais-ouverte
     # pendant cet appel.
     ctx.conn.commit()
-    if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "cancelled":
-        status = "cancelled"
-        message = "Mission interrompue à votre demande. Les étapes suivantes n'ont pas été lancées."
+    if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "paused":
+        status = "paused"
+        message = "Mission interrompue. Le contexte et les résultats sont conservés ; écrivez « continue » pour reprendre."
     elif state.get("paused"):
         status = "waiting_approval"
         waiting = next(task for task in tasks if task["status"] == "waiting_approval")
@@ -532,9 +521,9 @@ def _finish_node(ctx: MissionContext, state: MissionState) -> dict:
         status = _final_status(tasks)
         message = _synthesize(ctx, state["objective"], tasks, status)
         # Une demande d'arrêt peut arriver pendant la synthèse finale.
-        if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "cancelled":
-            status = "cancelled"
-            message = "Mission interrompue à votre demande. La synthèse finale a été arrêtée."
+        if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "paused":
+            status = "paused"
+            message = "Mission interrompue pendant la synthèse. Écrivez « continue » pour reprendre."
     mission_db.set_mission_status(ctx.conn, mission_id=mission_id, status=status)
     record_event(
         ctx.conn,
@@ -624,8 +613,8 @@ def resume_mission(
     llm: LLMClient | None,
 ) -> dict:
     mission = mission_db.lock_mission(conn, organization_id=organization_id, mission_id=mission_id)
-    if mission["status"] != "waiting_approval":
-        raise HTTPException(status_code=409, detail="Cette mission n'attend pas de validation")
+    if mission["status"] not in {"waiting_approval", "paused"}:
+        raise HTTPException(status_code=409, detail="Cette mission n'est pas en pause et ne peut pas être reprise.")
     mission_db.set_mission_status(conn, mission_id=mission_id, status="running")
     # Valide le passage à "running" et libère immédiatement le verrou FOR UPDATE pris par
     # lock_mission ci-dessus : il ne reste donc posé que le temps d'une vérification et
