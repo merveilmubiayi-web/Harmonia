@@ -31,11 +31,37 @@ class ConversationCreate(BaseModel):
     title: str = Field(default="Nouvelle conversation", min_length=1, max_length=160)
 
 
+ATTACHMENT_MIME_TYPES = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".csv": "text/csv",
+    ".txt": "text/plain",
+    ".md": "text/markdown",
+    ".json": "application/json",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
+
+
 class MessageAttachment(BaseModel):
     object_path: str = Field(min_length=1, max_length=1024)
     file_name: str = Field(min_length=1, max_length=255)
     mime_type: str = Field(min_length=1, max_length=160)
     size_bytes: int = Field(gt=0, le=20 * 1024 * 1024)
+
+    @model_validator(mode="after")
+    def validate_file_metadata(self):
+        if "/" in self.file_name or "\\" in self.file_name:
+            raise ValueError("Le nom du fichier ne doit pas contenir de chemin.")
+        extension = "." + self.file_name.rsplit(".", 1)[-1].lower() if "." in self.file_name else ""
+        expected_mime = ATTACHMENT_MIME_TYPES.get(extension)
+        if expected_mime is None or self.mime_type != expected_mime:
+            raise ValueError("Le type MIME ne correspond pas à un format de pièce jointe autorisé.")
+        return self
 
 
 class MessageCreate(BaseModel):
