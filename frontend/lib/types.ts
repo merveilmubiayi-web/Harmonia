@@ -60,6 +60,12 @@ export interface Mission {
   updated_at: string;
 }
 
+export interface AgentActivity {
+  kind: string;
+  message: string;
+  created_at: string;
+}
+
 export interface Task {
   id: string;
   agent_key: string;
@@ -68,7 +74,7 @@ export interface Task {
   position: number;
   created_at: string;
   input?: { instruction?: string; action?: string } | null;
-  output?: Record<string, unknown> | null;
+  output?: (Record<string, unknown> & { activity?: AgentActivity[] }) | null;
 }
 
 export interface MissionDetail {
