@@ -106,7 +106,7 @@ def post_message(
             expected_prefix,
         )
         if len(extracted) > remaining_document_chars:
-            extracted = extracted[:remaining_document_chars] + "\\n[Contenu tronqué : limite globale d'analyse atteinte.]"
+            extracted = extracted[:remaining_document_chars] + "\n[Contenu tronqué : limite globale d'analyse atteinte.]"
         remaining_document_chars = max(0, remaining_document_chars - len(extracted))
         attachment_context.append(
             f"DOCUMENT JOINT : {attachment.file_name}\n"
