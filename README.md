@@ -34,12 +34,16 @@ Ce changement a une conséquence directe sur les tests : le mécanisme précéde
 
 ## v0.6 — refonte visuelle (frontend uniquement)
 
-Reconstruction complète de l'interface pour correspondre à une maquette de référence fournie : fond presque noir teinté violet, dégradé de marque violet → magenta → or (orbe d'accueil, barres de progression, bouton d'envoi), tiroir de navigation plein écran (plus de disposition bureau avec panneaux côte à côte), écran d'accueil avec orbe animé en CSS et actions rapides, fil de discussion avec carte de mission intégrée (tâches + barres de progression + validation en ligne). Aucun changement côté backend.
+Reconstruction de l'interface autour de la maquette fournie : fond violet très sombre, dégradé violet → magenta → or, tiroir de navigation plein écran, écran d'accueil avec orbe animé et actions rapides, fil de discussion avec carte de mission intégrée. `AppShell.tsx` remplace l'ancien `Workspace` dans la route principale ; `Workspace.tsx` reste conservé pour compatibilité.
 
 - **Bouton micro / saisie vocale** : visible, **volontairement désactivé** (« bientôt disponible »). Ni capture audio ni transcription ne sont implémentées — ce n'est pas qu'un habillage restant à activer, c'est une fonctionnalité entière non construite (il faudrait a minima l'enregistrement audio côté navigateur et un point d'entrée de transcription côté serveur, par exemple Whisper).
 - **Icône haut-parleur** (accueil) : décorative, désactivée, même logique que le micro.
-- Composants ajoutés : `AppShell.tsx` (orchestration tiroir/écrans), `Drawer.tsx`, `TopBar.tsx`, `HomeScreen.tsx`, `ConversationsList.tsx`, `OrbVisual.tsx` (orbe en CSS pur, sans dépendance), `MessageInputBar.tsx`, `components/icons/Icons.tsx` (icônes SVG maison, sans dépendance). `Workspace.tsx` (ancienne disposition bureau) supprimé.
-- `MissionsPanel.tsx` reconstruit en navigation liste ↔ détail (plutôt qu'une scission façon bureau), cohérent avec le reste de l'interface, pensée mobile d'abord.
+- Composants ajoutés : `AppShell.tsx`, `Drawer.tsx`, `TopBar.tsx`, `HomeScreen.tsx`, `ConversationsList.tsx`, `OrbVisual.tsx`, `MessageInputBar.tsx` et les icônes SVG maison.
+- `MissionsPanel.tsx` reconstruit en navigation liste ↔ détail, pensée mobile d'abord.
+- **Pièces jointes** : bucket Supabase privé `harmonia-attachments`, références liées aux messages, accès contrôlé par RLS et extraction côté serveur pour PDF, DOCX, XLSX, PPTX, CSV, TXT, Markdown et JSON. Limites : 5 fichiers par message, 20 Mo par fichier.
+- **Images** : téléversement et conservation sécurisés disponibles ; l'analyse visuelle par ATLAS n'est pas encore implémentée.
+- Le backend utilise `SUPABASE_SERVICE_ROLE_KEY` uniquement côté serveur pour récupérer les documents privés après validation de l'organisation, de la conversation et de l'utilisateur. Ne jamais exposer cette clé dans le frontend.
+- Le micro et le haut-parleur restent désactivés jusqu'à l'implémentation réelle de la transcription et de la synthèse vocale.
 
 ## Prérequis
 
