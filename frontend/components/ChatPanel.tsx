@@ -209,9 +209,7 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
       setMissionView((current) => current ? {
         ...current,
         mission: { ...current.mission, status: "paused" },
-        tasks: current.tasks.map((task) => task.status === "queued"
-          ? { ...task, status: "cancelled" }
-          : task),
+        tasks: current.tasks,
       } : current);
       onMissionChange?.({ status: "paused" });
     } catch (err) {
