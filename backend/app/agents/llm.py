@@ -1,4 +1,7 @@
-"""Client OpenAI côté serveur. La clé n'est jamais transmise au navigateur ni journalisée."""
+"""Client LLM compatible OpenAI côté serveur (OpenAI ou OpenRouter).
+
+Les clés restent côté serveur et ne sont jamais journalisées ni transmises au navigateur.
+"""
 
 import json
 from typing import Any
@@ -11,8 +14,22 @@ from app.config import Settings, get_settings
 
 
 class OpenAIJSONClient:
-    def __init__(self, api_key: str, model: str, timeout: float = 60.0) -> None:
-        self._client = OpenAI(api_key=api_key, timeout=timeout, max_retries=2)
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        *,
+        base_url: str | None = None,
+        timeout: float = 60.0,
+    ) -> None:
+        options: dict[str, Any] = {
+            "api_key": api_key,
+            "timeout": timeout,
+            "max_retries": 2,
+        }
+        if base_url:
+            options["base_url"] = base_url
+        self._client = OpenAI(**options)
         self._model = model
 
     def complete_json(self, *, system: str, user: str) -> dict[str, Any]:
@@ -33,6 +50,20 @@ class OpenAIJSONClient:
 
 
 def get_llm(settings: Settings = Depends(get_settings)) -> LLMClient | None:
-    if not settings.openai_api_key:
-        return None
-    return OpenAIJSONClient(settings.openai_api_key, settings.openai_model)
+    provider = settings.llm_provider.strip().lower()
+
+    if provider == "openrouter":
+        if not settings.openrouter_api_key:
+            return None
+        return OpenAIJSONClient(
+            settings.openrouter_api_key,
+            settings.openrouter_model,
+            base_url=settings.openrouter_base_url,
+        )
+
+    if provider == "openai":
+        if not settings.openai_api_key:
+            return None
+        return OpenAIJSONClient(settings.openai_api_key, settings.openai_model)
+
+    raise ValueError("LLM_PROVIDER doit être 'openai' ou 'openrouter'.")
