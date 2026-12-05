@@ -122,6 +122,11 @@ def _call_agent(
         return None, {"error": "erreur_agent", "message": f"L'agent a échoué ({type(exc).__name__})."}
 
 
+def _agent_result_payload(output: dict) -> dict:
+    """Ne transmet pas le journal d'interface comme contenu métier au prochain agent."""
+    return {key: value for key, value in output.items() if key != "activity"}
+
+
 def _previous_results(ctx: MissionContext, mission_id: UUID) -> list[dict]:
     results: list[dict] = []
     for task in mission_db.list_tasks(ctx.conn, mission_id):
@@ -131,7 +136,7 @@ def _previous_results(ctx: MissionContext, mission_id: UUID) -> list[dict]:
                 "agent": task["agent_key"],
                 "titre": task["title"],
                 "statut": "terminee",
-                "resultat": output.get("draft", output),
+                "resultat": output.get("draft", _agent_result_payload(output)),
             }
             if "execution" in output:
                 entry["execution"] = output["execution"]
@@ -307,6 +312,7 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
             continue
         output, error = _call_agent(ctx, task["agent_key"], instruction, previous)
         if error is not None:
+            _activity(ctx, mission_id, task, f"{label} n'a pas pu terminer : {error.get('message', 'erreur inconnue')}", "agent_failed")
             _set_task(ctx, mission_id, task, "failed", error)
         else:
             _activity(ctx, mission_id, task, f"{label} a reçu une réponse structurée du modèle IA. Le résultat est en cours d'enregistrement.", "response_received")
@@ -345,7 +351,7 @@ def _task_for_synthesis(task: dict) -> dict:
         "agent": AGENT_SPECS[task["agent_key"]].label,
         "titre": task["title"],
         "statut": STATUS_LABELS.get(task["status"], task["status"]),
-        "resultat": output.get("draft", output) if task["status"] == "completed" else None,
+        "resultat": output.get("draft", _agent_result_payload(output)) if task["status"] == "completed" else None,
         "erreur": output.get("message") if task["status"] == "failed" else None,
     }
 
