@@ -28,6 +28,7 @@ const STATUS_LABELS: Record<MissionStatus, string> = {
   completed: "Terminée",
   failed: "Échouée",
   cancelled: "Annulée",
+  paused: "Interrompue — reprise possible",
 };
 
 const TASK_PROGRESS: Record<Task["status"], number> = {
@@ -37,6 +38,7 @@ const TASK_PROGRESS: Record<Task["status"], number> = {
   completed: 100,
   failed: 100,
   cancelled: 100,
+  paused: 6,
 };
 
 export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionChange }: ChatPanelProps) {
@@ -206,12 +208,12 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
       await api.cancelMission(orgId, missionId);
       setMissionView((current) => current ? {
         ...current,
-        mission: { ...current.mission, status: "cancelled" },
+        mission: { ...current.mission, status: "paused" },
         tasks: current.tasks.map((task) => task.status === "queued"
           ? { ...task, status: "cancelled" }
           : task),
       } : current);
-      onMissionChange?.({ status: "cancelled" });
+      onMissionChange?.({ status: "paused" });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Impossible d’interrompre la mission.");
     } finally {
