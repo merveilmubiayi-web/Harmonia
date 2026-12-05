@@ -46,11 +46,20 @@ STATUS_LABELS = {
     "cancelled": "annulée",
 }
 
-SYNTHESIS_PROMPT = """[SYNTHESE]
-Tu es ATLAS, l'orchestrateur de AI TEAM. Rédige la réponse finale dans la même langue que la demande originale de l'utilisateur, indiquée dans le champ "demande" du JSON d'entrée. Cette langue est prioritaire sur celle des sources et des résultats des agents.
-Appuie-toi uniquement sur les résultats fournis. Mentionne les tâches en échec, les données manquantes
-et les actions en attente de validation ou non exécutées. N'invente aucun chiffre ni aucune source.
-Réponds uniquement avec un JSON : {"message": "..."}"""
+SYNTHESIS_PROMPT = """[SYNTHÈSE FINALE — ATLAS]
+Tu es ATLAS, l'assistant principal. Tu dois fusionner et dédupliquer les résultats de toutes les tâches pour produire UNE réponse cohérente, directement destinée à l'utilisateur.
+LANGUE : réponds dans la même langue que la demande originale, fournie dans le champ "demande". Cette règle prime sur la langue des sources et des résultats intermédiaires.
+INTERDICTION : ne raconte jamais le déroulement interne. Ne cite jamais les noms des agents, leurs rôles, les étapes de délégation ou des phrases comme « l'agent Recherche a trouvé », « l'Auditeur indique » ou « l'Analyste a fait ». Présente les conclusions comme une seule analyse d'ATLAS.
+STRUCTURE :
+1. Commence par un titre clair et un résumé exécutif de 2 à 4 phrases.
+2. Regroupe les constats par domaine pertinent (par exemple santé, éducation, sécurité, emploi, infrastructures), sans inventer de domaines inutiles.
+3. À l'intérieur de chaque domaine, classe les problèmes par priorité décroissante : PRIORITÉ 1 pour le plus urgent/important, puis PRIORITÉ 2, PRIORITÉ 3, etc. Ne classe pas artificiellement si les éléments ne sont pas comparables.
+4. Pour chaque problème, donne si possible : description précise, éléments factuels ou indicateurs disponibles, conséquences, personnes/populations concernées, niveau de confiance et pistes d'action concrètes.
+5. Termine par les limites des données et les sources utiles. Signale clairement les informations manquantes, les résultats non vérifiés ou les tâches qui ont réellement échoué.
+CLASSEMENT : base les priorités sur la gravité, l'urgence, l'ampleur et la solidité des éléments disponibles. Explique brièvement pourquoi un problème est prioritaire. Ne confonds pas visibilité médiatique et importance réelle.
+FIABILITÉ : appuie-toi uniquement sur les résultats fournis. N'invente aucun chiffre, fait, source, date ou classement. Distingue les faits documentés des estimations et des analyses. Si les sources sont insuffisantes pour établir un classement fiable, dis-le explicitement.
+STYLE : réponse professionnelle, lisible, hiérarchisée avec titres Markdown, listes et paragraphes courts. Évite les répétitions et les commentaires sur le fonctionnement des agents.
+Réponds uniquement avec un JSON : {"message": "..."}."""
 
 NOT_EXECUTED_REASON = (
     "Aucun connecteur d'exécution n'est configuré pour cette action. "
@@ -344,6 +353,13 @@ def _request_approval(
 def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
     mission_id = UUID(state["mission_id"])
     for task in mission_db.list_tasks(ctx.conn, mission_id):
+        if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "cancelled":
+            if task["status"] not in TERMINAL_STATUSES:
+                _set_task(ctx, mission_id, task, "cancelled", {
+                    "message": "Mission interrompue à la demande de l'utilisateur."
+                })
+                ctx.conn.commit()
+            return {"paused": False}
         if task["status"] in TERMINAL_STATUSES:
             continue
         if task["status"] == "waiting_approval":
@@ -392,6 +408,14 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
                 return {"paused": True}
             continue
         output, error = _call_agent(ctx, task["agent_key"], instruction, previous, original_objective)
+        # L'appel IA en cours n'est pas interruptible par le client HTTP synchrone ;
+        # on vérifie immédiatement le drapeau d'annulation avant toute étape suivante.
+        if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "cancelled":
+            _set_task(ctx, mission_id, task, "cancelled", {
+                "message": "Mission interrompue. Le traitement en cours a été arrêté avant les étapes suivantes."
+            })
+            ctx.conn.commit()
+            return {"paused": False}
         if error is not None:
             _activity(ctx, mission_id, task, f"{label} n'a pas pu terminer : {error.get('message', 'erreur inconnue')}", "agent_failed")
             _set_task(ctx, mission_id, task, "failed", error)
@@ -413,16 +437,25 @@ def _final_status(tasks: list[dict]) -> str:
 
 
 def _plain_summary(tasks: list[dict]) -> str:
-    lines = ["Synthèse ATLAS :"]
+    lines = ["## Synthèse partielle", "", "La synthèse détaillée n'a pas pu être générée. Voici les éléments disponibles :"]
+    available = 0
     for task in tasks:
         output = task["output"] or {}
-        detail = output.get("summary") or (output.get("draft") or {}).get("summary") or output.get("message") or ""
-        label = AGENT_SPECS[task["agent_key"]].label
-        status = STATUS_LABELS.get(task["status"], task["status"])
-        line = f"- {label} — {task['title']} : {status}"
-        if detail:
-            line += f". {detail[:300]}"
-        lines.append(line)
+        result = output.get("draft") or output
+        details = []
+        summary = result.get("summary") if isinstance(result, dict) else None
+        if summary:
+            details.append(str(summary).strip())
+        if isinstance(result, dict):
+            details.extend(str(item).strip() for item in result.get("findings", []) if isinstance(item, str) and item.strip())
+        if task["status"] == "completed" and details:
+            available += 1
+            lines.extend(["", f"### {task['title']}", *[f"- {item}" for item in details[:8]]])
+    failures = [task for task in tasks if task["status"] == "failed"]
+    if failures:
+        lines.extend(["", "### Limites de l'analyse", f"- {len(failures)} étape(s) n'ont pas abouti ; les conclusions peuvent être incomplètes."])
+    if available == 0:
+        lines.extend(["", "Aucun résultat exploitable n'a pu être consolidé."])
     return "\n".join(lines)
 
 
@@ -469,7 +502,10 @@ def _finish_node(ctx: MissionContext, state: MissionState) -> dict:
     # synthèse ci-dessous, pour ne jamais laisser la connexion inactive-mais-ouverte
     # pendant cet appel.
     ctx.conn.commit()
-    if state.get("paused"):
+    if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "cancelled":
+        status = "cancelled"
+        message = "Mission interrompue à votre demande. Les étapes suivantes n'ont pas été lancées."
+    elif state.get("paused"):
         status = "waiting_approval"
         waiting = next(task for task in tasks if task["status"] == "waiting_approval")
         message = (
@@ -479,6 +515,10 @@ def _finish_node(ctx: MissionContext, state: MissionState) -> dict:
     else:
         status = _final_status(tasks)
         message = _synthesize(ctx, state["objective"], tasks, status)
+        # Une demande d'arrêt peut arriver pendant la synthèse finale.
+        if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "cancelled":
+            status = "cancelled"
+            message = "Mission interrompue à votre demande. La synthèse finale a été arrêtée."
     mission_db.set_mission_status(ctx.conn, mission_id=mission_id, status=status)
     record_event(
         ctx.conn,
