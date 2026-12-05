@@ -17,7 +17,7 @@ from app.config import get_settings
 
 BUCKET = "harmonia-attachments"
 MAX_FILE_BYTES = 20 * 1024 * 1024
-MAX_TEXT_CHARS = 40_000
+MAX_TEXT_CHARS = 20_000
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".pptx", ".csv", ".txt", ".md", ".json", ".jpg", ".jpeg", ".png", ".webp"}
 TIMEOUT = httpx.Timeout(35.0, connect=10.0)
 
