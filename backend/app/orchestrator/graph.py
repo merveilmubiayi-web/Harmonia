@@ -322,6 +322,13 @@ def _request_approval(
     """
     label = AGENT_SPECS[task["agent_key"]].label
     output, error = _call_agent(ctx, task["agent_key"], instruction, previous, original_request)
+    if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "cancelled":
+        mission_db.cancel_queued_tasks(ctx.conn, mission_id=mission_id)
+        _set_task(ctx, mission_id, task, "cancelled", {
+            "message": "Mission interrompue à la demande de l'utilisateur."
+        })
+        ctx.conn.commit()
+        return False
     if error is not None:
         _activity(ctx, mission_id, task, f"{label} n’a pas pu terminer : {error.get('message', 'erreur inconnue')}", "agent_failed")
         _set_task(ctx, mission_id, task, "failed", error)
@@ -419,6 +426,7 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
         # L'appel IA en cours n'est pas interruptible par le client HTTP synchrone ;
         # on vérifie immédiatement le drapeau d'annulation avant toute étape suivante.
         if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "cancelled":
+            mission_db.cancel_queued_tasks(ctx.conn, mission_id=mission_id)
             _set_task(ctx, mission_id, task, "cancelled", {
                 "message": "Mission interrompue. Le traitement en cours a été arrêté avant les étapes suivantes."
             })
