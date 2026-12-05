@@ -63,6 +63,9 @@ def _xlsx_text(data: bytes) -> str:
         names = archive.namelist()
         shared = []
         if "xl/sharedStrings.xml" in names:
+            info = archive.getinfo("xl/sharedStrings.xml")
+            if info.file_size > MAX_FILE_BYTES:
+                raise ValueError("table de chaînes Excel trop volumineuse")
             root = ET.fromstring(archive.read("xl/sharedStrings.xml"))
             shared = ["".join(t.text or "" for t in item.findall(".//a:t", ns)) for item in root.findall("a:si", ns)]
         rows = []
@@ -116,7 +119,7 @@ def extract_attachment_text(path: str, file_name: str, mime_type: str, expected_
                         words = [node.text or "" for node in root.iter() if node.tag.endswith("}t")]
                         if words:
                             slide_text.append(" ".join(words))
-                text = "\\n\\n".join(slide_text)
+                text = "\n\n".join(slide_text)
         elif suffix == ".csv":
             decoded = data.decode("utf-8-sig")
             rows = csv.reader(io.StringIO(decoded))
