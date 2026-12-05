@@ -88,6 +88,56 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orgId, conversation.id]);
 
+  // Le POST de mission reste synchrone côté API. Pendant qu'il travaille, on lit
+  // les états persistés en base via des GET indépendants pour afficher les agents en direct.
+  useEffect(() => {
+    if (!sending) return;
+    let active = true;
+
+    const refreshLiveState = async () => {
+      try {
+        const [persistedMessages, missions] = await Promise.all([
+          api.listMessages(orgId, conversation.id),
+          api.listMissions(orgId),
+        ]);
+        if (!active) return;
+
+        setMessages((previous) => {
+          const pendingLocal = (previous || []).filter(
+            (message) =>
+              message.id.startsWith("local-") &&
+              !persistedMessages.some(
+                (saved) => saved.role === message.role && saved.content === message.content
+              )
+          );
+          return [...persistedMessages, ...pendingLocal];
+        });
+
+        const currentMission = missions.find((mission) => mission.conversation_id === conversation.id);
+        if (!currentMission) return;
+        const detail = await api.getMission(orgId, currentMission.id);
+        if (!active) return;
+
+        setMissionView({
+          mission: detail.mission,
+          tasks: detail.tasks,
+          pendingApprovalIds: detail.pending_approvals.map((approval) => approval.id),
+        });
+        onMissionChange?.({ status: detail.mission.status });
+        onApprovalsPending(detail.pending_approvals.length);
+      } catch {
+        // Une lecture transitoirement indisponible ne doit pas interrompre la mission.
+      }
+    };
+
+    void refreshLiveState();
+    const interval = window.setInterval(() => void refreshLiveState(), 1200);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [sending, orgId, conversation.id, onApprovalsPending, onMissionChange]);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, sending, missionView]);
@@ -110,8 +160,6 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
 
     try {
       const result = await api.postMessage(orgId, conversation.id, content, files);
-      const refreshedMessages = await api.listMessages(orgId, conversation.id);
-      setMessages(refreshedMessages);
       setMissionView({
         mission: result.mission,
         tasks: result.tasks,
@@ -119,6 +167,28 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
       });
       onMissionChange?.({ status: result.mission.status });
       onApprovalsPending(result.pending_approvals.length);
+
+      // Affiche la synthèse renvoyée par ATLAS immédiatement, sans dépendre d'une
+      // seconde lecture de l'historique qui pourrait échouer ou être momentanément retardée.
+      if (result.message?.trim()) {
+        setMessages((previous) => [
+          ...(previous || []).filter((message) => message.agent_key !== "atlas" || !message.id.startsWith("local-atlas-")),
+          {
+            id: `local-atlas-${result.mission.id}`,
+            role: "assistant",
+            agent_key: "atlas",
+            content: result.message,
+            created_at: new Date().toISOString(),
+            local: true,
+          },
+        ]);
+      }
+      try {
+        const refreshedMessages = await api.listMessages(orgId, conversation.id);
+        setMessages(refreshedMessages);
+      } catch {
+        // La réponse d'ATLAS reste visible même si le rafraîchissement de l'historique échoue.
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Envoi impossible.");
     } finally {
@@ -228,9 +298,57 @@ function MessageBubble({ message }: { message: DisplayMessage }) {
   );
 }
 
+function taskOutput(task: Task): Record<string, unknown> {
+  const output = task.output || {};
+  const draft = output.draft;
+  return draft && typeof draft === "object" ? (draft as Record<string, unknown>) : output;
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && !!item.trim()) : [];
+}
+
 function draftSummary(task: Task | undefined): string | null {
-  const draft = task?.output?.draft as { summary?: string } | undefined;
-  return draft?.summary || null;
+  if (!task) return null;
+  const output = taskOutput(task);
+  return typeof output.summary === "string" && output.summary.trim() ? output.summary : null;
+}
+
+function AgentResult({ task }: { task: Task }) {
+  const output = taskOutput(task);
+  const summary = typeof output.summary === "string" ? output.summary : null;
+  const findings = stringList(output.findings);
+  const risks = stringList(output.risks);
+  const missing = stringList(output.missing_data);
+  const sources = stringList(output.sources);
+  const error = typeof output.message === "string" ? output.message : null;
+  const sections = [
+    { label: "Constats", values: findings },
+    { label: "Risques signalés", values: risks },
+    { label: "Informations manquantes", values: missing },
+    { label: "Sources fournies", values: sources },
+  ].filter((section) => section.values.length > 0);
+
+  if (!summary && !error && sections.length === 0) return null;
+
+  return (
+    <details open={task.agent_key === "auditor" || task.status === "failed" || task.status === "waiting_approval"}
+      style={{ marginTop: 9, borderTop: "1px solid var(--border-soft)", paddingTop: 8 }}>
+      <summary style={{ cursor: "pointer", fontSize: 12, color: "var(--accent-strong)" }}>
+        Voir le résultat et les contrôles
+      </summary>
+      {summary && <p style={{ fontSize: 12.5, lineHeight: 1.55, margin: "8px 0", color: "var(--text)" }}>{summary}</p>}
+      {error && <p style={{ fontSize: 12.5, color: "var(--danger)", margin: "8px 0" }}>{error}</p>}
+      {sections.map((section) => (
+        <div key={section.label} style={{ marginTop: 9 }}>
+          <div style={{ fontSize: 11, fontWeight: 650, color: "var(--text-muted)", marginBottom: 4 }}>{section.label}</div>
+          <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 4 }}>
+            {section.values.map((value, index) => <li key={index} style={{ fontSize: 12, lineHeight: 1.45 }}>{value}</li>)}
+          </ul>
+        </div>
+      ))}
+    </details>
+  );
 }
 
 function MissionCard({
@@ -253,15 +371,27 @@ function MissionCard({
         {STATUS_LABELS[view.mission.status]}
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        {view.tasks.map((t, i) => (
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        {view.tasks.length === 0 ? (
+          <p style={{ color: "var(--text-muted)", fontSize: 12.5, margin: 0 }}>
+            ATLAS prépare le plan de travail…
+          </p>
+        ) : view.tasks.map((t, i) => (
           <div key={t.id}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, marginBottom: 5 }}>
-              <span>
-                {i + 1}. {t.title}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12.5, marginBottom: 5, gap: 8 }}>
+              <span style={{ fontWeight: 550 }}>
+                {i + 1}. {t.agent_key === "auditor" ? "Contrôle qualité — " : ""}{t.title}
               </span>
-              <span style={{ color: "var(--text-faint)" }}>
-                {t.status === "failed" ? "échec" : t.status === "cancelled" ? "annulée" : ""}
+              <span style={{
+                color: t.status === "failed" ? "var(--danger)" : t.status === "completed" ? "var(--success)" : t.status === "running" ? "var(--accent-strong)" : "var(--text-faint)",
+                whiteSpace: "nowrap",
+                fontSize: 11.5,
+              }}>
+                {t.status === "queued" ? "À venir" :
+                  t.status === "running" ? "Travaille…" :
+                  t.status === "waiting_approval" ? "Validation requise" :
+                  t.status === "completed" ? "Terminé" :
+                  t.status === "failed" ? "Échec" : "Annulé"}
               </span>
             </div>
             <div className="progress-track">
@@ -274,10 +404,15 @@ function MissionCard({
                 }}
               />
             </div>
+            <AgentResult task={t} />
+            {i < view.tasks.length - 1 && t.status === "completed" && (
+              <div style={{ margin: "8px 0 0 8px", paddingLeft: 10, borderLeft: "1px solid var(--border)", color: "var(--text-faint)", fontSize: 10.5 }}>
+                Résultat transmis à l’agent suivant
+              </div>
+            )}
           </div>
         ))}
       </div>
-
       {approvalId && (
         <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--border-soft)" }}>
           {draftSummary(pendingTask) && (
