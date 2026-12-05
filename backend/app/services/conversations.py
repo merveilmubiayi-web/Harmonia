@@ -97,6 +97,7 @@ def post_message(
     clean_content = content.strip() or "Analyse les documents joints et présente les éléments importants."
     expected_prefix = f"{organization_id}/{conversation_id}/{actor.id}/"
     attachment_context: list[str] = []
+    remaining_document_chars = 60_000
     for attachment in attachments:
         extracted = extract_attachment_text(
             attachment.object_path,
@@ -104,6 +105,9 @@ def post_message(
             attachment.mime_type,
             expected_prefix,
         )
+        if len(extracted) > remaining_document_chars:
+            extracted = extracted[:remaining_document_chars] + "\\n[Contenu tronqué : limite globale d'analyse atteinte.]"
+        remaining_document_chars = max(0, remaining_document_chars - len(extracted))
         attachment_context.append(
             f"DOCUMENT JOINT : {attachment.file_name}\n"
             f"Type : {attachment.mime_type}\n"
