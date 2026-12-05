@@ -81,9 +81,18 @@ def cancel_mission(conn: Connection, *, organization_id: UUID, mission_id: UUID)
         update public.tasks
         set status = 'cancelled',
             output = coalesce(output, '{}'::jsonb) || %s
-        where mission_id = %s and status = 'queued'
+        where mission_id = %s and status in ('queued', 'waiting_approval')
         """,
         (Jsonb({"message": "Tâche annulée à la demande de l'utilisateur."}), mission_id),
+    )
+    conn.execute(
+        """
+        update public.approvals
+        set status = 'expired'
+        where task_id in (select id from public.tasks where mission_id = %s)
+          and status = 'pending'
+        """,
+        (mission_id,),
     )
     conn.commit()
     return {"mission_id": mission_id, "status": "cancelled"}
