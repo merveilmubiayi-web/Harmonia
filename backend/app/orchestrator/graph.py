@@ -354,11 +354,12 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
     mission_id = UUID(state["mission_id"])
     for task in mission_db.list_tasks(ctx.conn, mission_id):
         if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "cancelled":
+            mission_db.cancel_queued_tasks(ctx.conn, mission_id=mission_id)
             if task["status"] not in TERMINAL_STATUSES:
                 _set_task(ctx, mission_id, task, "cancelled", {
                     "message": "Mission interrompue à la demande de l'utilisateur."
                 })
-                ctx.conn.commit()
+            ctx.conn.commit()
             return {"paused": False}
         if task["status"] in TERMINAL_STATUSES:
             continue
@@ -402,6 +403,13 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
         _activity(ctx, mission_id, task, f"{label} : {opening}", "agent_started")
         if task["agent_key"] == "research":
             instruction, _ = _exa_research(ctx, mission_id, task, instruction)
+        if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "cancelled":
+            mission_db.cancel_queued_tasks(ctx.conn, mission_id=mission_id)
+            _set_task(ctx, mission_id, task, "cancelled", {
+                "message": "Mission interrompue à la demande de l'utilisateur."
+            })
+            ctx.conn.commit()
+            return {"paused": False}
         _activity(ctx, mission_id, task, f"{label} transmet les consignes et {len(previous)} résultat(s) précédent(s) au modèle IA.", "request_sent")
         if requires_approval(action):
             if _request_approval(ctx, mission_id, task, instruction, action, previous, original_objective):
