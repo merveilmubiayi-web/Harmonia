@@ -146,6 +146,7 @@ const STATUS_LABELS: Record<MissionStatus, { label: string; color: string }> = {
   completed: { label: "Terminée", color: "var(--success)" },
   failed: { label: "Échouée", color: "var(--danger)" },
   cancelled: { label: "Annulée", color: "var(--text-faint)" },
+  paused: { label: "Interrompue — reprise possible", color: "var(--accent-strong)" },
 };
 
 function StatusBadge({ status }: { status: MissionStatus }) {
