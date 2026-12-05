@@ -47,7 +47,7 @@ STATUS_LABELS = {
 }
 
 SYNTHESIS_PROMPT = """[SYNTHESE]
-Tu es ATLAS, l'orchestrateur de AI TEAM. Rédige la réponse finale destinée à l'utilisateur, en français.
+Tu es ATLAS, l'orchestrateur de AI TEAM. Rédige la réponse finale dans la même langue que la demande originale de l'utilisateur, indiquée dans le champ "demande" du JSON d'entrée. Cette langue est prioritaire sur celle des sources et des résultats des agents.
 Appuie-toi uniquement sur les résultats fournis. Mentionne les tâches en échec, les données manquantes
 et les actions en attente de validation ou non exécutées. N'invente aucun chiffre ni aucune source.
 Réponds uniquement avec un JSON : {"message": "..."}"""
@@ -113,9 +113,10 @@ def _call_agent(
     agent_key: str,
     instruction: str,
     previous: list[dict],
+    original_request: str,
 ) -> tuple[AgentOutput | None, dict | None]:
     try:
-        return run_agent(agent_key, instruction, previous, ctx.llm), None
+        return run_agent(agent_key, instruction, previous, ctx.llm, original_request), None
     except LLMNotConfiguredError as exc:
         return None, {"error": "llm_non_configure", "message": str(exc)}
     except Exception as exc:
@@ -301,6 +302,7 @@ def _request_approval(
     instruction: str,
     action: str,
     previous: list[dict],
+    original_request: str,
 ) -> bool:
     """Produit un brouillon, crée la demande d'approbation. Retourne True si la mission doit se mettre en pause.
 
@@ -310,7 +312,7 @@ def _request_approval(
     de rendre la main.
     """
     label = AGENT_SPECS[task["agent_key"]].label
-    output, error = _call_agent(ctx, task["agent_key"], instruction, previous)
+    output, error = _call_agent(ctx, task["agent_key"], instruction, previous, original_request)
     if error is not None:
         _activity(ctx, mission_id, task, f"{label} n’a pas pu terminer : {error.get('message', 'erreur inconnue')}", "agent_failed")
         _set_task(ctx, mission_id, task, "failed", error)
@@ -349,6 +351,19 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
                 return {"paused": True}
             continue
         instruction = task["input"].get("instruction", "")
+        original_objective = state.get("objective", "")
+        # Le planificateur peut produire des consignes dans une autre langue.
+        # On transmet donc la demande originale à chaque agent comme référence prioritaire.
+        instruction = (
+            "[RÈGLE DE LANGUE — PRIORITÉ ABSOLUE]\n"
+            "Réponds dans la langue de la demande originale ci-dessous. "
+            "Ignore la langue des sources Web et des résultats précédents pour choisir ta langue. "
+            "Tous les champs textuels de ta réponse doivent respecter cette langue.\n"
+            "[DEMANDE ORIGINALE DE L'UTILISATEUR]\n"
+            f"{original_objective}\n"
+            "[FIN DE LA DEMANDE ORIGINALE]\n\n"
+            + instruction
+        )
         action = task["input"].get("action", "read")
         previous = _previous_results(ctx, mission_id)
         # "running" est validé AVANT l'appel IA, qui peut prendre plusieurs dizaines de
@@ -373,10 +388,10 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
             instruction, _ = _exa_research(ctx, mission_id, task, instruction)
         _activity(ctx, mission_id, task, f"{label} transmet les consignes et {len(previous)} résultat(s) précédent(s) au modèle IA.", "request_sent")
         if requires_approval(action):
-            if _request_approval(ctx, mission_id, task, instruction, action, previous):
+            if _request_approval(ctx, mission_id, task, instruction, action, previous, original_objective):
                 return {"paused": True}
             continue
-        output, error = _call_agent(ctx, task["agent_key"], instruction, previous)
+        output, error = _call_agent(ctx, task["agent_key"], instruction, previous, original_objective)
         if error is not None:
             _activity(ctx, mission_id, task, f"{label} n'a pas pu terminer : {error.get('message', 'erreur inconnue')}", "agent_failed")
             _set_task(ctx, mission_id, task, "failed", error)

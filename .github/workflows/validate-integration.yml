@@ -1,5 +1,13 @@
 name: Validate Harmonia integration
 on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "frontend/**"
+      - "backend/**"
+      - "supabase/migrations/**"
+      - ".github/workflows/validate-integration.yml"
   push:
     branches:
       - main

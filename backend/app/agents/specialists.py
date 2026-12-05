@@ -9,6 +9,8 @@ OUTPUT_RULES = """
 Réponds uniquement avec un objet JSON de la forme :
 {"summary": str, "findings": [str], "sources": [str], "missing_data": [str], "risks": [str]}
 Règles :
+- LANGUE OBLIGATOIRE : réponds dans la même langue que la demande originale de l'utilisateur, explicitement fournie dans le champ "demande_originale" du contexte. Cette règle prime sur la langue des sources Web, des extraits Exa, des résultats précédents et des instructions générées par le planificateur.
+- Si la demande originale est en français, tous les champs textuels du JSON (summary, findings, missing_data, risks) doivent être en français. Ne mélange pas les langues, sauf pour les noms propres, marques et termes techniques dont la traduction serait inappropriée.
 - N'invente jamais de chiffre, de source, de nom ou de donnée client. Si une information manque, mets-la dans "missing_data".
 - Ne cite une source que si elle figure dans l'instruction ou dans les résultats précédents.
 - Tu ne peux exécuter aucune action externe : tu produis uniquement du texte ou des brouillons.
@@ -67,13 +69,19 @@ AGENT_SPECS: dict[str, AgentSpec] = {
 }
 
 
-def run_agent(agent_key: str, instruction: str, previous_results: list[dict], llm: LLMClient | None) -> AgentOutput:
+def run_agent(
+    agent_key: str,
+    instruction: str,
+    previous_results: list[dict],
+    llm: LLMClient | None,
+    original_request: str | None = None,
+) -> AgentOutput:
     if llm is None:
         raise LLMNotConfiguredError("Aucun modèle IA n'est configuré (OPENAI_API_KEY).")
     spec = AGENT_SPECS[agent_key]
     system = f"[AGENT:{spec.key}]\n{spec.label}. {spec.role_prompt}\n{OUTPUT_RULES}"
     user = json.dumps(
-        {"instruction": instruction, "resultats_precedents": previous_results},
+        {"instruction": instruction, "demande_originale": original_request or instruction, "resultats_precedents": previous_results},
         ensure_ascii=False,
         default=str,
     )
