@@ -338,7 +338,7 @@ function AgentResult({ task }: { task: Task }) {
       {activity.length > 0 && (
         <div aria-live="polite" aria-relevant="additions" style={{ borderLeft: "2px solid var(--accent-strong)", marginLeft: 3, paddingLeft: 11, display: "grid", gap: 9 }}>
           <div style={{ fontSize: 11, fontWeight: 650, color: "var(--accent-strong)" }}>
-            Activité en direct
+            Journal d’activité
             {task.status === "running" && <span style={{ marginLeft: 7, color: "var(--text-muted)", fontWeight: 400 }}>• En cours</span>}
           </div>
           {activity.map((event, index) => (
