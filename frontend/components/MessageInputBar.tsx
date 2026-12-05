@@ -45,13 +45,11 @@ export function MessageInputBar({ value, onChange, onSubmit, placeholder, disabl
       accepted.push(file);
     }
 
-    setFiles((current) => {
-      const remaining = Math.max(0, MAX_FILES - current.length);
-      if (accepted.length > remaining) {
-        error = "Vous pouvez joindre au maximum 5 fichiers par message.";
-      }
-      return [...current, ...accepted.slice(0, remaining)];
-    });
+    const remaining = Math.max(0, MAX_FILES - files.length);
+    if (accepted.length > remaining) {
+      error = "Vous pouvez joindre au maximum 5 fichiers par message.";
+    }
+    setFiles([...files, ...accepted.slice(0, remaining)]);
     setFileError(error);
   }
 
