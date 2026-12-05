@@ -90,7 +90,7 @@ Copier `.env.example` vers `.env` à la racine du dépôt, puis renseigner les v
 | `DATABASE_URL` | Connexion PostgreSQL Supabase, côté serveur uniquement |
 | `SUPABASE_URL` | Sert à vérifier l'émetteur des JWT et à récupérer la clé publique (JWKS) |
 | `SUPABASE_JWT_SECRET` | Facultatif, uniquement pour les projets encore en HS256 |
-| `SUPABASE_SERVICE_ROLE_KEY` | Uniquement pour inviter par e-mail une personne sans compte existant (`app/supabase_admin.py`). Sans elle, ces invitations échouent proprement (503) ; jamais utilisée ailleurs, jamais dans le frontend |
+| `SUPABASE_SERVICE_ROLE_KEY` | Côté serveur uniquement : invitations e-mail et téléchargement des pièces jointes privées après contrôle d'accès. Jamais dans le frontend |
 | `FRONTEND_URL` | URL publique du frontend ; sert de redirection après acceptation d'une invitation |
 | `OPENAI_API_KEY` | Vide = mode sans modèle : les agents signalent honnêtement qu'aucun modèle n'est configuré |
 | `OPENAI_MODEL` | Modèle utilisé, `gpt-4.1-mini` par défaut |
