@@ -125,9 +125,9 @@ export const api = {
         if (file.size <= 0 || file.size > 20 * 1024 * 1024) {
           throw new ApiError(413, `Le fichier ${file.name} doit peser entre 1 octet et 20 Mo.`);
         }
-        const safeName = file.name.normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").replace(/[^a-zA-Z0-9._-]/g, "_").slice(-100);
+        const safeName = file.name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9._-]/g, "_").slice(-100);
         const objectPath = `${orgId}/${conversationId}/${authData.user.id}/${crypto.randomUUID()}-${safeName}`;
-        const mimeType = file.type || mimeByExtension[extension];
+        const mimeType = mimeByExtension[extension];
         const { error: uploadError } = await supabase.storage.from("harmonia-attachments").upload(objectPath, file, {
           contentType: mimeType,
           upsert: false,
