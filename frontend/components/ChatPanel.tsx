@@ -275,7 +275,12 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
           />
         )}
 
-        {sending && <p style={{ color: "var(--text-muted)", fontSize: 13.5 }}>ATLAS coordonne les agents…</p>}
+        {sending && missionView?.mission.status === "cancelled" && (
+          <p style={{ color: "var(--text-muted)", fontSize: 13.5 }}>Mission interrompue. Arrêt du traitement en cours…</p>
+        )}
+        {sending && missionView?.mission.status !== "cancelled" && (
+          <p style={{ color: "var(--text-muted)", fontSize: 13.5 }}>ATLAS coordonne les agents…</p>
+        )}
         <div ref={bottomRef} />
       </div>
 
@@ -327,10 +332,6 @@ function taskOutput(task: Task): Record<string, unknown> {
   const output = task.output || {};
   const draft = output.draft;
   return draft && typeof draft === "object" ? (draft as Record<string, unknown>) : output;
-}
-
-function stringList(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && !!item.trim()) : [];
 }
 
 function draftSummary(task: Task | undefined): string | null {
