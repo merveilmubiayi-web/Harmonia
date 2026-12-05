@@ -15,6 +15,7 @@ attendre une validation humaine, puis être reprise par une autre requête.
 
 import json
 import logging
+from datetime import datetime, timezone
 from dataclasses import dataclass
 from typing import Any, TypedDict
 from uuid import UUID
@@ -76,8 +77,26 @@ class MissionContext:
 
 # ---------- utilitaires ----------
 
+def _activity(ctx: MissionContext, mission_id: UUID, task: dict, message: str, kind: str) -> None:
+    """Publie une étape observable et réellement franchie par l'orchestrateur."""
+    mission_db.append_task_activity(
+        ctx.conn,
+        task_id=task["id"],
+        event={
+            "kind": kind,
+            "message": message,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    ctx.conn.commit()
+
+
 def _set_task(ctx: MissionContext, mission_id: UUID, task: dict, status: str, output: dict | None) -> None:
-    mission_db.set_task_state(ctx.conn, task_id=task["id"], status=status, output=output)
+    if output is None:
+        mission_db.set_task_state(ctx.conn, task_id=task["id"], status=status, output=None)
+    else:
+        mission_db.merge_task_output(ctx.conn, task_id=task["id"], output=output)
+        ctx.conn.execute("update public.tasks set status = %s where id = %s", (status, task["id"]))
     record_event(
         ctx.conn,
         ctx.organization_id,
@@ -221,11 +240,14 @@ def _request_approval(
     (brouillon + demande d'approbation, ou échec) est validé en un seul commit avant
     de rendre la main.
     """
+    label = AGENT_SPECS[task["agent_key"]].label
+    _activity(ctx, mission_id, task, f"{label} transmet ses consignes au modèle IA et attend le traitement.", "request_sent")
     output, error = _call_agent(ctx, task["agent_key"], instruction, previous)
     if error is not None:
         _set_task(ctx, mission_id, task, "failed", error)
         ctx.conn.commit()
         return False
+    _activity(ctx, mission_id, task, f"{label} a reçu la réponse du modèle IA et prépare la demande de validation.", "response_received")
     draft = output.model_dump()
     summary = (output.summary or "").strip()[:500] or "Action sensible proposée par un agent"
     approval_id = mission_db.insert_approval(
@@ -268,6 +290,17 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
         # n'existe encore, donc rejouer un agent est sans risque de duplication réelle.
         mission_db.set_task_state(ctx.conn, task_id=task["id"], status="running", output=task["output"])
         ctx.conn.commit()
+        label = AGENT_SPECS[task["agent_key"]].label
+        if task["agent_key"] == "research":
+            opening = "Analyse les informations disponibles dans la demande et les éléments transmis. Aucun connecteur de recherche web n'est configuré actuellement."
+        elif task["agent_key"] == "analyst":
+            opening = "Examine les données disponibles et structure les axes d'analyse."
+        elif task["agent_key"] == "auditor":
+            opening = "Contrôle la cohérence des résultats précédents, les sources déclarées et les risques."
+        else:
+            opening = "Prend en charge la tâche et examine les éléments transmis."
+        _activity(ctx, mission_id, task, f"{label} : {opening}", "agent_started")
+        _activity(ctx, mission_id, task, f"{label} transmet les consignes et {len(previous)} résultat(s) précédent(s) au modèle IA.", "request_sent")
         if requires_approval(action):
             if _request_approval(ctx, mission_id, task, instruction, action, previous):
                 return {"paused": True}
@@ -276,7 +309,9 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
         if error is not None:
             _set_task(ctx, mission_id, task, "failed", error)
         else:
+            _activity(ctx, mission_id, task, f"{label} a reçu une réponse structurée du modèle IA. Le résultat est en cours d'enregistrement.", "response_received")
             _set_task(ctx, mission_id, task, "completed", output.model_dump())
+            _activity(ctx, mission_id, task, f"{label} a terminé et son résultat est disponible pour ATLAS et les agents suivants.", "result_saved")
         ctx.conn.commit()
     return {"paused": False}
 
