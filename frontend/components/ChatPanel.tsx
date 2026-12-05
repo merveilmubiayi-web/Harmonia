@@ -110,8 +110,13 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
 
     try {
       const result = await api.postMessage(orgId, conversation.id, content, files);
-      const refreshedMessages = await api.listMessages(orgId, conversation.id);
-      setMessages(refreshedMessages);
+      setInput("");
+      try {
+        const refreshedMessages = await api.listMessages(orgId, conversation.id);
+        setMessages(refreshedMessages);
+      } catch {
+        // Le message est déjà enregistré : on conserve l'affichage optimiste sans demander un nouvel envoi.
+      }
       setMissionView({
         mission: result.mission,
         tasks: result.tasks,
@@ -120,7 +125,10 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
       onMissionChange?.({ status: result.mission.status });
       onApprovalsPending(result.pending_approvals.length);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Envoi impossible.");
+      setMessages((prev) => (prev || []).filter((message) => message.id !== optimisticUser.id));
+      setInput((current) => current.trim() ? current : content);
+      setError(err instanceof ApiError ? err.message : "Envoi impossible. Vos fichiers sont conservés, vous pouvez réessayer.");
+      throw err;
     } finally {
       setSending(false);
     }
