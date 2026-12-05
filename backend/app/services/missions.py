@@ -145,6 +145,18 @@ def append_task_activity(conn: Connection, *, task_id: UUID, event: dict) -> Non
     )
 
 
+def cancel_queued_tasks(conn: Connection, *, mission_id: UUID) -> None:
+    conn.execute(
+        """
+        update public.tasks
+        set status = 'cancelled',
+            output = coalesce(output, '{}'::jsonb) || %s
+        where mission_id = %s and status = 'queued'
+        """,
+        (Jsonb({"message": "Tâche annulée à la demande de l'utilisateur."}), mission_id),
+    )
+
+
 def merge_task_output(conn: Connection, *, task_id: UUID, output: dict) -> None:
     """Fusionne le résultat final avec les événements déjà publiés pendant l'exécution."""
     conn.execute(
