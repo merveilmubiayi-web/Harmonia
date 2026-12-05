@@ -18,6 +18,8 @@ from app.config import get_settings
 BUCKET = "harmonia-attachments"
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_TEXT_CHARS = 20_000
+MAX_ARCHIVE_ENTRIES = 2_000
+MAX_ARCHIVE_UNCOMPRESSED_BYTES = 60 * 1024 * 1024
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".pptx", ".csv", ".txt", ".md", ".json", ".jpg", ".jpeg", ".png", ".webp"}
 TIMEOUT = httpx.Timeout(35.0, connect=10.0)
 
@@ -44,8 +46,17 @@ def _download(path: str, expected_prefix: str) -> bytes:
     return response.content
 
 
+def _guard_archive(archive: zipfile.ZipFile) -> None:
+    entries = archive.infolist()
+    if len(entries) > MAX_ARCHIVE_ENTRIES:
+        raise ValueError("archive avec trop de fichiers")
+    if sum(entry.file_size for entry in entries) > MAX_ARCHIVE_UNCOMPRESSED_BYTES:
+        raise ValueError("archive décompressée trop volumineuse")
+
+
 def _docx_text(data: bytes) -> str:
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        _guard_archive(archive)
         info = archive.getinfo("word/document.xml")
         if info.file_size > MAX_FILE_BYTES:
             raise ValueError("document décompressé trop volumineux")
@@ -60,6 +71,7 @@ def _docx_text(data: bytes) -> str:
 def _xlsx_text(data: bytes) -> str:
     ns = {"a": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        _guard_archive(archive)
         names = archive.namelist()
         shared = []
         if "xl/sharedStrings.xml" in names:
@@ -108,6 +120,7 @@ def extract_attachment_text(path: str, file_name: str, mime_type: str, expected_
             text = _xlsx_text(data)
         elif suffix == ".pptx":
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                _guard_archive(archive)
                 slide_names = sorted(
                     name for name in archive.namelist()
                     if name.startswith("ppt/slides/slide") and name.endswith(".xml")
