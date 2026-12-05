@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     openrouter_model: str = "openrouter/free"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
 
+    # Recherche web Exa : clé conservée exclusivement côté backend.
+    exa_api_key: str | None = None
+
     # Origines autorisées pour le navigateur, séparées par des virgules.
     cors_origins: str = "http://localhost:3000"
 

@@ -92,6 +92,31 @@ def set_task_state(conn: Connection, *, task_id: UUID, status: str, output: dict
     )
 
 
+def append_task_activity(conn: Connection, *, task_id: UUID, event: dict) -> None:
+    """Ajoute un événement opérationnel à la sortie de la tâche sans écraser son résultat."""
+    conn.execute(
+        """
+        update public.tasks
+        set output = jsonb_set(
+            coalesce(output, '{}'::jsonb),
+            '{activity}',
+            coalesce(output->'activity', '[]'::jsonb) || %s,
+            true
+        )
+        where id = %s
+        """,
+        (Jsonb([event]), task_id),
+    )
+
+
+def merge_task_output(conn: Connection, *, task_id: UUID, output: dict) -> None:
+    """Fusionne le résultat final avec les événements déjà publiés pendant l'exécution."""
+    conn.execute(
+        "update public.tasks set output = coalesce(output, '{}'::jsonb) || %s where id = %s",
+        (Jsonb(output), task_id),
+    )
+
+
 def list_tasks(conn: Connection, mission_id: UUID) -> list[dict]:
     return conn.execute(
         """
