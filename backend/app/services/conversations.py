@@ -163,7 +163,7 @@ def post_message(
     conn.commit()
 
     resume_commands = {"continue", "continuer", "continuez", "reprendre", "reprends", "reprenez", "poursuis", "poursuivre"}
-    is_resume_command = clean_content.casefold().strip(" .,!?:;\\t\\r\\n") in resume_commands
+    is_resume_command = clean_content.casefold().strip(" .,!?:;\t\r\n") in resume_commands
     paused_mission = None
     if is_resume_command and not attachments:
         paused_mission = conn.execute(
@@ -195,7 +195,7 @@ def post_message(
             conversation_id=conversation_id,
             objective=(
                 clean_content
-                + ("\\n\\n" + "\\n\\n".join(attachment_context) if attachment_context else "")
+                + ("\n\n" + "\n\n".join(attachment_context) if attachment_context else "")
             ),
             llm=llm,
         )
