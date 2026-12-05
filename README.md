@@ -32,7 +32,7 @@ Ce changement a une conséquence directe sur les tests : le mécanisme précéde
 - **Vue Missions/Tâches** (frontend) : liste des missions d'une organisation, détail d'une mission (tâches, statut, sortie de chaque agent, approbations liées).
 - **Page Paramètres** (frontend) : renommage de l'organisation, gestion des connecteurs — visible seulement pour propriétaire/administrateur.
 
-## v0.6 — refonte visuelle (frontend uniquement)
+## v0.6 — refonte visuelle et pièces jointes sécurisées
 
 Reconstruction de l'interface autour de la maquette fournie : fond violet très sombre, dégradé violet → magenta → or, tiroir de navigation plein écran, écran d'accueil avec orbe animé et actions rapides, fil de discussion avec carte de mission intégrée. `AppShell.tsx` remplace l'ancien `Workspace` dans la route principale ; `Workspace.tsx` reste conservé pour compatibilité.
 
