@@ -2,6 +2,7 @@ name: Validate Harmonia integration
 on:
   push:
     branches:
+      - main
       - harmonia-v06-integration
     paths:
       - "frontend/**"
