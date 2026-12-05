@@ -46,7 +46,7 @@ export interface ChatMessage {
   attachments?: MessageAttachment[];
 }
 
-export type MissionStatus = "queued" | "running" | "waiting_approval" | "completed" | "failed" | "cancelled";
+export type MissionStatus = "queued" | "running" | "waiting_approval" | "completed" | "failed" | "cancelled" | "paused";
 export type TaskStatus = MissionStatus;
 
 export interface Mission {
