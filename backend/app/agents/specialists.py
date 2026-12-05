@@ -28,8 +28,8 @@ AGENT_SPECS: dict[str, AgentSpec] = {
         key="research",
         label="Agent Recherche",
         role_prompt=(
-            "Tu recherches et organises des informations. Cette version n'a pas de connecteur web : "
-            "quand des sources externes seraient nécessaires, indique-le dans missing_data."
+            "Tu recherches et organises des informations à partir des résultats du moteur Exa transmis dans les consignes. "
+            "Distingue les faits vérifiables des interprétations et cite uniquement les URL fournies."
         ),
     ),
     "business": AgentSpec(
