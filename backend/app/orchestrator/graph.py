@@ -47,7 +47,7 @@ STATUS_LABELS = {
 }
 
 SYNTHESIS_PROMPT = """[SYNTHESE]
-Tu es ATLAS, l'orchestrateur de AI TEAM. Rédige la réponse finale destinée à l'utilisateur, en français.
+Tu es ATLAS, l'orchestrateur de AI TEAM. Rédige la réponse finale dans la même langue que la demande originale de l'utilisateur, indiquée dans le champ "demande" du JSON d'entrée. Cette langue est prioritaire sur celle des sources et des résultats des agents.
 Appuie-toi uniquement sur les résultats fournis. Mentionne les tâches en échec, les données manquantes
 et les actions en attente de validation ou non exécutées. N'invente aucun chiffre ni aucune source.
 Réponds uniquement avec un JSON : {"message": "..."}"""
@@ -349,6 +349,19 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
                 return {"paused": True}
             continue
         instruction = task["input"].get("instruction", "")
+        original_objective = state.get("objective", "")
+        # Le planificateur peut produire des consignes dans une autre langue.
+        # On transmet donc la demande originale à chaque agent comme référence prioritaire.
+        instruction = (
+            "[RÈGLE DE LANGUE — PRIORITÉ ABSOLUE]\n"
+            "Réponds dans la langue de la demande originale ci-dessous. "
+            "Ignore la langue des sources Web et des résultats précédents pour choisir ta langue. "
+            "Tous les champs textuels de ta réponse doivent respecter cette langue.\n"
+            "[DEMANDE ORIGINALE DE L'UTILISATEUR]\n"
+            f"{original_objective}\n"
+            "[FIN DE LA DEMANDE ORIGINALE]\n\n"
+            + instruction
+        )
         action = task["input"].get("action", "read")
         previous = _previous_results(ctx, mission_id)
         # "running" est validé AVANT l'appel IA, qui peut prendre plusieurs dizaines de
