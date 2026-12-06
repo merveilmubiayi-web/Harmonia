@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "@/app/providers";
 import { api, ApiError } from "@/lib/api";
 import type { Conversation, Member, Mission, MissionStatus, Organization } from "@/lib/types";
 import { Drawer, DrawerView } from "./Drawer";
@@ -28,7 +29,10 @@ const MISSION_LABEL: Record<MissionStatus, string> = {
 };
 
 export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; onLeaveOrg: () => void }) {
+  const { session } = useAuth();
   const [org, setOrg] = useState(initialOrg);
+  const [initialMessage, setInitialMessage] = useState<{ conversationId: string; content: string; files: File[] } | null>(null);
+  const displayName = String(session?.user.user_metadata?.full_name || me?.email?.split("@")[0] || "là").trim();
   const canManageOrg = org.role === "owner" || org.role === "admin";
 
   const [view, setView] = useState<View>("home");
@@ -78,7 +82,8 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
     refreshMembers();
   }, [org.id, refreshConversations, refreshMissions, refreshMembers]);
 
-  function openConversation(conversation: Conversation) {
+  function openConversation(conversation: Conversation, firstMessage?: { content: string; files: File[] }) {
+    setInitialMessage(firstMessage ? { conversationId: conversation.id, ...firstMessage } : null);
     setSelectedConversation(conversation);
     setChatMissionStatus(null);
     setView("chat");
@@ -86,25 +91,13 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
 
   async function startConversation(firstMessage?: string, files: File[] = []) {
     setActionError(null);
-    const hasInitialMessage = Boolean(firstMessage?.trim() || files.length);
-    const title = firstMessage?.trim() || (files.length ? "Analyse des documents joints" : undefined);
+    const content = firstMessage?.trim() || (files.length ? "Analyse les documents joints et présente les éléments importants." : "");
+    const title = content || undefined;
     try {
       const conv = await api.createConversation(org.id, title ? title.slice(0, 48) : undefined);
       setConversations((prev) => [conv, ...(prev || [])]);
-      if (hasInitialMessage) {
-        try {
-          await api.postMessage(
-            org.id,
-            conv.id,
-            firstMessage?.trim() || "Analyse les documents joints et présente les éléments importants.",
-            files
-          );
-          refreshMissions();
-        } catch (err) {
-          setActionError(err instanceof ApiError ? err.message : "Le premier message n'a pas pu être envoyé.");
-        }
-      }
-      openConversation(conv);
+      // Ouvre le fil immédiatement : l'envoi initial sera pris en charge par ChatPanel.
+      openConversation(conv, content ? { content, files } : undefined);
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "La conversation n'a pas pu être créée.");
     }
@@ -169,7 +162,7 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
         {actionError && <div style={{ padding: "12px 16px 0" }}><div className="error-banner" role="alert">{actionError}</div></div>}
         {view === "home" && (
           <HomeScreen
-            displayName={me?.email?.split("@")[0] || "là"}
+            displayName={displayName}
             onStartConversation={startConversation}
             onNavigate={(v) => setView(v)}
           />
@@ -181,6 +174,9 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
           <ChatPanel
             orgId={org.id}
             conversation={selectedConversation}
+            displayName={displayName}
+            initialMessage={initialMessage?.conversationId === selectedConversation.id ? initialMessage : null}
+            onInitialMessageConsumed={() => setInitialMessage(null)}
             onApprovalsPending={setPendingCount}
             onMissionChange={(m) => setChatMissionStatus(m?.status ?? null)}
           />
