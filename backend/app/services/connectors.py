@@ -192,6 +192,8 @@ def start_oauth(conn: Connection, actor: AuthUser, organization_id: UUID, provid
         params.update({"access_type": "offline", "prompt": "consent", "include_granted_scopes": "true"})
     if provider == "microsoft_365":
         params["response_mode"] = "query"
+    if provider == "slack":
+        params["user_scope"] = "search:read,users:read"
     if provider == "notion":
         params["owner"] = "user"
     if verifier:
@@ -245,7 +247,7 @@ async def finish_oauth(conn: Connection, provider: str, code: str, state: str) -
         access = payload["authed_user"].get("access_token") or access
     expires = payload.get("expires_in")
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=int(expires)) if expires else None
-    raw_scopes = payload.get("scope") or payload.get("scopes")
+    raw_scopes = payload.get("scope") or payload.get("scopes") or (payload.get("authed_user") or {}).get("scope")
     if isinstance(raw_scopes, str):
         granted_scopes = raw_scopes.replace(",", " ").split()
     elif isinstance(raw_scopes, list):
@@ -331,3 +333,93 @@ def revoke_connection(conn: Connection, actor: AuthUser, organization_id: UUID, 
         "provider": row["provider"], "scope": row["scope"], "connection_id": str(connection_id)
     })
     conn.commit()
+
+
+def _provider_search(provider: str, token: str, query: str) -> list[dict]:
+    """Read-only provider tools. Never expose raw access tokens to agents or logs."""
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+    q = query.strip()[:300]
+    if not q:
+        return []
+    with httpx.Client(timeout=18, headers=headers) as client:
+        if provider == "google_drive":
+            safe = q.replace("\\", "\\\\").replace("'", "\\'")
+            data = client.get("https://www.googleapis.com/drive/v3/files", params={
+                "q": f"trashed = false and (name contains '{safe}' or fullText contains '{safe}')",
+                "pageSize": 5, "orderBy": "modifiedTime desc",
+                "fields": "files(id,name,mimeType,webViewLink,modifiedTime)",
+            }).json()
+            return [{"title": x.get("name"), "url": x.get("webViewLink"), "excerpt": x.get("mimeType", "")} for x in data.get("files", [])]
+        if provider == "gmail":
+            listing = client.get("https://gmail.googleapis.com/gmail/v1/users/me/messages", params={"q": q, "maxResults": 5}).json()
+            found = []
+            for item in listing.get("messages", [])[:5]:
+                detail = client.get(f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{item['id']}", params={"format": "metadata", "metadataHeaders": ["Subject", "From", "Date"]}).json()
+                headers_meta = {h.get("name"): h.get("value") for h in detail.get("payload", {}).get("headers", [])}
+                found.append({"title": headers_meta.get("Subject", "E-mail"), "url": f"https://mail.google.com/mail/u/0/#all/{item['id']}", "excerpt": f"{headers_meta.get('From','')} — {detail.get('snippet','')}"[:1200]})
+            return found
+        if provider == "google_calendar":
+            data = client.get("https://www.googleapis.com/calendar/v3/calendars/primary/events", params={"q": q, "maxResults": 5, "orderBy": "startTime", "singleEvents": "true"}).json()
+            return [{"title": x.get("summary", "Événement"), "url": x.get("htmlLink"), "excerpt": f"{x.get('start',{}).get('dateTime') or x.get('start',{}).get('date','')} — {x.get('description','')}"[:1200]} for x in data.get("items", [])]
+        if provider == "microsoft_365":
+            data = client.get("https://graph.microsoft.com/v1.0/me/messages", params={"$search": f'"{q}"', "$top": 5, "$select": "id,subject,from,receivedDateTime,bodyPreview,webLink"}).json()
+            return [{"title": x.get("subject", "E-mail"), "url": x.get("webLink"), "excerpt": f"{x.get('from',{}).get('emailAddress',{}).get('address','')} — {x.get('bodyPreview','')}"[:1200]} for x in data.get("value", [])]
+        if provider == "slack":
+            data = client.get("https://slack.com/api/search.messages", params={"query": q, "count": 5, "highlight": "false"}).json()
+            if not data.get("ok"):
+                return []
+            return [{"title": x.get("channel", {}).get("name", "Slack"), "url": x.get("permalink"), "excerpt": x.get("text", "")[:1200]} for x in data.get("messages", {}).get("matches", [])]
+        if provider == "notion":
+            data = client.post("https://api.notion.com/v1/search", headers={"Notion-Version": "2022-06-28"}, json={"query": q, "page_size": 5}).json()
+            return [{"title": x.get("title", [{}])[0].get("plain_text", "Page Notion") if isinstance(x.get("title"), list) else x.get("url", "Page Notion"), "url": x.get("url"), "excerpt": x.get("url", "")} for x in data.get("results", [])]
+        if provider == "hubspot":
+            data = client.post("https://api.hubapi.com/crm/v3/objects/contacts/search", json={"query": q, "limit": 5, "properties": ["firstname", "lastname", "email", "company"]}).json()
+            return [{"title": " ".join([x.get("properties", {}).get("firstname", ""), x.get("properties", {}).get("lastname", "")]).strip() or "Contact", "url": f"https://app.hubspot.com/contacts/{data.get('portalId','')}/record/0-1/{x.get('id')}", "excerpt": str(x.get("properties", {}))[:1200]} for x in data.get("results", [])]
+        if provider == "github":
+            data = client.get("https://api.github.com/search/issues", params={"q": q, "per_page": 5, "sort": "updated"}).json()
+            return [{"title": x.get("title"), "url": x.get("html_url"), "excerpt": x.get("body", "")[:1200]} for x in data.get("items", [])]
+    return []
+
+
+def search_available_sources(conn: Connection, actor: AuthUser, organization_id: UUID, query: str) -> list[dict]:
+    """Tool read-only called by ATLAS before delegating a task."""
+    if get_active_membership(conn, actor.id, organization_id) is None:
+        return []
+    rows = conn.execute(
+        """select id,provider,scope,owner_user_id,granted_scopes
+           from public.connector_connections
+           where organization_id=%s and status='connected'
+             and (scope='organization' or owner_user_id=%s)
+           order by case when scope='personal' then 0 else 1 end""",
+        (organization_id, actor.id),
+    ).fetchall()
+    results: list[dict] = []
+    for row in rows:
+        provider = row["provider"]
+        required = {
+            "google_drive": "https://www.googleapis.com/auth/drive.readonly",
+            "gmail": "https://www.googleapis.com/auth/gmail.readonly",
+            "google_calendar": "https://www.googleapis.com/auth/calendar.events.readonly",
+            "microsoft_365": "Mail.Read",
+            "slack": "search:read",
+            "notion": "read_content",
+            "hubspot": "crm.objects.contacts.read",
+            "github": "read:user",
+        }.get(provider)
+        if required and required not in (row["granted_scopes"] or []):
+            continue
+        cred = conn.execute(
+            "select access_token_ciphertext,expires_at from public.connector_credentials where connection_id=%s",
+            (row["id"],),
+        ).fetchone()
+        if not cred or (cred["expires_at"] and cred["expires_at"] <= datetime.now(timezone.utc)):
+            continue
+        try:
+            token = decrypt_token(bytes(cred["access_token_ciphertext"]), associated_data=str(row["id"]).encode())
+            found = _provider_search(provider, token, query)
+            for item in found[:5]:
+                results.append({"provider": provider, "title": item.get("title"), "url": item.get("url"), "excerpt": item.get("excerpt", "")[:1200]})
+        except Exception:
+            # Un provider défaillant ne bloque jamais la mission et aucun secret n'est logué.
+            continue
+    return results[:20]
