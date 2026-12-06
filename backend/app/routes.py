@@ -3,7 +3,7 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.access import require_capability
 from app.agents.base import LLMClient
@@ -257,3 +257,32 @@ def revoke_connector_connection(
     conn=Depends(get_conn),
 ) -> None:
     connector_service.revoke_connection(conn, user, organization_id, connection_id)
+
+
+
+# ----- OAuth des connecteurs externes -----
+
+@router.post("/organizations/{organization_id}/connectors/{provider}/oauth/start")
+def start_connector_oauth(
+    organization_id: UUID,
+    provider: str,
+    scope: Literal["organization", "personal"] = "personal",
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    return connector_service.start_oauth(conn, user, organization_id, provider, scope)
+
+
+@router.get("/connectors/oauth/{provider}/callback")
+async def connector_oauth_callback(
+    provider: str,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+    conn=Depends(get_conn),
+) -> dict:
+    if error:
+        raise HTTPException(status_code=400, detail="Autorisation refusée par le fournisseur OAuth")
+    if not code or not state:
+        raise HTTPException(status_code=400, detail="Paramètres OAuth incomplets")
+    return await connector_service.finish_oauth(conn, provider, code, state)
