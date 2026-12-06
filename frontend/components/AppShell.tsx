@@ -34,7 +34,7 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
   const [initialMessage, setInitialMessage] = useState<{ conversationId: string; content: string; files: File[] } | null>(null);
   const canManageOrg = org.role === "owner" || org.role === "admin";
 
-  const [view, setView] = useState<View>("home");
+  const [view, setView] = useState<View>("chat");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
   const [chatMissionStatus, setChatMissionStatus] = useState<MissionStatus | null>(null);
@@ -77,10 +77,30 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
       .listApprovals(org.id, "pending")
       .then((list) => setPendingCount(list.length))
       .catch(() => {});
-    refreshConversations();
     refreshMissions();
     refreshMembers();
-  }, [org.id, refreshConversations, refreshMissions, refreshMembers]);
+  }, [org.id, refreshMissions, refreshMembers]);
+
+  // À l'entrée dans une organisation, on ouvre directement le dernier fil.
+  // Une première conversation est créée automatiquement pour les nouveaux espaces.
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const list = await api.listConversations(org.id);
+        if (!active) return;
+        setConversations(list);
+        const conversation = list[0] || await api.createConversation(org.id);
+        if (!active) return;
+        if (list.length === 0) setConversations([conversation]);
+        setSelectedConversation(conversation);
+        setView("chat");
+      } catch (err) {
+        if (active) setActionError(err instanceof ApiError ? err.message : "Impossible d'ouvrir votre conversation.");
+      }
+    })();
+    return () => { active = false; };
+  }, [org.id]);
 
   function openConversation(conversation: Conversation, firstMessage?: { content: string; files: File[] }) {
     setInitialMessage(firstMessage ? { conversationId: conversation.id, ...firstMessage } : null);
