@@ -18,7 +18,7 @@
 
 ## Activation
 
-1. Appliquer la migration `20261207090000_shared_personal_connectors.sql`.
+1. Appliquer la migration `20261206233000_shared_personal_connectors.sql`.
 2. Générer une clé avec :
    `python -c "import secrets,base64; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"`
 3. Ajouter cette valeur dans Render sous `HARMONIA_CONNECTOR_ENCRYPTION_KEY`.
