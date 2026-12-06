@@ -13,7 +13,8 @@ import { SettingsPanel } from "./SettingsPanel";
 type Tab = "chat" | "approvals" | "members" | "missions" | "settings";
 
 export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; onLeaveOrg: () => void }) {
-  const { signOut } = useAuth();
+  const { signOut, session } = useAuth();
+  const displayName = String(session?.user.user_metadata?.full_name || session?.user.email?.split("@")[0] || "là").trim();
   const [org, setOrg] = useState(initialOrg);
   const canManageOrg = org.role === "owner" || org.role === "admin";
   const [tab, setTab] = useState<Tab>("chat");
@@ -156,7 +157,7 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
 
         {tab === "chat" &&
           (selectedConversation ? (
-            <ChatPanel orgId={org.id} conversation={selectedConversation} onApprovalsPending={setPendingCount} />
+            <ChatPanel orgId={org.id} conversation={selectedConversation} displayName={displayName} onApprovalsPending={setPendingCount} />
           ) : (
             <div style={{ padding: 24, color: "var(--text-muted)" }}>
               Créez une conversation pour commencer à donner des missions à ATLAS.
