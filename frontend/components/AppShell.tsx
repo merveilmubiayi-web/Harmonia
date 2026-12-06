@@ -32,7 +32,6 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
   const { session } = useAuth();
   const [org, setOrg] = useState(initialOrg);
   const [initialMessage, setInitialMessage] = useState<{ conversationId: string; content: string; files: File[] } | null>(null);
-  const displayName = String(session?.user.user_metadata?.full_name || me?.email?.split("@")[0] || "là").trim();
   const canManageOrg = org.role === "owner" || org.role === "admin";
 
   const [view, setView] = useState<View>("home");
@@ -41,6 +40,7 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
   const [chatMissionStatus, setChatMissionStatus] = useState<MissionStatus | null>(null);
 
   const [me, setMe] = useState<{ email: string | null } | null>(null);
+  const displayName = String(session?.user.user_metadata?.full_name || me?.email?.split("@")[0] || "là").trim();
   const [conversations, setConversations] = useState<Conversation[] | null>(null);
   const [missions, setMissions] = useState<Mission[] | null>(null);
   const [members, setMembers] = useState<Member[] | null>(null);
