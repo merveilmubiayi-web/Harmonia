@@ -89,6 +89,7 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 10 }}>
           {catalog.map((item) => {
             const linked = connections.filter((c) => c.provider === item.provider && c.status === "connected");
+            const linkedForScope = linked.filter((c) => c.scope === scope);
             return (
               <div key={item.provider} className="card" style={{ display: "flex", flexDirection: "column", gap: 9 }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
@@ -101,11 +102,11 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
                 {linked.map((connection) => (
                   <div key={connection.id} style={{ fontSize: 12, color: "var(--text-muted)" }}>
                     {connection.scope === "organization" ? "Organisation" : "Personnel"} · {connection.account_label || "Compte autorisé"}
-                    <button type="button" className="btn btn-ghost" style={{ marginLeft: 8, fontSize: 11 }} disabled={busy === connection.id} onClick={() => revoke(connection.id)}>Déconnecter</button>
+                    <button type="button" className="btn btn-ghost" style={{ marginLeft: 8, fontSize: 11 }} disabled={busy === connection.id || (connection.scope === "organization" && !canShare)} onClick={() => revoke(connection.id)}>Déconnecter</button>
                   </div>
                 ))}
-                <button type="button" className="btn btn-primary" style={{ marginTop: "auto" }} disabled={!!busy || (scope === "organization" && !canShare)} onClick={() => connect(item.provider)}>
-                  {busy === item.provider ? "Redirection…" : "Connecter"}
+                <button type="button" className="btn btn-primary" style={{ marginTop: "auto" }} disabled={!!busy || (scope === "organization" && !canShare) || linkedForScope.length > 0} onClick={() => connect(item.provider)}>
+                  {busy === item.provider ? "Redirection…" : linkedForScope.length ? "Déjà connecté" : "Connecter"}
                 </button>
               </div>
             );
@@ -240,7 +241,7 @@ function IntegrationsSection({ orgId }: { orgId: string }) {
 
   return (
     <section>
-      <h2 style={{ fontSize: 18, marginBottom: 6 }}>Connecteurs</h2>
+      <h2 style={{ fontSize: 18, marginBottom: 6 }}>Ancien registre technique</h2>
       <p style={{ color: "var(--text-faint)", fontSize: 12.5, marginBottom: 14 }}>
         Cette liste enregistre quels connecteurs existent et leur état — aucun n&rsquo;exécute encore d&rsquo;action
         réelle. La référence de secret est un nom (variable d&rsquo;environnement, chemin de coffre…), jamais le
