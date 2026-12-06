@@ -247,13 +247,15 @@ async def finish_oauth(conn: Connection, provider: str, code: str, state: str) -
         access = payload["authed_user"].get("access_token") or access
     expires = payload.get("expires_in")
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=int(expires)) if expires else None
-    raw_scopes = payload.get("scope") or payload.get("scopes") or (payload.get("authed_user") or {}).get("scope")
-    if isinstance(raw_scopes, str):
-        granted_scopes = raw_scopes.replace(",", " ").split()
-    elif isinstance(raw_scopes, list):
-        granted_scopes = raw_scopes
-    else:
-        granted_scopes = OAUTH[provider]["scopes"]
+    granted_scopes: list[str] = []
+    for raw_scopes in (payload.get("scope"), payload.get("scopes"), (payload.get("authed_user") or {}).get("scope")):
+        if isinstance(raw_scopes, str):
+            granted_scopes.extend(raw_scopes.replace(",", " ").split())
+        elif isinstance(raw_scopes, list):
+            granted_scopes.extend(raw_scopes)
+    if not granted_scopes:
+        granted_scopes = list(OAUTH[provider]["scopes"])
+    granted_scopes = sorted(set(granted_scopes))
     label = payload.get("workspace_name") or payload.get("team", {}).get("name") if isinstance(payload.get("team"), dict) else payload.get("workspace_name")
     # Retrieve a non-secret account label for providers exposing a profile endpoint.
     try:
@@ -381,6 +383,44 @@ def _provider_search(provider: str, token: str, query: str) -> list[dict]:
     return []
 
 
+def _refresh_access_token(conn: Connection, connection_id: UUID, provider: str, refresh_ciphertext: bytes) -> tuple[str, datetime] | None:
+    if provider not in {"google_drive", "gmail", "google_calendar", "microsoft_365", "slack", "hubspot"}:
+        return None
+    settings = get_settings()
+    client_attr, secret_attr = OAUTH[provider]["client"]
+    client_id, client_secret = getattr(settings, client_attr), getattr(settings, secret_attr)
+    if not client_id or not client_secret:
+        return None
+    aad = str(connection_id).encode()
+    refresh = decrypt_token(bytes(refresh_ciphertext), associated_data=aad)
+    try:
+        response = httpx.post(
+            OAUTH[provider]["token"],
+            data={"grant_type": "refresh_token", "refresh_token": refresh, "client_id": client_id, "client_secret": client_secret},
+            headers={"Accept": "application/json"},
+            timeout=15,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        access = payload.get("access_token")
+        if not access:
+            return None
+        expires_at = datetime.now(timezone.utc) + timedelta(seconds=int(payload.get("expires_in", 3600)))
+        access_cipher = encrypt_token(access, associated_data=aad)
+        new_refresh = payload.get("refresh_token")
+        refresh_cipher = encrypt_token(new_refresh, associated_data=aad) if new_refresh else refresh_ciphertext
+        conn.execute(
+            """update public.connector_credentials
+               set access_token_ciphertext=%s, refresh_token_ciphertext=%s, expires_at=%s, updated_at=now()
+               where connection_id=%s""",
+            (access_cipher, refresh_cipher, expires_at, connection_id),
+        )
+        conn.commit()
+        return access, expires_at
+    except Exception:
+        return None
+
+
 def search_available_sources(conn: Connection, actor: AuthUser, organization_id: UUID, query: str) -> list[dict]:
     """Tool read-only called by ATLAS before delegating a task."""
     if get_active_membership(conn, actor.id, organization_id) is None:
@@ -409,13 +449,21 @@ def search_available_sources(conn: Connection, actor: AuthUser, organization_id:
         if required and required not in (row["granted_scopes"] or []):
             continue
         cred = conn.execute(
-            "select access_token_ciphertext,expires_at from public.connector_credentials where connection_id=%s",
+            "select access_token_ciphertext,refresh_token_ciphertext,expires_at from public.connector_credentials where connection_id=%s",
             (row["id"],),
         ).fetchone()
-        if not cred or (cred["expires_at"] and cred["expires_at"] <= datetime.now(timezone.utc)):
+        if not cred:
             continue
         try:
-            token = decrypt_token(bytes(cred["access_token_ciphertext"]), associated_data=str(row["id"]).encode())
+            if cred["expires_at"] and cred["expires_at"] <= datetime.now(timezone.utc):
+                if not cred["refresh_token_ciphertext"]:
+                    continue
+                refreshed = _refresh_access_token(conn, row["id"], provider, bytes(cred["refresh_token_ciphertext"]))
+                if not refreshed:
+                    continue
+                token = refreshed[0]
+            else:
+                token = decrypt_token(bytes(cred["access_token_ciphertext"]), associated_data=str(row["id"]).encode())
             found = _provider_search(provider, token, query)
             for item in found[:5]:
                 results.append({"provider": provider, "title": item.get("title"), "url": item.get("url"), "excerpt": item.get("excerpt", "")[:1200]})
