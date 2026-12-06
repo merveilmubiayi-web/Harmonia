@@ -47,6 +47,20 @@ class Settings(BaseSettings):
     # Cle AES-256 de chiffrement des jetons OAuth des connecteurs (base64 URL-safe).
     # A definir dans Render ; ne jamais prefixer NEXT_PUBLIC_.
     connector_encryption_key: str | None = None
+    connector_oauth_redirect_base_url: str = "https://harmonia-api-r502.onrender.com"
+
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    microsoft_client_id: str | None = None
+    microsoft_client_secret: str | None = None
+    slack_client_id: str | None = None
+    slack_client_secret: str | None = None
+    notion_client_id: str | None = None
+    notion_client_secret: str | None = None
+    hubspot_client_id: str | None = None
+    hubspot_client_secret: str | None = None
+    github_client_id: str | None = None
+    github_client_secret: str | None = None
 
     # Origines autorisées pour le navigateur, séparées par des virgules.
     cors_origins: str = "http://localhost:3000"

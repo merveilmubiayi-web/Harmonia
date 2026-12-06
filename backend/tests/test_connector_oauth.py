@@ -1,0 +1,24 @@
+from app.services import connectors
+
+
+def test_oauth_catalog_has_supported_provider_configuration():
+    providers = {item["provider"] for item in connectors.list_catalog()}
+    assert providers == set(connectors.OAUTH)
+    assert {"google_drive", "gmail", "google_calendar", "microsoft_365", "slack", "notion", "hubspot", "github"} <= providers
+
+
+def test_oauth_state_is_hashed_and_not_reversible():
+    raw = "random-one-time-oauth-state"
+    hashed = connectors.hash_oauth_state(raw)
+    assert hashed != raw
+    assert hashed == connectors.hash_oauth_state(raw)
+    assert len(hashed) == 64
+
+
+def test_provider_callbacks_use_https_redirect_uri(monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(connectors, "get_settings", lambda: SimpleNamespace(
+        connector_oauth_redirect_base_url="https://api.example.test"
+    ))
+    for provider in connectors.OAUTH:
+        assert connectors._redirect_uri(provider).startswith("https://api.example.test/api/v1/connectors/oauth/")

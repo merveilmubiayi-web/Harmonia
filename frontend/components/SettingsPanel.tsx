@@ -14,9 +14,106 @@ export function SettingsPanel({ org, onOrgRenamed }: SettingsPanelProps) {
     <div className="scrollbar-thin" style={{ padding: 24, overflowY: "auto", height: "100%" }}>
       <div style={{ display: "flex", flexDirection: "column", gap: 28, maxWidth: 640 }}>
         <OrganizationSection org={org} onRenamed={onOrgRenamed} />
+        <OAuthConnectorsSection org={org} />
         <IntegrationsSection orgId={org.id} />
       </div>
     </div>
+  );
+}
+
+function OAuthConnectorsSection({ org }: { org: Organization }) {
+  const [catalog, setCatalog] = useState<import("@/lib/types").ConnectorCatalogItem[]>([]);
+  const [connections, setConnections] = useState<import("@/lib/types").ConnectorConnection[]>([]);
+  const [scope, setScope] = useState<"personal" | "organization">("personal");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const canShare = org.role === "owner" || org.role === "admin";
+
+  async function refresh() {
+    try {
+      const [items, active] = await Promise.all([
+        api.listConnectorCatalog(),
+        api.listConnectorConnections(org.id),
+      ]);
+      setCatalog(items);
+      setConnections(active);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Impossible de charger les connecteurs.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { void refresh(); }, [org.id]);
+
+  async function connect(provider: string) {
+    setBusy(provider);
+    setError(null);
+    try {
+      const result = await api.startConnectorOAuth(org.id, provider, scope);
+      window.location.assign(result.authorization_url);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Impossible de démarrer la connexion OAuth.");
+      setBusy(null);
+    }
+  }
+
+  async function revoke(connectionId: string) {
+    setBusy(connectionId);
+    setError(null);
+    try {
+      await api.revokeConnector(org.id, connectionId);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Révocation impossible.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section>
+      <h2 style={{ fontSize: 18, marginBottom: 6 }}>Connecteurs externes</h2>
+      <p style={{ color: "var(--text-faint)", fontSize: 12.5, marginBottom: 14 }}>
+        Connectez les outils de votre organisation ou vos comptes personnels. Les agents ne voient que les connexions autorisées.
+      </p>
+      {error && <div className="error-banner" style={{ marginBottom: 12 }}>{error}</div>}
+      <div className="card" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
+        <span style={{ fontSize: 13, color: "var(--text-muted)" }}>Portée de la connexion :</span>
+        <button type="button" className={scope === "personal" ? "btn btn-primary" : "btn btn-ghost"} onClick={() => setScope("personal")}>Mon compte</button>
+        {canShare && <button type="button" className={scope === "organization" ? "btn btn-primary" : "btn btn-ghost"} onClick={() => setScope("organization")}>Toute l’organisation</button>}
+      </div>
+      {loading ? <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Chargement…</p> : (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 10 }}>
+          {catalog.map((item) => {
+            const linked = connections.filter((c) => c.provider === item.provider && c.status === "connected");
+            const linkedForScope = linked.filter((c) => c.scope === scope);
+            return (
+              <div key={item.provider} className="card" style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <strong style={{ fontSize: 14 }}>{item.name}</strong>
+                  <span style={{ fontSize: 11, color: linked.length ? "var(--success, #16a34a)" : "var(--text-faint)" }}>
+                    {linked.length ? "Connecté" : "Non connecté"}
+                  </span>
+                </div>
+                <div style={{ color: "var(--text-faint)", fontSize: 11.5 }}>{item.category} · {item.actions.join(", ")}</div>
+                {linked.map((connection) => (
+                  <div key={connection.id} style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                    {connection.scope === "organization" ? "Organisation" : "Personnel"} · {connection.account_label || "Compte autorisé"}
+                    <button type="button" className="btn btn-ghost" style={{ marginLeft: 8, fontSize: 11 }} disabled={busy === connection.id || (connection.scope === "organization" && !canShare)} onClick={() => revoke(connection.id)}>Déconnecter</button>
+                  </div>
+                ))}
+                <button type="button" className="btn btn-primary" style={{ marginTop: "auto" }} disabled={!!busy || (scope === "organization" && !canShare) || linkedForScope.length > 0} onClick={() => connect(item.provider)}>
+                  {busy === item.provider ? "Redirection…" : linkedForScope.length ? "Déjà connecté" : "Connecter"}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -144,7 +241,7 @@ function IntegrationsSection({ orgId }: { orgId: string }) {
 
   return (
     <section>
-      <h2 style={{ fontSize: 18, marginBottom: 6 }}>Connecteurs</h2>
+      <h2 style={{ fontSize: 18, marginBottom: 6 }}>Ancien registre technique</h2>
       <p style={{ color: "var(--text-faint)", fontSize: 12.5, marginBottom: 14 }}>
         Cette liste enregistre quels connecteurs existent et leur état — aucun n&rsquo;exécute encore d&rsquo;action
         réelle. La référence de secret est un nom (variable d&rsquo;environnement, chemin de coffre…), jamais le
