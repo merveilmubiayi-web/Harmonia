@@ -124,3 +124,23 @@ export interface AuditEvent {
   payload: Record<string, unknown>;
   created_at: string;
 }
+
+
+export interface ConnectorCatalogItem {
+  provider: string;
+  name: string;
+  category: string;
+  actions: string[];
+  scopes: string[];
+}
+
+export interface ConnectorConnection {
+  id: string;
+  provider: string;
+  scope: "organization" | "personal";
+  owner_user_id: string | null;
+  status: "pending" | "connected" | "error" | "revoked" | "expired";
+  account_label: string | null;
+  granted_scopes: string[];
+  created_at: string;
+}
