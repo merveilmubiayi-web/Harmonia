@@ -170,7 +170,7 @@ export function Drawer({
           style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
         >
           <PlusIcon size={16} />
-          Nouvelle conversation
+          Créer une mission
         </button>
 
         {latestMission && (
