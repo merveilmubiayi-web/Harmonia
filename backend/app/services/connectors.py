@@ -235,7 +235,11 @@ async def finish_oauth(conn: Connection, provider: str, code: str, state: str) -
         form.pop("client_id", None)
         form.pop("client_secret", None)
     async with httpx.AsyncClient(timeout=25) as client:
-        response = await client.post(OAUTH[provider]["token"], data=form, headers=headers, auth=auth)
+        if provider == "notion":
+            headers["Content-Type"] = "application/json"
+            response = await client.post(OAUTH[provider]["token"], json=form, headers=headers, auth=auth)
+        else:
+            response = await client.post(OAUTH[provider]["token"], data=form, headers=headers, auth=auth)
         response.raise_for_status()
         payload = response.json()
         if provider == "slack" and not payload.get("ok"):
@@ -265,7 +269,6 @@ async def finish_oauth(conn: Connection, provider: str, code: str, state: str) -
             "google_calendar": "https://www.googleapis.com/oauth2/v2/userinfo",
             "microsoft_365": "https://graph.microsoft.com/v1.0/me",
             "slack": "https://slack.com/api/auth.test",
-            "hubspot": "https://api.hubapi.com/oauth/v1/access-tokens/" + access,
             "github": "https://api.github.com/user",
         }.get(provider)
         if profile_url:
