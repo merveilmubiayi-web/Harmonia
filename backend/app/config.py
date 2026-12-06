@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     # Recherche web Exa : clé conservée exclusivement côté backend.
     exa_api_key: str | None = None
 
+    # Cle AES-256 de chiffrement des jetons OAuth des connecteurs (base64 URL-safe).
+    # A definir dans Render ; ne jamais prefixer NEXT_PUBLIC_.
+    connector_encryption_key: str | None = None
+
     # Origines autorisées pour le navigateur, séparées par des virgules.
     cors_origins: str = "http://localhost:3000"
 
