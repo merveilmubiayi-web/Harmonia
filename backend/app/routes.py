@@ -25,6 +25,7 @@ from app.schemas import (
 )
 from app.services import approvals as approval_service
 from app.services import conversations as conversation_service
+from app.services import connectors as connector_service
 from app.services import integrations as integration_service
 from app.services import missions as mission_service
 from app.services import organizations as organization_service
@@ -232,3 +233,27 @@ def get_audit_logs(
     conn=Depends(get_conn),
 ) -> list[dict]:
     return list_events(conn, user, organization_id, limit)
+
+
+# ----- hub de connecteurs partages et personnels -----
+
+@router.get("/connectors/catalog")
+def connector_catalog(user: AuthUser = Depends(get_current_user)) -> list[dict]:
+    return connector_service.list_catalog()
+
+
+@router.get("/organizations/{organization_id}/connectors")
+def list_connector_connections(
+    organization_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)
+) -> list[dict]:
+    return connector_service.list_connections(conn, user, organization_id)
+
+
+@router.delete("/organizations/{organization_id}/connectors/{connection_id}", status_code=204)
+def revoke_connector_connection(
+    organization_id: UUID,
+    connection_id: UUID,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> None:
+    connector_service.revoke_connection(conn, user, organization_id, connection_id)
