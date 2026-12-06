@@ -9,11 +9,14 @@ interface MessageInputBarProps {
   onSubmit: (files: File[]) => void;
   placeholder?: string;
   disabled?: boolean;
+  sending?: boolean;
+  onStop?: () => void;
+  stopDisabled?: boolean;
 }
 
 const ACCEPTED_FILES = ".pdf,.docx,.xlsx,.pptx,.csv,.txt,.md,.json";
 
-export function MessageInputBar({ value, onChange, onSubmit, placeholder, disabled }: MessageInputBarProps) {
+export function MessageInputBar({ value, onChange, onSubmit, placeholder, disabled, sending = false, onStop, stopDisabled = false }: MessageInputBarProps) {
   const [files, setFiles] = useState<File[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
@@ -98,7 +101,19 @@ export function MessageInputBar({ value, onChange, onSubmit, placeholder, disabl
         <button type="button" className="btn-ghost" title="Joindre un document" aria-label="Joindre un document" disabled={disabled || files.length >= 5} onClick={() => fileInput.current?.click()} style={{ padding: 8, borderRadius: "50%", color: "var(--text-faint)" }}>
           <PaperclipIcon size={17} />
         </button>
-        {value.trim() || files.length > 0 ? (
+        {sending ? (
+          <button
+            type="button"
+            className="btn-orb"
+            onClick={onStop}
+            disabled={stopDisabled}
+            title="Interrompre la mission"
+            aria-label="Interrompre la mission"
+            style={{ background: "var(--danger, #dc5555)", boxShadow: "none", width: 38, height: 38, minWidth: 38, display: "grid", placeItems: "center" }}
+          >
+            <span style={{ width: 11, height: 11, borderRadius: 2, background: "#fff", display: "block" }} />
+          </button>
+        ) : value.trim() || files.length > 0 ? (
           <button type="submit" className="btn-orb" disabled={disabled} title="Envoyer">
             <SendIcon size={17} style={{ color: "#fff" }} />
           </button>
