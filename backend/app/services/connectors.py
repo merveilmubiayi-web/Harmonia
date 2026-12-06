@@ -31,7 +31,7 @@ OAUTH = {
         "client": ("google_client_id", "google_client_secret"),
         "authorize": "https://accounts.google.com/o/oauth2/v2/auth",
         "token": "https://oauth2.googleapis.com/token",
-        "scopes": ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose"],
+        "scopes": ["https://www.googleapis.com/auth/gmail.readonly"],
         "pkce": True,
     },
     "google_calendar": {
@@ -80,7 +80,7 @@ OAUTH = {
 
 CONNECTORS = (
     {"provider": "google_drive", "name": "Google Drive", "category": "knowledge", "actions": ["search", "read"]},
-    {"provider": "gmail", "name": "Gmail", "category": "communication", "actions": ["search", "read", "draft"]},
+    {"provider": "gmail", "name": "Gmail", "category": "communication", "actions": ["search", "read"]},
     {"provider": "google_calendar", "name": "Google Calendar", "category": "planning", "actions": ["search", "read"]},
     {"provider": "microsoft_365", "name": "Microsoft 365", "category": "productivity", "actions": ["search", "read"]},
     {"provider": "slack", "name": "Slack", "category": "communication", "actions": ["search", "read"]},
