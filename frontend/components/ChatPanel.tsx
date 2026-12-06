@@ -9,6 +9,9 @@ import { supabase } from "@/lib/supabase";
 interface ChatPanelProps {
   orgId: string;
   conversation: Conversation;
+  displayName: string;
+  initialMessage?: { content: string; files: File[] } | null;
+  onInitialMessageConsumed?: () => void;
   onApprovalsPending: (count: number) => void;
   onMissionChange?: (mission: { status: MissionStatus } | null) => void;
 }
@@ -41,7 +44,7 @@ const TASK_PROGRESS: Record<Task["status"], number> = {
   paused: 6,
 };
 
-export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionChange }: ChatPanelProps) {
+export function ChatPanel({ orgId, conversation, displayName, initialMessage, onInitialMessageConsumed, onApprovalsPending, onMissionChange }: ChatPanelProps) {
   const [messages, setMessages] = useState<DisplayMessage[] | null>(null);
   const [missionView, setMissionView] = useState<MissionView | null>(null);
   const [input, setInput] = useState("");
@@ -50,18 +53,31 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
   const [cancellingMission, setCancellingMission] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const initialMessageHandled = useRef(false);
+  const callbacksRef = useRef({ onApprovalsPending, onMissionChange });
+
+  useEffect(() => {
+    callbacksRef.current = { onApprovalsPending, onMissionChange };
+  }, [onApprovalsPending, onMissionChange]);
 
   useEffect(() => {
     let active = true;
     setMessages(null);
     setMissionView(null);
     setError(null);
+    initialMessageHandled.current = false;
     onMissionChange?.(null);
 
     api
       .listMessages(orgId, conversation.id)
       .then((list) => {
-        if (active) setMessages(list);
+        if (!active) return;
+        setMessages(list);
+        if (list.length === 0 && initialMessage?.content?.trim() && !initialMessageHandled.current) {
+          initialMessageHandled.current = true;
+          void handleSend(initialMessage.files || [], initialMessage.content);
+          onInitialMessageConsumed?.();
+        }
       })
       .catch((err) => active && setError(err instanceof ApiError ? err.message : "Chargement impossible."));
 
@@ -91,62 +107,76 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orgId, conversation.id]);
 
-  // Le POST de mission reste synchrone côté API. Pendant qu'il travaille, on lit
-  // les états persistés en base via des GET indépendants pour afficher les agents en direct.
+  // Les changements de messages, missions et tâches sont diffusés par Supabase Realtime.
+  // Les lectures REST servent à récupérer les objets complets après chaque événement.
   useEffect(() => {
-    if (!sending) return;
     let active = true;
-
-    const refreshLiveState = async () => {
+    const refreshLiveState = async (refreshMessages = false) => {
       try {
-        const [persistedMessages, missions] = await Promise.all([
-          api.listMessages(orgId, conversation.id),
-          api.listMissions(orgId),
-        ]);
+        if (refreshMessages) {
+          const persistedMessages = await api.listMessages(orgId, conversation.id);
+          if (!active) return;
+          setMessages((previous) => {
+            const pendingLocal = (previous || []).filter(
+              (message) =>
+                message.id.startsWith("local-") &&
+                !persistedMessages.some((saved) => saved.role === message.role && saved.content === message.content)
+            );
+            return [...persistedMessages, ...pendingLocal];
+          });
+        }
+        const missions = await api.listMissions(orgId);
         if (!active) return;
-
-        setMessages((previous) => {
-          const pendingLocal = (previous || []).filter(
-            (message) =>
-              message.id.startsWith("local-") &&
-              !persistedMessages.some(
-                (saved) => saved.role === message.role && saved.content === message.content
-              )
-          );
-          return [...persistedMessages, ...pendingLocal];
-        });
-
         const currentMission = missions.find((mission) => mission.conversation_id === conversation.id);
         if (!currentMission) return;
         const detail = await api.getMission(orgId, currentMission.id);
         if (!active) return;
-
         setMissionView({
           mission: detail.mission,
           tasks: detail.tasks,
           pendingApprovalIds: detail.pending_approvals.map((approval) => approval.id),
         });
-        onMissionChange?.({ status: detail.mission.status });
-        onApprovalsPending(detail.pending_approvals.length);
+        callbacksRef.current.onMissionChange?.({ status: detail.mission.status });
+        callbacksRef.current.onApprovalsPending(detail.pending_approvals.length);
       } catch {
-        // Une lecture transitoirement indisponible ne doit pas interrompre la mission.
+        // Une lecture temporairement indisponible ne doit pas interrompre la conversation.
       }
     };
 
-    void refreshLiveState();
-    const interval = window.setInterval(() => void refreshLiveState(), 1200);
+    const channel = supabase
+      .channel(`harmonia-chat-${orgId}-${conversation.id}`)
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "messages",
+        filter: `conversation_id=eq.${conversation.id}`,
+      }, () => void refreshLiveState(true))
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "missions",
+        filter: `organization_id=eq.${orgId}`,
+      }, () => void refreshLiveState(false))
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "tasks",
+        filter: `organization_id=eq.${orgId}`,
+      }, () => void refreshLiveState(false))
+      .subscribe();
+
     return () => {
       active = false;
-      window.clearInterval(interval);
+      void supabase.removeChannel(channel);
     };
-  }, [sending, orgId, conversation.id, onApprovalsPending, onMissionChange]);
+  }, [orgId, conversation.id]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, sending, missionView]);
 
-  async function handleSend(files: File[] = []) {
-    const content = input.trim() || (files.length ? "Analyse les documents joints et présente les éléments importants." : "");
+  async function handleSend(files: File[] = [], overrideContent?: string) {
+    const content = overrideContent?.trim() || input.trim() || (files.length ? "Analyse les documents joints et présente les éléments importants." : "");
     if ((!content && files.length === 0) || sending) return;
 
     const optimisticUser: DisplayMessage = {
@@ -200,17 +230,23 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
   }
 
   async function cancelCurrentMission() {
-    const missionId = missionView?.mission.id;
-    if (!missionId || cancellingMission || missionView?.mission.status !== "running") return;
+    if (cancellingMission) return;
     setCancellingMission(true);
     setError(null);
     try {
-      await api.cancelMission(orgId, missionId);
-      setMissionView((current) => current ? {
-        ...current,
-        mission: { ...current.mission, status: "paused" },
-        tasks: current.tasks,
-      } : current);
+      // La mission peut être créée côté serveur avant que le POST du message soit terminé.
+      const latest = missionView?.mission || (await api.listMissions(orgId)).find((item) => item.conversation_id === conversation.id);
+      if (!latest?.id) throw new ApiError(409, "La mission est encore en cours d'initialisation. Réessayez dans un instant.");
+      if (latest.status !== "running" && latest.status !== "queued") {
+        throw new ApiError(409, "Cette mission ne peut plus être interrompue.");
+      }
+      await api.cancelMission(orgId, latest.id);
+      const detail = await api.getMission(orgId, latest.id);
+      setMissionView({
+        mission: detail.mission,
+        tasks: detail.tasks,
+        pendingApprovalIds: detail.pending_approvals.map((approval) => approval.id),
+      });
       onMissionChange?.({ status: "paused" });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Impossible d’interrompre la mission.");
@@ -258,9 +294,15 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
         {messages === null ? (
           <p style={{ color: "var(--text-muted)" }}>Chargement de la conversation…</p>
         ) : messages.length === 0 ? (
-          <p style={{ color: "var(--text-muted)" }}>
-            Décrivez une mission ou posez une question à ATLAS pour démarrer cette conversation.
-          </p>
+          <div style={{ maxWidth: 620, margin: "auto", textAlign: "center", padding: "48px 20px" }}>
+            <div className="brand-wordmark" style={{ justifyContent: "center", marginBottom: 18 }}>
+              <span className="brand-mark" /> ATLAS
+            </div>
+            <h2 style={{ fontSize: 25, lineHeight: 1.25, marginBottom: 12 }}>Bonjour {displayName},</h2>
+            <p style={{ color: "var(--text-muted)", fontSize: 16, lineHeight: 1.6 }}>
+              Quelle mission as-tu à nous confier aujourd’hui ?
+            </p>
+          </div>
         ) : (
           messages.map((m) => <MessageBubble key={m.id} message={m} />)
         )}
@@ -291,7 +333,7 @@ export function ChatPanel({ orgId, conversation, onApprovalsPending, onMissionCh
       )}
 
       <div style={{ padding: "0 20px 20px" }}>
-        <MessageInputBar value={input} onChange={setInput} onSubmit={handleSend} disabled={sending} />
+        <MessageInputBar value={input} onChange={setInput} onSubmit={handleSend} disabled={sending} sending={sending} onStop={cancelCurrentMission} stopDisabled={cancellingMission} />
       </div>
     </div>
   );
