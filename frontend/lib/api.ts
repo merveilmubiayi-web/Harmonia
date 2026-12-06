@@ -5,6 +5,8 @@ import type {
   AuditEvent,
   ChatMessage,
   Conversation,
+  ConnectorCatalogItem,
+  ConnectorConnection,
   Integration,
   IntegrationStatus,
   Member,
