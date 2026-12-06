@@ -439,11 +439,11 @@ def search_available_sources(conn: Connection, actor: AuthUser, organization_id:
     if get_active_membership(conn, actor.id, organization_id) is None:
         return []
     rows = conn.execute(
-        """select id,provider,scope,owner_user_id,granted_scopes
+        """select distinct on (provider) id,provider,scope,owner_user_id,granted_scopes
            from public.connector_connections
            where organization_id=%s and status='connected'
              and (scope='organization' or owner_user_id=%s)
-           order by case when scope='personal' then 0 else 1 end""",
+           order by provider, case when scope='personal' then 0 else 1 end""",
         (organization_id, actor.id),
     ).fetchall()
     results: list[dict] = []
