@@ -177,6 +177,16 @@ export const api = {
       { method: "POST" }
     ),
 
+  listConnectorCatalog: () => authedFetch<ConnectorCatalogItem[]>("/connectors/catalog"),
+  listConnectorConnections: (orgId: string) => authedFetch<ConnectorConnection[]>(`/organizations/${orgId}/connectors`),
+  startConnectorOAuth: (orgId: string, provider: string, scope: "organization" | "personal") =>
+    authedFetch<{ authorization_url: string; provider: string; scope: string }>(
+      `/organizations/${orgId}/connectors/${provider}/oauth/start?scope=${scope}`,
+      { method: "POST" }
+    ),
+  revokeConnector: (orgId: string, connectionId: string) =>
+    authedFetch<void>(`/organizations/${orgId}/connectors/${connectionId}`, { method: "DELETE" }),
+
   listIntegrations: (orgId: string) => authedFetch<Integration[]>(`/organizations/${orgId}/integrations`),
   createIntegration: (orgId: string, provider: string, secretReference?: string) =>
     authedFetch<Integration>(`/organizations/${orgId}/integrations`, {
