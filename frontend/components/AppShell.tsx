@@ -47,14 +47,6 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
   const [pendingCount, setPendingCount] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const refreshConversations = useCallback(async () => {
-    try {
-      setConversations(await api.listConversations(org.id));
-    } catch {
-      /* affiché localement par les écrans qui en ont besoin */
-    }
-  }, [org.id]);
-
   const refreshMissions = useCallback(async () => {
     try {
       setMissions(await api.listMissions(org.id));
@@ -190,7 +182,7 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
         {view === "conversations" && (
           <ConversationsList conversations={conversations} onSelect={openConversation} />
         )}
-        {view === "chat" && selectedConversation && (
+        {view === "chat" && (selectedConversation ? (
           <ChatPanel
             orgId={org.id}
             conversation={selectedConversation}
@@ -200,7 +192,11 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
             onApprovalsPending={setPendingCount}
             onMissionChange={(m) => setChatMissionStatus(m?.status ?? null)}
           />
-        )}
+        ) : (
+          <div style={{ height: "100%", display: "grid", placeItems: "center", color: "var(--text-muted)" }}>
+            Préparation de votre espace de conversation…
+          </div>
+        ))}
         {view === "approvals" && <ApprovalsPanel orgId={org.id} onCountChange={setPendingCount} />}
         {view === "members" && <MembersPanel orgId={org.id} />}
         {view === "missions" && <MissionsPanel orgId={org.id} />}
