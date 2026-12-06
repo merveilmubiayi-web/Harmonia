@@ -165,6 +165,8 @@ def start_oauth(conn: Connection, actor: AuthUser, organization_id: UUID, provid
         ).fetchone()
         connection_id = row["id"]
 
+    # Invalidate older pending attempts for this connection before issuing a new state.
+    conn.execute("update public.connector_oauth_states set consumed_at=now() where connection_id=%s and consumed_at is null", (connection_id,))
     state = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64) if OAUTH[provider]["pkce"] else None
     redirect_uri = _redirect_uri(provider)
@@ -215,6 +217,14 @@ async def finish_oauth(conn: Connection, provider: str, code: str, state: str) -
     if row is None:
         raise HTTPException(status_code=400, detail="État OAuth invalide, expiré ou déjà utilisé")
     connection_id = row["connection_id"]
+    membership = get_active_membership(conn, row["user_id"], row["organization_id"])
+    if membership is None:
+        raise HTTPException(status_code=403, detail="L'accès à cette organisation a été révoqué")
+    if row["scope"] == "organization":
+        require_capability(conn, AuthUser(id=row["user_id"], email=None), row["organization_id"], Capability.INTEGRATIONS_MANAGE)
+    pending = conn.execute("select id from public.connector_connections where id=%s and status='pending'", (connection_id,)).fetchone()
+    if pending is None:
+        raise HTTPException(status_code=409, detail="Cette connexion a été annulée")
     verifier = decrypt_token(bytes(row["code_verifier_ciphertext"]), associated_data=str(connection_id).encode()) if row["code_verifier_ciphertext"] else None
     settings = get_settings()
     client_attr, secret_attr = OAUTH[provider]["client"]
