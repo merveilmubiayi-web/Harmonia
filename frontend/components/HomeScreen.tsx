@@ -38,10 +38,10 @@ export function HomeScreen({ displayName, onStartConversation, onNavigate }: Hom
         <OrbVisual size={200} />
 
         <h1 style={{ fontSize: 24, textAlign: "center", marginTop: 28, lineHeight: 1.3 }}>
-          Bonjour {displayName},<br />je suis ATLAS.
+          Bonjour {displayName},
         </h1>
         <p style={{ color: "var(--text-muted)", textAlign: "center", marginTop: 10, maxWidth: 280, fontSize: 14.5 }}>
-          Décrivez une mission ou posez une question pour commencer.
+          Qu’est-ce qu’on peut créer aujourd’hui ?
         </p>
 
         <div

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "@/app/providers";
 import { api, ApiError } from "@/lib/api";
 import type { Conversation, Member, Mission, MissionStatus, Organization } from "@/lib/types";
 import { Drawer, DrawerView } from "./Drawer";
@@ -28,28 +29,23 @@ const MISSION_LABEL: Record<MissionStatus, string> = {
 };
 
 export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; onLeaveOrg: () => void }) {
+  const { session } = useAuth();
   const [org, setOrg] = useState(initialOrg);
+  const [initialMessage, setInitialMessage] = useState<{ conversationId: string; content: string; files: File[] } | null>(null);
   const canManageOrg = org.role === "owner" || org.role === "admin";
 
-  const [view, setView] = useState<View>("home");
+  const [view, setView] = useState<View>("chat");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
   const [chatMissionStatus, setChatMissionStatus] = useState<MissionStatus | null>(null);
 
   const [me, setMe] = useState<{ email: string | null } | null>(null);
+  const displayName = String(session?.user.user_metadata?.full_name || me?.email?.split("@")[0] || "là").trim();
   const [conversations, setConversations] = useState<Conversation[] | null>(null);
   const [missions, setMissions] = useState<Mission[] | null>(null);
   const [members, setMembers] = useState<Member[] | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
-
-  const refreshConversations = useCallback(async () => {
-    try {
-      setConversations(await api.listConversations(org.id));
-    } catch {
-      /* affiché localement par les écrans qui en ont besoin */
-    }
-  }, [org.id]);
 
   const refreshMissions = useCallback(async () => {
     try {
@@ -73,12 +69,33 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
       .listApprovals(org.id, "pending")
       .then((list) => setPendingCount(list.length))
       .catch(() => {});
-    refreshConversations();
     refreshMissions();
     refreshMembers();
-  }, [org.id, refreshConversations, refreshMissions, refreshMembers]);
+  }, [org.id, refreshMissions, refreshMembers]);
 
-  function openConversation(conversation: Conversation) {
+  // À l'entrée dans une organisation, on ouvre directement le dernier fil.
+  // Une première conversation est créée automatiquement pour les nouveaux espaces.
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const list = await api.listConversations(org.id);
+        if (!active) return;
+        setConversations(list);
+        const conversation = list[0] || await api.createConversation(org.id);
+        if (!active) return;
+        if (list.length === 0) setConversations([conversation]);
+        setSelectedConversation(conversation);
+        setView("chat");
+      } catch (err) {
+        if (active) setActionError(err instanceof ApiError ? err.message : "Impossible d'ouvrir votre conversation.");
+      }
+    })();
+    return () => { active = false; };
+  }, [org.id]);
+
+  function openConversation(conversation: Conversation, firstMessage?: { content: string; files: File[] }) {
+    setInitialMessage(firstMessage ? { conversationId: conversation.id, ...firstMessage } : null);
     setSelectedConversation(conversation);
     setChatMissionStatus(null);
     setView("chat");
@@ -86,25 +103,13 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
 
   async function startConversation(firstMessage?: string, files: File[] = []) {
     setActionError(null);
-    const hasInitialMessage = Boolean(firstMessage?.trim() || files.length);
-    const title = firstMessage?.trim() || (files.length ? "Analyse des documents joints" : undefined);
+    const content = firstMessage?.trim() || (files.length ? "Analyse les documents joints et présente les éléments importants." : "");
+    const title = content || undefined;
     try {
       const conv = await api.createConversation(org.id, title ? title.slice(0, 48) : undefined);
       setConversations((prev) => [conv, ...(prev || [])]);
-      if (hasInitialMessage) {
-        try {
-          await api.postMessage(
-            org.id,
-            conv.id,
-            firstMessage?.trim() || "Analyse les documents joints et présente les éléments importants.",
-            files
-          );
-          refreshMissions();
-        } catch (err) {
-          setActionError(err instanceof ApiError ? err.message : "Le premier message n'a pas pu être envoyé.");
-        }
-      }
-      openConversation(conv);
+      // Ouvre le fil immédiatement : l'envoi initial sera pris en charge par ChatPanel.
+      openConversation(conv, content ? { content, files } : undefined);
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "La conversation n'a pas pu être créée.");
     }
@@ -169,7 +174,7 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
         {actionError && <div style={{ padding: "12px 16px 0" }}><div className="error-banner" role="alert">{actionError}</div></div>}
         {view === "home" && (
           <HomeScreen
-            displayName={me?.email?.split("@")[0] || "là"}
+            displayName={displayName}
             onStartConversation={startConversation}
             onNavigate={(v) => setView(v)}
           />
@@ -177,14 +182,21 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
         {view === "conversations" && (
           <ConversationsList conversations={conversations} onSelect={openConversation} />
         )}
-        {view === "chat" && selectedConversation && (
+        {view === "chat" && (selectedConversation ? (
           <ChatPanel
             orgId={org.id}
             conversation={selectedConversation}
+            displayName={displayName}
+            initialMessage={initialMessage?.conversationId === selectedConversation.id ? initialMessage : null}
+            onInitialMessageConsumed={() => setInitialMessage(null)}
             onApprovalsPending={setPendingCount}
             onMissionChange={(m) => setChatMissionStatus(m?.status ?? null)}
           />
-        )}
+        ) : (
+          <div style={{ height: "100%", display: "grid", placeItems: "center", color: "var(--text-muted)" }}>
+            Préparation de votre espace de conversation…
+          </div>
+        ))}
         {view === "approvals" && <ApprovalsPanel orgId={org.id} onCountChange={setPendingCount} />}
         {view === "members" && <MembersPanel orgId={org.id} />}
         {view === "missions" && <MissionsPanel orgId={org.id} />}
