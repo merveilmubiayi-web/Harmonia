@@ -14,7 +14,8 @@ export function SettingsPanel({ org, onOrgRenamed }: SettingsPanelProps) {
     <div className="scrollbar-thin" style={{ padding: 24, overflowY: "auto", height: "100%" }}>
       <div style={{ display: "flex", flexDirection: "column", gap: 28, maxWidth: 640 }}>
         <OrganizationSection org={org} onRenamed={onOrgRenamed} />
-        <OAuthConnectorsSection org={org} />\n        <IntegrationsSection orgId={org.id} />
+        <OAuthConnectorsSection org={org} />
+        <IntegrationsSection orgId={org.id} />
       </div>
     </div>
   );
