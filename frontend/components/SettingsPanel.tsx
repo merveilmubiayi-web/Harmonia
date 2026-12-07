@@ -21,6 +21,17 @@ export function SettingsPanel({ org, onOrgRenamed }: SettingsPanelProps) {
   );
 }
 
+const CONNECTOR_LOGOS: Record<string, string> = {
+  google_drive: "google-drive",
+  gmail: "gmail",
+  google_calendar: "googlecalendar",
+  microsoft_365: "microsoft",
+  slack: "slack",
+  notion: "notion",
+  hubspot: "hubspot",
+  github: "github",
+};
+
 function OAuthConnectorsSection({ org }: { org: Organization }) {
   const [catalog, setCatalog] = useState<import("@/lib/types").ConnectorCatalogItem[]>([]);
   const [connections, setConnections] = useState<import("@/lib/types").ConnectorConnection[]>([]);
@@ -77,40 +88,50 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
     <section>
       <h2 style={{ fontSize: 18, marginBottom: 6 }}>Connecteurs externes</h2>
       <p style={{ color: "var(--text-faint)", fontSize: 12.5, marginBottom: 14 }}>
-        Connectez les outils de votre organisation ou vos comptes personnels. Les agents ne voient que les connexions autorisées.
+        Reliez vos outils à Harmonia. Les agents accèdent uniquement aux comptes autorisés.
       </p>
       {error && <div className="error-banner" style={{ marginBottom: 12 }}>{error}</div>}
       <div className="card" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
-        <span style={{ fontSize: 13, color: "var(--text-muted)" }}>Portée de la connexion :</span>
+        <span style={{ fontSize: 13, color: "var(--text-muted)" }}>Connexion :</span>
         <button type="button" className={scope === "personal" ? "btn btn-primary" : "btn btn-ghost"} onClick={() => setScope("personal")}>Mon compte</button>
         {canShare && <button type="button" className={scope === "organization" ? "btn btn-primary" : "btn btn-ghost"} onClick={() => setScope("organization")}>Toute l’organisation</button>}
       </div>
       {loading ? <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Chargement…</p> : (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 10 }}>
-          {catalog.map((item) => {
+        <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+          {catalog.map((item, index) => {
             const linked = connections.filter((c) => c.provider === item.provider && c.status === "connected");
             const linkedForScope = linked.filter((c) => c.scope === scope);
+            const logo = CONNECTOR_LOGOS[item.provider];
             return (
-              <div key={item.provider} className="card" style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                  <strong style={{ fontSize: 14 }}>{item.name}</strong>
-                  <span style={{ fontSize: 11, color: linked.length ? "var(--success, #16a34a)" : "var(--text-faint)" }}>
-                    {linked.length ? "Connecté" : "Non connecté"}
-                  </span>
+              <div key={item.provider} style={{
+                display: "flex", alignItems: "center", gap: 12, padding: "13px 14px",
+                borderBottom: index === catalog.length - 1 ? "none" : "1px solid var(--border)",
+              }}>
+                <div style={{ width: 38, height: 38, flex: "0 0 38px", borderRadius: 10, background: "var(--bg-sunken)", border: "1px solid var(--border)", display: "grid", placeItems: "center" }}>
+                  {logo ? <img src={`https://cdn.simpleicons.org/${logo}`} alt="" width="21" height="21" loading="lazy" /> : <span aria-hidden="true">{item.name.slice(0, 1)}</span>}
                 </div>
-                <div style={{ color: "var(--text-faint)", fontSize: 11.5 }}>{item.category} · {item.actions.join(", ")}</div>
-                {linked.map((connection) => (
-                  <div key={connection.id} style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    {connection.scope === "organization" ? "Organisation" : "Personnel"} · {connection.account_label || "Compte autorisé"}
-                    <button type="button" className="btn btn-ghost" style={{ marginLeft: 8, fontSize: 11 }} disabled={busy === connection.id || (connection.scope === "organization" && !canShare)} onClick={() => revoke(connection.id)}>Déconnecter</button>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 600 }}>{item.name}</div>
+                  <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 2 }}>
+                    {linked.length ? linked.map((c) => c.account_label || (c.scope === "organization" ? "Organisation" : "Compte personnel")).join(" · ") : item.category}
                   </div>
-                ))}
-                <button type="button" className="btn btn-primary" style={{ marginTop: "auto" }} disabled={!!busy || (scope === "organization" && !canShare) || linkedForScope.length > 0} onClick={() => connect(item.provider)}>
-                  {busy === item.provider ? "Redirection…" : linkedForScope.length ? "Déjà connecté" : "Connecter"}
-                </button>
+                </div>
+                {linkedForScope.length > 0 ? (
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ fontSize: 11, color: "var(--success, #16a34a)" }}>Connecté</span>
+                    {linkedForScope.map((c) => (
+                      <button key={c.id} type="button" className="btn btn-ghost" style={{ fontSize: 11 }} disabled={!!busy} onClick={() => revoke(c.id)}>Déconnecter</button>
+                    ))}
+                  </div>
+                ) : (
+                  <button type="button" className="btn btn-primary" style={{ minWidth: 100 }} disabled={!!busy || (scope === "organization" && !canShare)} onClick={() => connect(item.provider)}>
+                    {busy === item.provider ? "Connexion…" : "Connecter"}
+                  </button>
+                )}
               </div>
             );
           })}
+          {catalog.length === 0 && <p style={{ padding: 16, color: "var(--text-muted)", fontSize: 13 }}>Aucun connecteur disponible.</p>}
         </div>
       )}
     </section>
