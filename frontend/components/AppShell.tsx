@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/app/providers";
 import { api, ApiError } from "@/lib/api";
 import type { Conversation, Member, Mission, MissionStatus, Organization } from "@/lib/types";
@@ -35,6 +35,8 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
   const canManageOrg = org.role === "owner" || org.role === "admin";
 
   const [view, setView] = useState<View>("chat");
+  const [navigationReady, setNavigationReady] = useState(false);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
   const [chatMissionStatus, setChatMissionStatus] = useState<MissionStatus | null>(null);
@@ -82,17 +84,49 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
         const list = await api.listConversations(org.id);
         if (!active) return;
         setConversations(list);
-        const conversation = list[0] || await api.createConversation(org.id);
+        const savedNavigation = window.sessionStorage.getItem(`harmonia.navigation.${org.id}`);
+        let savedState: { view?: View; conversationId?: string } = {};
+        try { savedState = savedNavigation ? JSON.parse(savedNavigation) : {}; } catch { /* état local invalide : retour au fil récent */ }
+        const conversation = list.find((item) => item.id === savedState.conversationId) || list[0] || await api.createConversation(org.id);
         if (!active) return;
         if (list.length === 0) setConversations([conversation]);
         setSelectedConversation(conversation);
-        setView("chat");
+        const validViews: View[] = ["home", "conversations", "chat", "approvals", "members", "missions", "settings"];
+        setView(validViews.includes(savedState.view as View) ? savedState.view as View : "chat");
+        setNavigationReady(true);
       } catch (err) {
         if (active) setActionError(err instanceof ApiError ? err.message : "Impossible d'ouvrir votre conversation.");
       }
     })();
     return () => { active = false; };
   }, [org.id]);
+
+  useEffect(() => {
+    if (!navigationReady) return;
+    window.sessionStorage.setItem(`harmonia.navigation.${org.id}`, JSON.stringify({
+      view,
+      conversationId: selectedConversation?.id || null,
+    }));
+  }, [navigationReady, org.id, view, selectedConversation?.id]);
+
+  function handleTouchStart(event: React.TouchEvent<HTMLDivElement>) {
+    const touch = event.touches[0];
+    if (!touch) return;
+    touchStart.current = { x: touch.clientX, y: touch.clientY };
+  }
+
+  function handleTouchEnd(event: React.TouchEvent<HTMLDivElement>) {
+    const start = touchStart.current;
+    touchStart.current = null;
+    const touch = event.changedTouches[0];
+    if (!start || !touch) return;
+    const deltaX = touch.clientX - start.x;
+    const deltaY = Math.abs(touch.clientY - start.y);
+    // Geste de retour depuis le bord gauche, sans interférer avec le défilement vertical.
+    if (start.x > 34 || deltaX < 90 || deltaY > 70) return;
+    if (view === "chat") goBack();
+    else if (view !== "home") setView("home");
+  }
 
   function openConversation(conversation: Conversation, firstMessage?: { content: string; files: File[] }) {
     setInitialMessage(firstMessage ? { conversationId: conversation.id, ...firstMessage } : null);
@@ -167,7 +201,7 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
   })();
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
+    <div onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd} style={{ display: "flex", flexDirection: "column", height: "100vh", touchAction: "pan-y" }}>
       <TopBar {...topBarProps} />
 
       <main style={{ flex: 1, minHeight: 0 }}>
