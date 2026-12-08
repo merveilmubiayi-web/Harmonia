@@ -23,6 +23,7 @@ from app.schemas import (
     OrganizationCreate,
     OrganizationUpdate,
     ProfileUpdate,
+    OpportunityStatusUpdate,
 )
 from app.services import approvals as approval_service
 from app.services import conversations as conversation_service
@@ -32,6 +33,7 @@ from app.services import missions as mission_service
 from app.services import organizations as organization_service
 from app.services import profiles as profile_service
 from app.services import cv as cv_service
+from app.services import opportunities as opportunity_service
 
 router = APIRouter()
 
@@ -73,6 +75,28 @@ def update_my_profile(
     personal = payload.personal.model_dump(exclude_unset=True) if payload.personal else None
     professional = payload.professional.model_dump(exclude_unset=True) if payload.professional else None
     return profile_service.update_profile(conn, user, personal, professional)
+
+
+# ----- opportunités professionnelles personnelles -----
+
+@router.get("/me/opportunities")
+def list_my_opportunities(
+    status: Literal["saved", "shortlisted", "applied", "rejected", "archived"] | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> list[dict]:
+    return opportunity_service.list_opportunities(conn, user, status=status, limit=limit)
+
+
+@router.patch("/me/opportunities/{opportunity_id}")
+def update_my_opportunity(
+    opportunity_id: UUID,
+    payload: OpportunityStatusUpdate,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    return opportunity_service.update_status(conn, user, opportunity_id, payload.status)
 
 
 # ----- organisations et membres -----
