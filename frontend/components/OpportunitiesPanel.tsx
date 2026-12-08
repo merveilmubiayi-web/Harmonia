@@ -1,0 +1,103 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { api, ApiError } from "@/lib/api";
+import type { JobOpportunity, OpportunityStatus } from "@/lib/types";
+
+const STATUS_LABELS: Record<OpportunityStatus, string> = {
+  saved: "À examiner",
+  shortlisted: "Présélectionnée",
+  applied: "Candidature envoyée",
+  rejected: "Écartée",
+  archived: "Archivée",
+};
+
+export function OpportunitiesPanel() {
+  const [items, setItems] = useState<JobOpportunity[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [updating, setUpdating] = useState<string | null>(null);
+  const [filter, setFilter] = useState<OpportunityStatus | "all">("all");
+
+  async function refresh() {
+    setLoading(true);
+    setError(null);
+    try {
+      setItems(await api.listOpportunities(filter === "all" ? undefined : filter));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Impossible de charger les opportunités.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { void refresh(); }, [filter]);
+
+  async function changeStatus(id: string, status: OpportunityStatus) {
+    setUpdating(id);
+    setError(null);
+    try {
+      const updated = await api.updateOpportunityStatus(id, status);
+      setItems((previous) => filter === "all" ? previous.map((item) => item.id === id ? updated : item) : previous.filter((item) => item.id !== id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Mise à jour impossible.");
+    } finally {
+      setUpdating(null);
+    }
+  }
+
+  return (
+    <section className="scrollbar-thin" style={{ height: "100%", overflowY: "auto", padding: 20, maxWidth: 1000, margin: "0 auto" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap", marginBottom: 18 }}>
+        <div>
+          <h2 style={{ fontSize: 20, marginBottom: 5 }}>Opportunités professionnelles</h2>
+          <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Les offres vérifiables repérées pendant vos recherches sont conservées ici, dans votre espace privé.</p>
+        </div>
+        <button className="btn btn-secondary" onClick={() => void refresh()} disabled={loading}>Actualiser</button>
+      </div>
+      <label style={{ display: "flex", alignItems: "center", gap: 10, color: "var(--text-muted)", fontSize: 13, marginBottom: 16 }}>
+        Filtrer
+        <select value={filter} onChange={(event) => setFilter(event.target.value as OpportunityStatus | "all")} style={{ background: "var(--bg-sunken)", border: "1px solid var(--border)", color: "var(--text)", padding: "8px 10px", borderRadius: 8 }}>
+          <option value="all">Toutes</option>
+          {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
+      {error && <div className="error-banner" role="alert" style={{ marginBottom: 14 }}>{error}</div>}
+      {loading ? <p style={{ color: "var(--text-muted)" }}>Chargement des opportunités…</p> : items.length === 0 ? (
+        <div className="card" style={{ padding: 28, textAlign: "center" }}>
+          <h3 style={{ fontSize: 16, marginBottom: 8 }}>Aucune opportunité enregistrée</h3>
+          <p style={{ color: "var(--text-muted)", fontSize: 13, lineHeight: 1.6 }}>Demandez à ATLAS de rechercher des offres correspondant à votre profil. Les offres avec une source et un lien direct vérifiables apparaîtront ici.</p>
+        </div>
+      ) : (
+        <div style={{ display: "grid", gap: 12 }}>
+          {items.map((item) => (
+            <article key={item.id} className="card" style={{ padding: 16, display: "grid", gap: 10 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                <div style={{ minWidth: 0 }}>
+                  <h3 style={{ fontSize: 16, marginBottom: 4 }}>{item.title}</h3>
+                  <p style={{ color: "var(--text-muted)", fontSize: 13 }}>{[item.company, item.location, item.contract_type].filter(Boolean).join(" · ") || "Informations complémentaires non précisées"}</p>
+                </div>
+                {item.fit_score !== null && <span className="pill">{item.fit_score}% de correspondance</span>}
+              </div>
+              {item.fit_summary && <p style={{ fontSize: 13, lineHeight: 1.55 }}>{item.fit_summary}</p>}
+              {item.description && <p style={{ color: "var(--text-muted)", fontSize: 12.5, lineHeight: 1.55 }}>{item.description}</p>}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: 12, color: "var(--text-faint)" }}>
+                {item.salary && <span>Rémunération : {item.salary}</span>}
+                {item.published_at && <span>Publication : {item.published_at}</span>}
+                {item.deadline && <span>Échéance : {item.deadline}</span>}
+                {item.source_name && <span>Source : {item.source_name}</span>}
+              </div>
+              {item.requirements.length > 0 && <div style={{ fontSize: 12.5 }}><strong>Exigences :</strong> {item.requirements.slice(0, 8).join(" · ")}</div>}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+                <a href={item.source_url} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-strong)", fontSize: 13, textDecoration: "none" }}>Consulter l’offre ↗</a>
+                <select aria-label={`Statut de ${item.title}`} value={item.status} disabled={updating === item.id} onChange={(event) => void changeStatus(item.id, event.target.value as OpportunityStatus)} style={{ background: "var(--bg-sunken)", border: "1px solid var(--border)", color: "var(--text)", padding: "7px 9px", borderRadius: 8, fontSize: 12 }}>
+                  {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
