@@ -407,8 +407,9 @@ def _provider_search(provider: str, token: str, query: str) -> list[dict]:
             # OneDrive: search files in the signed-in user's drive.
             try:
                 safe = q.replace("'", "''")
+                encoded_query = quote(safe, safe="")
                 drive = client.get(
-                    f"{graph}/me/drive/root/search(q='{quote(safe, safe="")}')",
+                    f"{graph}/me/drive/root/search(q='{encoded_query}')",
                     params={"$top": 5, "$select": "id,name,webUrl,lastModifiedDateTime,file,folder"},
                 )
                 drive.raise_for_status()
