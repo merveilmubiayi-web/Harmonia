@@ -160,3 +160,64 @@ def test_orphaned_running_task_is_retried_not_stuck(api, people, migrated_db_url
     assert auditor["status"] == "completed"
     # Une seule exécution de l'auditeur malgré le "running" orphelin trouvé au départ.
     assert api.llm_holder["llm"].calls.count("auditor") == 1
+
+
+def test_pause_and_explicit_resume_preserve_completed_tasks(api, people):
+    """Interrompt une mission pendant un appel agent, puis la reprend sans rejouer
+    les tâches déjà terminées ni créer une seconde mission."""
+    org_id, conv_id = _org_setup(api, people)
+    member_id, member_email = people["member"]
+    llm = api.llm_holder["llm"]
+    llm.pause_on = "analyst"
+    outcome = {}
+
+    def start():
+        outcome["response"] = api.as_user(member_id, member_email).post(
+            f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages",
+            json={"content": "Recherche la concurrence et analyse les données"},
+        )
+
+    thread = threading.Thread(target=start)
+    thread.start()
+    try:
+        assert llm.entered.wait(timeout=5), "l'appel de l'analyste n'a jamais démarré"
+        mission = api.db.execute(
+            """
+            select id from public.missions
+            where organization_id = %s and conversation_id = %s
+            order by created_at desc limit 1
+            """,
+            (org_id, conv_id),
+        ).fetchone()
+        assert mission is not None
+        mission_id = str(mission["id"])
+        stopped = api.as_user(member_id, member_email).post(
+            f"/api/v1/organizations/{org_id}/missions/{mission_id}/cancel"
+        )
+        assert stopped.status_code == 200, stopped.text
+        assert stopped.json()["status"] == "paused"
+    finally:
+        llm.release.set()
+        thread.join(timeout=10)
+
+    assert not thread.is_alive(), "la mission initiale ne s'est pas arrêtée proprement"
+    assert outcome["response"].status_code == 201, outcome["response"].text
+    paused = outcome["response"].json()
+    assert paused["mission"]["status"] == "paused"
+    research = next(task for task in paused["tasks"] if task["agent_key"] == "research")
+    analyst = next(task for task in paused["tasks"] if task["agent_key"] == "analyst")
+    assert research["status"] == "completed"
+    assert analyst["status"] == "queued"
+    assert llm.calls.count("research") == 1
+    assert llm.calls.count("analyst") == 1
+
+    resumed = api.as_user(member_id, member_email).post(
+        f"/api/v1/organizations/{org_id}/missions/{mission_id}/resume"
+    )
+    assert resumed.status_code == 200, resumed.text
+    body = resumed.json()
+    assert body["mission"]["status"] == "completed"
+    assert next(task for task in body["tasks"] if task["agent_key"] == "research")["status"] == "completed"
+    assert next(task for task in body["tasks"] if task["agent_key"] == "analyst")["status"] == "completed"
+    assert llm.calls.count("research") == 1
+    assert llm.calls.count("analyst") == 2
