@@ -30,7 +30,7 @@ def _valid_url(value) -> str | None:
 
 
 def save_research_results(
-    conn: Connection, *, user_id: UUID, mission_id: UUID, opportunities: list[dict]
+    conn: Connection, *, user_id: UUID, mission_id: UUID | None, opportunities: list[dict]
 ) -> int:
     """Enregistre seulement les offres dotées d'un intitulé et d'une URL directe HTTP(S)."""
     saved = 0
