@@ -196,6 +196,12 @@ def test_pause_and_explicit_resume_preserve_completed_tasks(api, people):
         )
         assert stopped.status_code == 200, stopped.text
         assert stopped.json()["status"] == "paused"
+        # Tant que le graphe initial n'a pas relâché son verrou, une reprise concurrente
+        # doit être refusée plutôt que de lancer un second graphe sur les mêmes tâches.
+        premature = api.as_user(member_id, member_email).post(
+            f"/api/v1/organizations/{org_id}/missions/{mission_id}/resume"
+        )
+        assert premature.status_code == 409, premature.text
     finally:
         llm.release.set()
         thread.join(timeout=10)
@@ -208,6 +214,12 @@ def test_pause_and_explicit_resume_preserve_completed_tasks(api, people):
     analyst = next(task for task in paused["tasks"] if task["agent_key"] == "analyst")
     assert research["status"] == "completed"
     assert analyst["status"] == "queued"
+    # Simule un redémarrage brutal après le commit de l'état running : la reprise doit
+    # récupérer cette tâche orpheline dès qu'elle détient le verrou exclusif.
+    api.db.execute(
+        "update public.tasks set status = 'running' where id = %s",
+        (analyst["id"],),
+    )
     assert llm.calls.count("research") == 1
     assert llm.calls.count("analyst") == 1
 
