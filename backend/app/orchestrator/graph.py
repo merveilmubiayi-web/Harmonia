@@ -168,7 +168,7 @@ def _call_agent(
 
 
 
-def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction: str) -> tuple[str, list[dict]]:
+def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction: str, search_query: str) -> tuple[str, list[dict]]:
     """Recherche Web via Tavily (prioritaire) ou Exa ; normalise les sources."""
     settings = get_settings()
     provider = "Tavily" if settings.tavily_api_key else ("Exa" if settings.exa_api_key else None)
@@ -177,7 +177,8 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
         _activity(ctx, mission_id, task, "Recherche web indisponible : configure TAVILY_API_KEY ou EXA_API_KEY sur le backend.", "search_unavailable")
         return instruction + "\n\nAucun résultat de recherche web n'est disponible. Ne prétends pas avoir consulté Internet.", []
 
-    query = " ".join((task.get("title", "") + " " + instruction).split())[:1000]
+     # Do not send the private profile context appended to instruction to an external search provider.
+    query = " ".join((task.get("title", "") + " " + search_query).split())[:1000]
     _activity(ctx, mission_id, task, f"{label} prépare une requête de recherche web.", "search_preparing")
     _activity(ctx, mission_id, task, f"{provider} lance la recherche sur le Web.", "search_started")
     try:
@@ -459,7 +460,7 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
             opening = "Prend en charge la tâche et examine les éléments transmis."
         _activity(ctx, mission_id, task, f"{label} : {opening}", "agent_started")
         if task["agent_key"] == "research":
-            instruction, _ = _exa_research(ctx, mission_id, task, instruction)
+            instruction, _ = _exa_research(ctx, mission_id, task, instruction, original_objective)
         # Les connecteurs fournissent uniquement des éléments en lecture ; les jetons
         # restent dans le hub serveur et les contenus externes sont traités comme données.
         connector_sources = connector_service.search_available_sources(
