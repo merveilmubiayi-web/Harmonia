@@ -144,3 +144,33 @@ export interface ConnectorConnection {
   granted_scopes: string[];
   created_at: string;
 }
+
+
+export interface PersonalProfile {
+  id: string;
+  display_name: string | null;
+  phone: string | null;
+  location: string | null;
+  timezone: string;
+  preferred_language: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProfessionalProfile {
+  headline: string | null;
+  summary: string | null;
+  current_role: string | null;
+  company_name: string | null;
+  industry: string | null;
+  skills: string[];
+  experience: Array<Record<string, unknown>>;
+  education: Array<Record<string, unknown>>;
+  job_preferences: Record<string, unknown>;
+  availability: Record<string, unknown>;
+}
+
+export interface UserProfile {
+  personal: PersonalProfile;
+  professional: ProfessionalProfile | null;
+}
