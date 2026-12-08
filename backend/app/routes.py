@@ -30,7 +30,8 @@ from app.services import connectors as connector_service
 from app.services import integrations as integration_service
 from app.services import missions as mission_service
 from app.services import organizations as organization_service
-from app.services import profiles as profile_service\nfrom app.services import cv as cv_service
+from app.services import profiles as profile_service
+from app.services import cv as cv_service
 
 router = APIRouter()
 
