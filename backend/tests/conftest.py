@@ -88,6 +88,7 @@ TEST_TABLES = (
     "public.messages",
     "public.conversations",
     "public.memberships",
+    "public.job_opportunities",
     "public.profiles",
     "public.organizations",
     "auth.users",
