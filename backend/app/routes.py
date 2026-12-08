@@ -22,6 +22,7 @@ from app.schemas import (
     MessageCreate,
     OrganizationCreate,
     OrganizationUpdate,
+    ProfileUpdate,
 )
 from app.services import approvals as approval_service
 from app.services import conversations as conversation_service
@@ -29,6 +30,7 @@ from app.services import connectors as connector_service
 from app.services import integrations as integration_service
 from app.services import missions as mission_service
 from app.services import organizations as organization_service
+from app.services import profiles as profile_service
 
 router = APIRouter()
 
@@ -38,6 +40,25 @@ ApprovalStatus = Literal["pending", "approved", "rejected", "expired"]
 @router.get("/me")
 def read_me(user: AuthUser = Depends(get_current_user)) -> dict:
     return {"id": str(user.id), "email": user.email}
+
+
+@router.get("/me/profile")
+def read_my_profile(
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    return profile_service.read_profile(conn, user)
+
+
+@router.patch("/me/profile")
+def update_my_profile(
+    payload: ProfileUpdate,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    personal = payload.personal.model_dump(exclude_unset=True) if payload.personal else None
+    professional = payload.professional.model_dump(exclude_unset=True) if payload.professional else None
+    return profile_service.update_profile(conn, user, personal, professional)
 
 
 # ----- organisations et membres -----
