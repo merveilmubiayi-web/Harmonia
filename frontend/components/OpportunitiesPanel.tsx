@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { JobOpportunity, OpportunityStatus } from "@/lib/types";
 
@@ -19,7 +19,7 @@ export function OpportunitiesPanel() {
   const [updating, setUpdating] = useState<string | null>(null);
   const [filter, setFilter] = useState<OpportunityStatus | "all">("all");
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -29,9 +29,9 @@ export function OpportunitiesPanel() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [filter]);
 
-  useEffect(() => { void refresh(); }, [filter]);
+  useEffect(() => { void refresh(); }, [refresh]);
 
   async function changeStatus(id: string, status: OpportunityStatus) {
     setUpdating(id);
