@@ -19,6 +19,7 @@ class AgentOutput(BaseModel):
     sources: list[str] = Field(default_factory=list)
     missing_data: list[str] = Field(default_factory=list)
     risks: list[str] = Field(default_factory=list)
+    opportunities: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
 
     def clipped(self) -> "AgentOutput":
         return AgentOutput(
@@ -27,4 +28,5 @@ class AgentOutput(BaseModel):
             sources=self.sources[:20],
             missing_data=self.missing_data[:20],
             risks=self.risks[:20],
+            opportunities=self.opportunities[:20],
         )
