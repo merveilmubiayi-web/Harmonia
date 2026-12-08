@@ -20,6 +20,8 @@ import type {
   Role,
   UserProfile,
   CVPreview,
+  JobOpportunity,
+  OpportunityStatus,
 } from "./types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
@@ -90,6 +92,9 @@ export const api = {
       body: form,
     });
   },
+  listOpportunities: (status?: OpportunityStatus) => authedFetch<JobOpportunity[]>(`/me/opportunities${status ? `?status=${status}` : ""}`),
+  updateOpportunityStatus: (id: string, status: OpportunityStatus) => authedFetch<JobOpportunity>(`/me/opportunities/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }),
+
   listOrganizations: () => authedFetch<Organization[]>("/organizations"),
   createOrganization: (name: string) =>
     authedFetch<Organization>("/organizations", {
