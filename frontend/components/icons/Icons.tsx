@@ -52,3 +52,7 @@ export const SendIcon = ({ size = 18, style }: P) => (
 export const ReportIcon = ({ size = 18, style }: P) => (
   <svg {...base(size)} style={style}><path d="M4 20V10M10 20V4M16 20v-7M20 20H4" /></svg>
 );
+
+export const BriefcaseIcon = ({ size = 18, style }: P) => (
+  <svg {...base(size)} style={style}><rect x="3" y="7" width="18" height="14" rx="2" /><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18M10 12v2h4v-2" /></svg>
+);
