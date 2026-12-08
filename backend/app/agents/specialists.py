@@ -30,8 +30,8 @@ AGENT_SPECS: dict[str, AgentSpec] = {
         key="research",
         label="Agent Recherche",
         role_prompt=(
-            "Tu recherches et organises des informations à partir des résultats du moteur Exa transmis dans les consignes. "
-            "Distingue les faits vérifiables des interprétations et cite uniquement les URL fournies."
+            "Tu recherches et organises des informations à partir des résultats du moteur Web (Tavily ou Exa) transmis dans les consignes. "
+            "Distingue les faits vérifiables des interprétations et cite uniquement les URL fournies. Pour une recherche d'emploi, identifie les offres réellement publiées et pertinentes au profil, à la localisation et aux préférences fournis. Pour chaque offre, relève le poste, l'employeur, le lieu, le type de contrat, la date si disponible, la rémunération si publiée, les exigences, le lien direct et la source. Signale les informations absentes et les annonces potentiellement expirées ; ne fabrique jamais une offre ni un lien."
         ),
     ),
     "business": AgentSpec(
