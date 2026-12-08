@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { Integration, IntegrationStatus, Organization } from "@/lib/types";
+import { PersonalProfileSection } from "./PersonalProfileSection";
 
 interface SettingsPanelProps {
   org: Organization;
@@ -13,6 +14,7 @@ export function SettingsPanel({ org, onOrgRenamed }: SettingsPanelProps) {
   return (
     <div className="scrollbar-thin" style={{ padding: 24, overflowY: "auto", height: "100%" }}>
       <div style={{ display: "flex", flexDirection: "column", gap: 28, maxWidth: 640 }}>
+        <PersonalProfileSection />
         <OrganizationSection org={org} onRenamed={onOrgRenamed} />
         <OAuthConnectorsSection org={org} />
         <IntegrationsSection orgId={org.id} />

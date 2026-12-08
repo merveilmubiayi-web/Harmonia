@@ -69,3 +69,35 @@ class IntegrationUpdate(BaseModel):
     status: IntegrationStatus | None = None
     # None = inchangé ; chaîne vide = effacer la référence actuelle.
     secret_reference: str | None = Field(default=None, max_length=200)
+
+
+class PersonalProfileUpdate(BaseModel):
+    display_name: str | None = Field(default=None, max_length=120)
+    phone: str | None = Field(default=None, max_length=40)
+    location: str | None = Field(default=None, max_length=160)
+    timezone: str | None = Field(default=None, max_length=80)
+    preferred_language: str | None = Field(default=None, min_length=2, max_length=12)
+
+
+class ProfessionalProfileUpdate(BaseModel):
+    headline: str | None = Field(default=None, max_length=180)
+    summary: str | None = Field(default=None, max_length=5000)
+    current_role: str | None = Field(default=None, max_length=160)
+    company_name: str | None = Field(default=None, max_length=160)
+    industry: str | None = Field(default=None, max_length=120)
+    skills: list[str] | None = Field(default=None, max_length=80)
+    experience: list[dict] | None = Field(default=None, max_length=30)
+    education: list[dict] | None = Field(default=None, max_length=30)
+    job_preferences: dict | None = None
+    availability: dict | None = None
+
+
+class ProfileUpdate(BaseModel):
+    personal: PersonalProfileUpdate | None = None
+    professional: ProfessionalProfileUpdate | None = None
+
+    @model_validator(mode="after")
+    def require_profile_section(self):
+        if self.personal is None and self.professional is None:
+            raise ValueError("Renseignez au moins une section du profil.")
+        return self

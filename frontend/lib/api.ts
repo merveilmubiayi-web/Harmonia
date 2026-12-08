@@ -18,6 +18,8 @@ import type {
   Organization,
   PendingApproval,
   Role,
+  UserProfile,
+  CVPreview,
 } from "./types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
@@ -44,7 +46,7 @@ async function authedFetch<T>(path: string, init: RequestInit = {}): Promise<T> 
     response = await fetch(`${API_URL}/api/v1${path}`, {
       ...init,
       headers: {
-        "Content-Type": "application/json",
+        ...(init.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
         Authorization: `Bearer ${data.session.access_token}`,
         ...(init.headers || {}),
       },
@@ -71,6 +73,23 @@ async function authedFetch<T>(path: string, init: RequestInit = {}): Promise<T> 
 export const api = {
   me: () => authedFetch<{ id: string; email: string | null }>("/me"),
 
+  myProfile: () => authedFetch<UserProfile>("/me/profile"),
+  updateMyProfile: (payload: {
+    personal?: Record<string, unknown>;
+    professional?: Record<string, unknown>;
+  }) => authedFetch<UserProfile>("/me/profile", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  }),
+
+  previewCV: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return authedFetch<CVPreview>("/me/profile/cv/preview", {
+      method: "POST",
+      body: form,
+    });
+  },
   listOrganizations: () => authedFetch<Organization[]>("/organizations"),
   createOrganization: (name: string) =>
     authedFetch<Organization>("/organizations", {
