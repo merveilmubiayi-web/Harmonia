@@ -177,7 +177,7 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
         _activity(ctx, mission_id, task, "Recherche web indisponible : configure TAVILY_API_KEY ou EXA_API_KEY sur le backend.", "search_unavailable")
         return instruction + "\n\nAucun résultat de recherche web n'est disponible. Ne prétends pas avoir consulté Internet.", []
 
-     # Do not send the private profile context appended to instruction to an external search provider.
+    # Do not send the private profile context appended to instruction to an external search provider.
     query = " ".join((task.get("title", "") + " " + search_query).split())[:1000]
     _activity(ctx, mission_id, task, f"{label} prépare une requête de recherche web.", "search_preparing")
     _activity(ctx, mission_id, task, f"{provider} lance la recherche sur le Web.", "search_started")
