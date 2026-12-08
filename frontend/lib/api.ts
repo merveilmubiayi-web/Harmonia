@@ -197,6 +197,11 @@ export const api = {
       `/organizations/${orgId}/missions/${missionId}/cancel`,
       { method: "POST" }
     ),
+  resumeMission: (orgId: string, missionId: string) =>
+    authedFetch<MissionResult>(
+      `/organizations/${orgId}/missions/${missionId}/resume`,
+      { method: "POST" }
+    ),
 
   listConnectorCatalog: () => authedFetch<ConnectorCatalogItem[]>("/connectors/catalog"),
   listConnectorConnections: (orgId: string) => authedFetch<ConnectorConnection[]>(`/organizations/${orgId}/connectors`),
