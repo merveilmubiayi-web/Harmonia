@@ -193,3 +193,27 @@ export interface CVPreview {
   review_required: boolean;
   stored: false;
 }
+
+
+export type OpportunityStatus = "saved" | "shortlisted" | "applied" | "rejected" | "archived";
+
+export interface JobOpportunity {
+  id: string;
+  mission_id: string | null;
+  title: string;
+  company: string | null;
+  location: string | null;
+  contract_type: string | null;
+  salary: string | null;
+  published_at: string | null;
+  deadline: string | null;
+  description: string | null;
+  requirements: string[];
+  source_url: string;
+  source_name: string | null;
+  fit_score: number | null;
+  fit_summary: string | null;
+  status: OpportunityStatus;
+  created_at: string;
+  updated_at: string;
+}
