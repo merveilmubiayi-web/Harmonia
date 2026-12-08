@@ -92,6 +92,10 @@ class ProfessionalProfileUpdate(BaseModel):
     availability: dict | None = None
 
 
+class OpportunityStatusUpdate(BaseModel):
+    status: Literal["saved", "shortlisted", "applied", "rejected", "archived"]
+
+
 class ProfileUpdate(BaseModel):
     personal: PersonalProfileUpdate | None = None
     professional: ProfessionalProfileUpdate | None = None
