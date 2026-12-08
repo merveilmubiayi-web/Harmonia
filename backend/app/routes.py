@@ -3,7 +3,7 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 
 from app.access import require_capability
 from app.agents.base import LLMClient
@@ -30,7 +30,7 @@ from app.services import connectors as connector_service
 from app.services import integrations as integration_service
 from app.services import missions as mission_service
 from app.services import organizations as organization_service
-from app.services import profiles as profile_service
+from app.services import profiles as profile_service\nfrom app.services import cv as cv_service
 
 router = APIRouter()
 
@@ -48,6 +48,19 @@ def read_my_profile(
     conn=Depends(get_conn),
 ) -> dict:
     return profile_service.read_profile(conn, user)
+
+
+@router.post("/me/profile/cv/preview")
+async def preview_my_cv(
+    file: UploadFile = File(...),
+    user: AuthUser = Depends(get_current_user),
+    llm: LLMClient | None = Depends(get_llm),
+) -> dict:
+    # Le fichier est traité en mémoire puis abandonné : aucun CV brut n'est conservé.
+    data = await file.read(cv_service.MAX_CV_BYTES + 1)
+    if len(data) > cv_service.MAX_CV_BYTES:
+        raise HTTPException(status_code=413, detail="Le CV doit peser au maximum 10 Mo.")
+    return cv_service.preview_cv(file.filename or "cv", file.content_type or "", data, llm)
 
 
 @router.patch("/me/profile")
