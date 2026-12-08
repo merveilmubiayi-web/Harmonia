@@ -17,6 +17,15 @@ export function PersonalProfileSection() {
   const [industry, setIndustry] = useState("");
   const [summary, setSummary] = useState("");
   const [skills, setSkills] = useState("");
+  const [experience, setExperience] = useState("");
+  const [education, setEducation] = useState("");
+  const [targetRoles, setTargetRoles] = useState("");
+  const [preferredLocation, setPreferredLocation] = useState("");
+  const [contractTypes, setContractTypes] = useState("");
+  const [salaryRange, setSalaryRange] = useState("");
+  const [remotePreference, setRemotePreference] = useState("any");
+  const [availability, setAvailability] = useState("open");
+  const [hoursPerWeek, setHoursPerWeek] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,6 +47,21 @@ export function PersonalProfileSection() {
       setIndustry(data.professional?.industry || "");
       setSummary(data.professional?.summary || "");
       setSkills((data.professional?.skills || []).join(", "));
+      setExperience((data.professional?.experience || []).map((item) =>
+        [item.role, item.company, item.start_date, item.end_date, item.description].map((value) => String(value || "")).join(" | ")
+      ).join("\n"));
+      setEducation((data.professional?.education || []).map((item) =>
+        [item.degree, item.institution, item.year, item.field].map((value) => String(value || "")).join(" | ")
+      ).join("\n"));
+      const preferences = data.professional?.job_preferences || {};
+      setTargetRoles(Array.isArray(preferences.target_roles) ? preferences.target_roles.join(", ") : "");
+      setPreferredLocation(String(preferences.location || ""));
+      setContractTypes(Array.isArray(preferences.contract_types) ? preferences.contract_types.join(", ") : "");
+      setSalaryRange(String(preferences.salary_range || ""));
+      setRemotePreference(String(preferences.remote || "any"));
+      const schedule = data.professional?.availability || {};
+      setAvailability(String(schedule.status || "open"));
+      setHoursPerWeek(schedule.hours_per_week == null ? "" : String(schedule.hours_per_week));
     }).catch((err) => {
       if (active) setError(err instanceof ApiError ? err.message : "Impossible de charger votre profil.");
     }).finally(() => { if (active) setLoading(false); });
@@ -51,6 +75,20 @@ export function PersonalProfileSection() {
     setError(null);
     setSuccess(false);
     try {
+      const experienceItems = experience.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+        const [role, company, start_date, end_date, description] = line.split("|").map((part) => part.trim());
+        if (!role) throw new Error("Chaque expérience doit commencer par un intitulé de poste.");
+        return { role, company, start_date, end_date, description };
+      });
+      const educationItems = education.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+        const [degree, institution, year, field] = line.split("|").map((part) => part.trim());
+        if (!degree) throw new Error("Chaque formation doit commencer par un diplôme ou une formation.");
+        return { degree, institution, year, field };
+      });
+      const hours = hoursPerWeek.trim() ? Number(hoursPerWeek) : null;
+      if (hours !== null && (!Number.isFinite(hours) || hours < 1 || hours > 80)) {
+        throw new Error("Le nombre d'heures disponibles doit être compris entre 1 et 80.");
+      }
       const data = await api.updateMyProfile({
         personal: {
           display_name: displayName.trim() || null,
@@ -66,12 +104,22 @@ export function PersonalProfileSection() {
           industry: industry.trim() || null,
           summary: summary.trim() || null,
           skills: skills.split(",").map((item) => item.trim()).filter(Boolean).slice(0, 80),
+          experience: experienceItems,
+          education: educationItems,
+          job_preferences: {
+            target_roles: targetRoles.split(",").map((item) => item.trim()).filter(Boolean),
+            location: preferredLocation.trim() || null,
+            contract_types: contractTypes.split(",").map((item) => item.trim()).filter(Boolean),
+            salary_range: salaryRange.trim() || null,
+            remote: remotePreference,
+          },
+          availability: { status: availability, hours_per_week: hours },
         },
       });
       setProfile(data);
       setSuccess(true);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Enregistrement impossible.");
+      setError(err instanceof Error ? err.message : err instanceof ApiError ? err.message : "Enregistrement impossible.");
     } finally {
       setSaving(false);
     }
@@ -114,6 +162,29 @@ export function PersonalProfileSection() {
             </div>
             <label style={{ display: "block", marginTop: 10 }}><span style={labelStyle}>Présentation professionnelle</span><textarea style={{ ...fieldStyle, minHeight: 100, resize: "vertical" }} maxLength={5000} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Expérience, responsabilités, objectifs et domaines d'expertise…" /></label>
             <label style={{ display: "block", marginTop: 10 }}><span style={labelStyle}>Compétences (séparées par des virgules)</span><input style={fieldStyle} value={skills} onChange={(e) => setSkills(e.target.value)} placeholder="React, Python, gestion de projet…" /></label>
+          </div>
+          <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+            <h3 style={{ fontSize: 14, marginBottom: 6 }}>Parcours et formations</h3>
+            <p style={{ color: "var(--text-faint)", fontSize: 11.5, marginBottom: 10 }}>Une ligne par entrée. Séparez les informations par le caractère |.</p>
+            <label style={{ display: "block", marginBottom: 10 }}><span style={labelStyle}>Expériences : Poste | Entreprise | Début | Fin | Description</span><textarea style={{ ...fieldStyle, minHeight: 90, resize: "vertical" }} value={experience} onChange={(e) => setExperience(e.target.value)} placeholder={"Développeur Full-Stack | Société | 2024 | Aujourd’hui | Création d’applications web"} /></label>
+            <label style={{ display: "block" }}><span style={labelStyle}>Formations : Diplôme | Établissement | Année | Domaine</span><textarea style={{ ...fieldStyle, minHeight: 75, resize: "vertical" }} value={education} onChange={(e) => setEducation(e.target.value)} placeholder={"Licence en Informatique de Gestion | Université | 2027 | Informatique"} /></label>
+          </div>
+          <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+            <h3 style={{ fontSize: 14, marginBottom: 10 }}>Préférences professionnelles</h3>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 10 }}>
+              <label><span style={labelStyle}>Postes recherchés</span><input style={fieldStyle} value={targetRoles} onChange={(e) => setTargetRoles(e.target.value)} placeholder="Développeur, Analyste…" /></label>
+              <label><span style={labelStyle}>Lieu souhaité</span><input style={fieldStyle} value={preferredLocation} onChange={(e) => setPreferredLocation(e.target.value)} placeholder="Kinshasa, Remote…" /></label>
+              <label><span style={labelStyle}>Types de contrat</span><input style={fieldStyle} value={contractTypes} onChange={(e) => setContractTypes(e.target.value)} placeholder="CDI, freelance, stage…" /></label>
+              <label><span style={labelStyle}>Fourchette salariale souhaitée</span><input style={fieldStyle} value={salaryRange} onChange={(e) => setSalaryRange(e.target.value)} placeholder="Ex. 800–1200 USD/mois" /></label>
+              <label><span style={labelStyle}>Télétravail</span><select style={fieldStyle} value={remotePreference} onChange={(e) => setRemotePreference(e.target.value)}><option value="any">Indifférent</option><option value="remote">À distance</option><option value="hybrid">Hybride</option><option value="onsite">Sur site</option></select></label>
+            </div>
+          </div>
+          <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+            <h3 style={{ fontSize: 14, marginBottom: 10 }}>Disponibilités</h3>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 10 }}>
+              <label><span style={labelStyle}>Situation</span><select style={fieldStyle} value={availability} onChange={(e) => setAvailability(e.target.value)}><option value="open">Disponible</option><option value="employed">En poste, à l’écoute</option><option value="unavailable">Pas disponible actuellement</option></select></label>
+              <label><span style={labelStyle}>Heures disponibles par semaine</span><input style={fieldStyle} type="number" min="1" max="80" value={hoursPerWeek} onChange={(e) => setHoursPerWeek(e.target.value)} placeholder="Ex. 20" /></label>
+            </div>
           </div>
           <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12 }}>
             <span style={{ color: "var(--text-faint)", fontSize: 11 }}>{profile?.professional ? "Profil professionnel existant" : "Nouveau profil professionnel"}</span>
