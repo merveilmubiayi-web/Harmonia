@@ -100,7 +100,7 @@ def list_opportunities(
                published_at, deadline, description, requirements, source_url,
                source_name, fit_score, fit_summary, status, created_at, updated_at
         from public.job_opportunities
-        where user_id = %s and (%s is null or status = %s)
+        where user_id = %s and (%s::text is null or status = %s::text)
         order by fit_score desc nulls last, created_at desc
         limit %s
         """,
