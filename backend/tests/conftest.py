@@ -52,6 +52,7 @@ def _ordered_migrations() -> list[Path]:
     dependency_order = {
         "20261206233000_shared_personal_connectors.sql": 0,
         "20261206230500_connector_oauth_flow.sql": 1,
+        "20261208200000_connector_oauth_flow_after_tables.sql": 2,
     }
     return sorted(paths, key=lambda path: (
         dependency_order.get(path.name, -1) if path.name in dependency_order else -1,
