@@ -83,7 +83,9 @@ export function CVImportSection({ onApply }: CVImportSectionProps) {
                   <div style={{ color: "var(--text-faint)", marginTop: 2 }}>
                     {[item.start_date, item.end_date].filter(Boolean).map(String).join(" – ")}
                   </div>
-                  {item.description && <p style={{ marginTop: 4, whiteSpace: "pre-wrap" }}>{String(item.description)}</p>}
+                  {item.description != null && String(item.description).length > 0 && (
+                    <p style={{ marginTop: 4, whiteSpace: "pre-wrap" }}>{String(item.description)}</p>
+                  )}
                 </div>
               ))}
             </div>
