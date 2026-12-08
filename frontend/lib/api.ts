@@ -18,6 +18,7 @@ import type {
   Organization,
   PendingApproval,
   Role,
+  UserProfile,
 } from "./types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
@@ -70,6 +71,15 @@ async function authedFetch<T>(path: string, init: RequestInit = {}): Promise<T> 
 
 export const api = {
   me: () => authedFetch<{ id: string; email: string | null }>("/me"),
+
+  myProfile: () => authedFetch<UserProfile>("/me/profile"),
+  updateMyProfile: (payload: {
+    personal?: Record<string, unknown>;
+    professional?: Record<string, unknown>;
+  }) => authedFetch<UserProfile>("/me/profile", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  }),
 
   listOrganizations: () => authedFetch<Organization[]>("/organizations"),
   createOrganization: (name: string) =>
