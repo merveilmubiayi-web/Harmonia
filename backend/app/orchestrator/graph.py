@@ -92,6 +92,34 @@ class MissionContext:
 
 # ---------- utilitaires ----------
 
+def _try_execution_lock(conn: Connection, mission_id: UUID) -> bool:
+    """Verrou de session : empêche deux graphes d'exécuter la même mission en parallèle."""
+    row = conn.execute(
+        "select pg_try_advisory_lock(hashtextextended(%s, 0)) as locked",
+        (str(mission_id),),
+    ).fetchone()
+    return bool(row["locked"])
+
+
+def _wait_execution_lock(conn: Connection, mission_id: UUID) -> None:
+    """Attend la fin du graphe initial avant de reprendre une mission en attente d'approbation."""
+    conn.execute(
+        "select pg_advisory_lock(hashtextextended(%s, 0))",
+        (str(mission_id),),
+    )
+
+
+def _release_execution_lock(conn: Connection, mission_id: UUID) -> None:
+    # Le graphe peut avoir échoué sur une requête SQL ; repartir d'une transaction saine
+    # permet de libérer le verrou de session même après une exception.
+    conn.rollback()
+    conn.execute(
+        "select pg_advisory_unlock(hashtextextended(%s, 0))",
+        (str(mission_id),),
+    )
+    conn.commit()
+
+
 def _activity(ctx: MissionContext, mission_id: UUID, task: dict, message: str, kind: str) -> None:
     """Publie une étape observable et réellement franchie par l'orchestrateur."""
     mission_db.append_task_activity(
@@ -626,16 +654,22 @@ def start_mission(
     # Validé avant d'invoquer le graphe (planification, puis exécution : potentiellement
     # plusieurs appels IA successifs). La mission existe durablement même si la suite échoue.
     conn.commit()
-    profile_context = profile_service.load_agent_context(conn, actor)
-    conn.commit()
-    ctx = MissionContext(conn, organization_id, actor, actor_role, llm, profile_context)
-    final = _build_graph(ctx).invoke({
-        "mission_id": str(mission["id"]),
-        "objective": objective,
-        "resume": False,
-        "paused": False,
-    })
-    return _result(conn, organization_id, mission["id"], final)
+    mission_id = mission["id"]
+    if not _try_execution_lock(conn, mission_id):
+        raise HTTPException(status_code=409, detail="Une exécution existe déjà pour cette mission.")
+    try:
+        profile_context = profile_service.load_agent_context(conn, actor)
+        conn.commit()
+        ctx = MissionContext(conn, organization_id, actor, actor_role, llm, profile_context)
+        final = _build_graph(ctx).invoke({
+            "mission_id": str(mission_id),
+            "objective": objective,
+            "resume": False,
+            "paused": False,
+        })
+        return _result(conn, organization_id, mission_id, final)
+    finally:
+        _release_execution_lock(conn, mission_id)
 
 
 def resume_mission(
@@ -650,25 +684,42 @@ def resume_mission(
     mission = mission_db.lock_mission(conn, organization_id=organization_id, mission_id=mission_id)
     if mission["status"] not in {"waiting_approval", "paused"}:
         raise HTTPException(status_code=409, detail="Cette mission n'est pas en pause et ne peut pas être reprise.")
+
+    lock_acquired = False
     if mission["status"] == "paused":
-        in_flight = conn.execute(
-            "select count(*) as total from public.tasks where mission_id = %s and status = 'running'",
-            (mission_id,),
-        ).fetchone()["total"]
-        if in_flight:
+        # Ne pas reprendre tant que l'ancien graphe n'a pas terminé son arrêt coopératif.
+        if not _try_execution_lock(conn, mission_id):
             raise HTTPException(status_code=409, detail="L'arrêt est encore en cours. Réessayez dans quelques secondes.")
-    mission_db.set_mission_status(conn, mission_id=mission_id, status="running")
-    # Valide le passage à "running" et libère immédiatement le verrou FOR UPDATE pris par
-    # lock_mission ci-dessus : il ne reste donc posé que le temps d'une vérification et
-    # d'une écriture, jamais pendant les appels IA qui peuvent suivre dans le graphe.
-    conn.commit()
-    profile_context = profile_service.load_agent_context(conn, actor)
-    conn.commit()
-    ctx = MissionContext(conn, organization_id, actor, actor_role, llm, profile_context)
-    final = _build_graph(ctx).invoke({
-        "mission_id": str(mission_id),
-        "objective": mission["objective"],
-        "resume": True,
-        "paused": False,
-    })
-    return _result(conn, organization_id, mission_id, final)
+        lock_acquired = True
+    else:
+        # Une approbation peut être cliquée dès que son événement Realtime arrive, avant
+        # que la requête initiale ait fini son nœud final. Libérer le verrou de ligne avant
+        # d'attendre le verrou de session évite tout interblocage avec ce nœud.
+        conn.commit()
+        _wait_execution_lock(conn, mission_id)
+        lock_acquired = True
+        mission = mission_db.lock_mission(conn, organization_id=organization_id, mission_id=mission_id)
+        if mission["status"] not in {"waiting_approval", "paused"}:
+            _release_execution_lock(conn, mission_id)
+            raise HTTPException(status_code=409, detail="Cette mission a déjà été reprise ou terminée.")
+
+    try:
+        if mission["status"] == "paused":
+            # Si le processus précédent a été tué, ses tâches 'running' sont orphelines.
+            # Le verrou exclusif prouve qu'aucun agent vivant ne les exécute encore.
+            mission_db.requeue_running_tasks(conn, mission_id=mission_id)
+        mission_db.set_mission_status(conn, mission_id=mission_id, status="running")
+        conn.commit()
+        profile_context = profile_service.load_agent_context(conn, actor)
+        conn.commit()
+        ctx = MissionContext(conn, organization_id, actor, actor_role, llm, profile_context)
+        final = _build_graph(ctx).invoke({
+            "mission_id": str(mission_id),
+            "objective": mission["objective"],
+            "resume": True,
+            "paused": False,
+        })
+        return _result(conn, organization_id, mission_id, final)
+    finally:
+        if lock_acquired:
+            _release_execution_lock(conn, mission_id)
