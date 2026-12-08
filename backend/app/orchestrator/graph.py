@@ -35,6 +35,7 @@ from app.permissions import Role, can_use_agent, requires_approval
 from app.services import missions as mission_db
 from app.services import connectors as connector_service
 from app.services import profiles as profile_service
+from app.services import opportunities as opportunity_service
 
 logger = logging.getLogger(__name__)
 
@@ -502,6 +503,19 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
         else:
             _activity(ctx, mission_id, task, f"{label} a reçu une réponse structurée du modèle IA. Le résultat est en cours d'enregistrement.", "response_received")
             _set_task(ctx, mission_id, task, "completed", output.model_dump())
+            if task["agent_key"] == "research" and output.opportunities:
+                saved = opportunity_service.save_research_results(
+                    ctx.conn,
+                    user_id=ctx.actor.id,
+                    mission_id=mission_id,
+                    opportunities=output.opportunities,
+                )
+                if saved:
+                    _activity(
+                        ctx, mission_id, task,
+                        f"{saved} opportunité(s) professionnelle(s) vérifiable(s) enregistrée(s) dans votre espace.",
+                        "opportunities_saved",
+                    )
             _activity(ctx, mission_id, task, f"{label} a terminé et son résultat est disponible pour ATLAS et les agents suivants.", "result_saved")
         ctx.conn.commit()
     return {"paused": False}
