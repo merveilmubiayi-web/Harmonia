@@ -5,7 +5,7 @@ import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from uuid import UUID
 
 import httpx
@@ -408,7 +408,7 @@ def _provider_search(provider: str, token: str, query: str) -> list[dict]:
             try:
                 safe = q.replace("'", "''")
                 drive = client.get(
-                    f"{graph}/me/drive/root/search(q='{safe}')",
+                    f"{graph}/me/drive/root/search(q='{quote(safe, safe="")}')",
                     params={"$top": 5, "$select": "id,name,webUrl,lastModifiedDateTime,file,folder"},
                 )
                 drive.raise_for_status()
