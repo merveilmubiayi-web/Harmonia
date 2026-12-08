@@ -73,8 +73,33 @@ export function CVImportSection({ onApply }: CVImportSectionProps) {
           {suggestion.company_name && <div><strong style={{ fontSize: 12 }}>Entreprise :</strong> <span style={{ fontSize: 12 }}>{suggestion.company_name}</span></div>}
           {suggestion.summary && <p style={{ fontSize: 12, whiteSpace: "pre-wrap" }}>{suggestion.summary}</p>}
           {!!suggestion.skills?.length && <div style={{ fontSize: 12 }}><strong>Compétences :</strong> {suggestion.skills.join(", ")}</div>}
-          {!!suggestion.experience?.length && <div style={{ fontSize: 12 }}><strong>Expériences :</strong> {suggestion.experience.length}</div>}
-          {!!suggestion.education?.length && <div style={{ fontSize: 12 }}><strong>Formations :</strong> {suggestion.education.length}</div>}
+          {!!suggestion.experience?.length && (
+            <div style={{ display: "grid", gap: 6 }}>
+              <strong style={{ fontSize: 12 }}>Expériences détectées</strong>
+              {suggestion.experience.map((item, index) => (
+                <div key={index} style={{ padding: 8, borderRadius: 7, background: "var(--bg-sunken)", fontSize: 12 }}>
+                  <strong>{String(item.role || "Poste non précisé")}</strong>
+                  {item.company ? ` · ${String(item.company)}` : ""}
+                  <div style={{ color: "var(--text-faint)", marginTop: 2 }}>
+                    {[item.start_date, item.end_date].filter(Boolean).map(String).join(" – ")}
+                  </div>
+                  {item.description && <p style={{ marginTop: 4, whiteSpace: "pre-wrap" }}>{String(item.description)}</p>}
+                </div>
+              ))}
+            </div>
+          )}
+          {!!suggestion.education?.length && (
+            <div style={{ display: "grid", gap: 6 }}>
+              <strong style={{ fontSize: 12 }}>Formations détectées</strong>
+              {suggestion.education.map((item, index) => (
+                <div key={index} style={{ padding: 8, borderRadius: 7, background: "var(--bg-sunken)", fontSize: 12 }}>
+                  <strong>{String(item.degree || "Formation non précisée")}</strong>
+                  {item.institution ? ` · ${String(item.institution)}` : ""}
+                  <div style={{ color: "var(--text-faint)", marginTop: 2 }}>{[item.year, item.field].filter(Boolean).map(String).join(" · ")}</div>
+                </div>
+              ))}
+            </div>
+          )}
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <button type="button" className="btn btn-primary" onClick={() => { onApply(suggestion); setApplied(true); }}>
               Importer les suggestions dans le formulaire
