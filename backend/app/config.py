@@ -41,7 +41,9 @@ class Settings(BaseSettings):
     openrouter_model: str = "openrouter/free"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
 
-    # Recherche web Exa : clé conservée exclusivement côté backend.
+    # Recherche web : Tavily est prioritaire ; Exa reste disponible en compatibilité.
+    # Les clés restent exclusivement côté backend.
+    tavily_api_key: str | None = None
     exa_api_key: str | None = None
 
     # Cle AES-256 de chiffrement des jetons OAuth des connecteurs (base64 URL-safe).
