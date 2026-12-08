@@ -16,6 +16,11 @@ PROFESSIONAL_FIELDS = {
 JSON_FIELDS = {"experience", "education", "job_preferences", "availability"}
 
 
+def _ident(name: str) -> str:
+    """Quote an SQL identifier after it has been checked against a fixed allowlist."""
+    return '"' + name.replace('"', '""') + '"'
+
+
 def read_profile(conn: Connection, actor: AuthUser) -> dict:
     conn.execute(
         """
@@ -35,7 +40,7 @@ def read_profile(conn: Connection, actor: AuthUser) -> dict:
     ).fetchone()
     professional = conn.execute(
         """
-        select headline, summary, current_role, company_name, industry, skills,
+        select headline, summary, "current_role", company_name, industry, skills,
                experience, education, job_preferences, availability, created_at, updated_at
         from public.professional_profiles where user_id = %s
         """,
@@ -52,7 +57,7 @@ def update_profile(conn: Connection, actor: AuthUser, personal: dict | None, pro
             (actor.id,),
         )
         if fields:
-            assignments = ", ".join(f"{key} = %s" for key in fields)
+            assignments = ", ".join(f"{_ident(key)} = %s" for key in fields)
             conn.execute(
                 f"update public.profiles set {assignments}, updated_at = clock_timestamp() where id = %s",
                 (*fields.values(), actor.id),
@@ -61,10 +66,12 @@ def update_profile(conn: Connection, actor: AuthUser, personal: dict | None, pro
     if professional:
         fields = {key: value for key, value in professional.items() if key in PROFESSIONAL_FIELDS}
         if fields:
-            columns = ["user_id", *fields.keys()]
+            columns = ["user_id", *(_ident(key) for key in fields)]
             values = [actor.id, *(Jsonb(value) if key in JSON_FIELDS else value for key, value in fields.items())]
             placeholders = ", ".join(["%s"] * len(columns))
-            updates = ", ".join(f"{key} = EXCLUDED.{key}" for key in fields)
+            updates = ", ".join(
+                f"{_ident(key)} = EXCLUDED.{_ident(key)}" for key in fields
+            )
             conn.execute(
                 f"""
                 insert into public.professional_profiles ({", ".join(columns)})
@@ -78,7 +85,6 @@ def update_profile(conn: Connection, actor: AuthUser, personal: dict | None, pro
     return read_profile(conn, actor)
 
 
-
 def load_agent_context(conn: Connection, actor: AuthUser) -> dict:
     """Charge uniquement le contexte professionnel du propriétaire, sans données de contact."""
     row = conn.execute(
@@ -89,7 +95,7 @@ def load_agent_context(conn: Connection, actor: AuthUser) -> dict:
             p.preferred_language,
             pp.headline,
             pp.summary,
-            pp.current_role,
+            pp."current_role",
             pp.company_name,
             pp.industry,
             pp.skills,
