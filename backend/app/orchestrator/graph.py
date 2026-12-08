@@ -555,7 +555,9 @@ def _finish_node(ctx: MissionContext, state: MissionState) -> dict:
         if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "paused":
             status = "paused"
             message = "Mission interrompue pendant la synthèse. Écrivez « continue » pour reprendre."
-    mission_db.set_mission_status(ctx.conn, mission_id=mission_id, status=status)
+    status = mission_db.finalize_mission_status(ctx.conn, mission_id=mission_id, status=status)
+    if status == "paused":
+        message = "Mission interrompue. Le contexte et les résultats sont conservés ; vous pouvez la reprendre."
     record_event(
         ctx.conn,
         ctx.organization_id,
