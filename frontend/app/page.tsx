@@ -3,9 +3,8 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "./providers";
 import { AuthScreen } from "@/components/AuthScreen";
-import { OrgScreen } from "@/components/OrgScreen";
 import { AppShell } from "@/components/AppShell";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { Organization } from "@/lib/types";
 
 const ACTIVE_ORG_KEY = "harmonia.activeOrganizationId";
@@ -13,62 +12,74 @@ const ACTIVE_ORG_KEY = "harmonia.activeOrganizationId";
 export default function Home() {
   const { session, loading } = useAuth();
   const [org, setOrg] = useState<Organization | null>(null);
-  const [restoringOrg, setRestoringOrg] = useState(true);
+  const [resolvingOrg, setResolvingOrg] = useState(true);
+  const [orgError, setOrgError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     if (loading) return;
     if (!session) {
       setOrg(null);
-      setRestoringOrg(false);
+      setOrgError(null);
+      setResolvingOrg(false);
       return;
     }
 
-    setRestoringOrg(true);
-    const savedOrgId = window.sessionStorage.getItem(ACTIVE_ORG_KEY);
-    if (!savedOrgId) {
-      setRestoringOrg(false);
-      return;
-    }
+    setResolvingOrg(true);
+    setOrgError(null);
 
-    api.listOrganizations()
-      .then((organizations) => {
+    async function resolveOrganization() {
+      try {
+        const organizations = await api.listOrganizations();
         if (!active) return;
-        const savedOrg = organizations.find((item) => item.id === savedOrgId);
-        if (savedOrg) setOrg(savedOrg);
-        else window.sessionStorage.removeItem(ACTIVE_ORG_KEY);
-      })
-      .catch(() => {
-        if (active) window.sessionStorage.removeItem(ACTIVE_ORG_KEY);
-      })
-      .finally(() => {
-        if (active) setRestoringOrg(false);
-      });
 
+        const savedOrgId = window.sessionStorage.getItem(ACTIVE_ORG_KEY);
+        const selected = organizations.find((item) => item.id === savedOrgId) || organizations[0];
+
+        if (selected) {
+          window.sessionStorage.setItem(ACTIVE_ORG_KEY, selected.id);
+          setOrg(selected);
+          return;
+        }
+
+        // Create a personal workspace automatically for first-time users.
+        const created = await api.createOrganization("Mon espace");
+        if (!active) return;
+        const personalWorkspace = { ...created, role: created.role || "owner" } as Organization;
+        window.sessionStorage.setItem(ACTIVE_ORG_KEY, personalWorkspace.id);
+        setOrg(personalWorkspace);
+      } catch (error) {
+        if (!active) return;
+        setOrgError(error instanceof ApiError ? error.message : "Impossible d’ouvrir votre espace Harmonia.");
+      } finally {
+        if (active) setResolvingOrg(false);
+      }
+    }
+
+    void resolveOrganization();
     return () => { active = false; };
   }, [session, loading]);
 
-  function selectOrganization(nextOrg: Organization) {
-    window.sessionStorage.setItem(ACTIVE_ORG_KEY, nextOrg.id);
-    setOrg(nextOrg);
-  }
-
-  function leaveOrganization() {
-    window.sessionStorage.removeItem(ACTIVE_ORG_KEY);
-    window.sessionStorage.removeItem(`harmonia.navigation.${org?.id || ""}`);
-    setOrg(null);
-  }
-
-  if (loading || restoringOrg) {
+  if (loading || resolvingOrg) {
     return (
       <main style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <p style={{ color: "var(--text-muted)" }}>Chargement de votre espace…</p>
+        <p style={{ color: "var(--text-muted)" }}>Préparation de votre espace…</p>
       </main>
     );
   }
 
   if (!session) return <AuthScreen />;
-  if (!org) return <OrgScreen onSelect={selectOrganization} />;
 
-  return <AppShell org={org} onLeaveOrg={leaveOrganization} />;
+  if (orgError || !org) {
+    return (
+      <main style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: 24 }}>
+        <p role="alert" style={{ color: "var(--text-muted)", textAlign: "center" }}>
+          {orgError || "Votre espace n’a pas pu être chargé."}
+        </p>
+        <button className="btn btn-primary" onClick={() => window.location.reload()}>Réessayer</button>
+      </main>
+    );
+  }
+
+  return <AppShell org={org} />;
 }
