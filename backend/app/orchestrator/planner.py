@@ -44,7 +44,7 @@ SENSITIVE_KEYWORDS: dict[str, str] = {
 }
 
 KEYWORD_AGENTS: list[tuple[str, tuple[str, ...]]] = [
-    ("research", ("recherch", "veille", "concurren", "marché", "actualit", "source")),
+    ("research", ("recherch", "veille", "concurren", "marché", "actualit", "source", "emploi", "job", "poste", "recrut", "offre", "candidature", "stage", "freelance", "opportunit")),
     ("analyst", ("analys", "rapport", "chiffre", "donnée", "kpi", "bilan", "statistique")),
     ("support", ("réclamation", "plainte", "ticket", "assistance", "support")),
     ("business", ("prospect", "commercial", "vente", "proposition", "stratégie", "e-mail", "email", "campagne", "devis")),
