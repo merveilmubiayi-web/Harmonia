@@ -62,3 +62,6 @@ $$;
 grant usage on schema storage to anon, authenticated, service_role;
 grant select on storage.buckets to authenticated, service_role;
 grant select, insert, delete on storage.objects to authenticated, service_role;
+
+-- Supabase Realtime publication utilisée par la migration des événements du chat.
+create publication supabase_realtime;
