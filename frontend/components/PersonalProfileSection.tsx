@@ -2,7 +2,8 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
-import type { UserProfile } from "@/lib/types";
+import type { CVProfileSuggestion, UserProfile } from "@/lib/types";
+import { CVImportSection } from "./CVImportSection";
 
 export function PersonalProfileSection() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -140,6 +141,20 @@ export function PersonalProfileSection() {
       </p>
       {error && <div className="error-banner" style={{ marginBottom: 12 }}>{error}</div>}
       {success && <div role="status" style={{ marginBottom: 12, color: "var(--success)", fontSize: 13 }}>Profil enregistré.</div>}
+      <CVImportSection onApply={(suggestion: CVProfileSuggestion) => {
+        if (suggestion.headline) setHeadline(suggestion.headline);
+        if (suggestion.current_role) setCurrentRole(suggestion.current_role);
+        if (suggestion.company_name) setCompany(suggestion.company_name);
+        if (suggestion.industry) setIndustry(suggestion.industry);
+        if (suggestion.summary) setSummary(suggestion.summary);
+        if (suggestion.skills) setSkills(suggestion.skills.join(", "));
+        if (suggestion.experience) setExperience(suggestion.experience.map((item) =>
+          [item.role, item.company, item.start_date, item.end_date, item.description].map((value) => String(value ?? "")).join(" | ")
+        ).join("\n"));
+        if (suggestion.education) setEducation(suggestion.education.map((item) =>
+          [item.degree, item.institution, item.year, item.field].map((value) => String(value ?? "")).join(" | ")
+        ).join("\n"));
+      }} />
       {loading ? <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Chargement du profil…</p> : (
         <form onSubmit={save} className="card" style={{ display: "grid", gap: 14 }}>
           <div>
