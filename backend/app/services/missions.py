@@ -161,6 +161,23 @@ def append_task_activity(conn: Connection, *, task_id: UUID, event: dict) -> Non
     )
 
 
+def requeue_running_tasks(conn: Connection, *, mission_id: UUID) -> None:
+    """Réarme les tâches laissées 'running' par un processus qui a disparu.
+
+    L'appelant doit détenir le verrou d'exécution exclusif de la mission : cela garantit
+    qu'aucun agent vivant n'est encore en train de produire le résultat.
+    """
+    conn.execute(
+        """
+        update public.tasks
+        set status = 'queued',
+            output = coalesce(output, '{}'::jsonb) || %s
+        where mission_id = %s and status = 'running'
+        """,
+        (Jsonb({"message": "Étape interrompue avant sa validation ; elle sera reprise."}), mission_id),
+    )
+
+
 def cancel_queued_tasks(conn: Connection, *, mission_id: UUID) -> None:
     conn.execute(
         """
