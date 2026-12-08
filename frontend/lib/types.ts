@@ -174,3 +174,22 @@ export interface UserProfile {
   personal: PersonalProfile;
   professional: ProfessionalProfile | null;
 }
+
+
+export interface CVProfileSuggestion {
+  headline?: string | null;
+  summary?: string | null;
+  current_role?: string | null;
+  company_name?: string | null;
+  industry?: string | null;
+  skills?: string[];
+  experience?: Array<Record<string, unknown>>;
+  education?: Array<Record<string, unknown>>;
+}
+
+export interface CVPreview {
+  file_name: string;
+  suggested_profile: CVProfileSuggestion;
+  review_required: boolean;
+  stored: false;
+}
