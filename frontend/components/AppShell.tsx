@@ -12,6 +12,7 @@ import { ChatPanel } from "./ChatPanel";
 import { ApprovalsPanel } from "./ApprovalsPanel";
 import { MembersPanel } from "./MembersPanel";
 import { MissionsPanel } from "./MissionsPanel";
+import { OpportunitiesPanel } from "./OpportunitiesPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { SpeakerIcon } from "./icons/Icons";
 
@@ -91,7 +92,7 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
         if (!active) return;
         if (list.length === 0) setConversations([conversation]);
         setSelectedConversation(conversation);
-        const validViews: View[] = ["home", "conversations", "chat", "approvals", "members", "missions", "settings"];
+        const validViews: View[] = ["home", "conversations", "chat", "approvals", "members", "missions", "opportunities", "settings"];
         setView(validViews.includes(savedState.view as View) ? savedState.view as View : "chat");
         setNavigationReady(true);
       } catch (err) {
@@ -195,6 +196,8 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
         return { mode: "back" as const, onAction: goBack, title: "Membres" };
       case "missions":
         return { mode: "back" as const, onAction: goBack, title: "Missions" };
+      case "opportunities":
+        return { mode: "back" as const, onAction: goBack, title: "Opportunités" };
       case "settings":
         return { mode: "back" as const, onAction: goBack, title: "Paramètres" };
     }
@@ -234,6 +237,7 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
         {view === "approvals" && <ApprovalsPanel orgId={org.id} onCountChange={setPendingCount} />}
         {view === "members" && <MembersPanel orgId={org.id} />}
         {view === "missions" && <MissionsPanel orgId={org.id} />}
+        {view === "opportunities" && <OpportunitiesPanel />}
         {view === "settings" && canManageOrg && (
           <SettingsPanel org={org} onOrgRenamed={(name) => setOrg((prev) => ({ ...prev, name }))} />
         )}
