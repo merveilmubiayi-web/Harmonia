@@ -41,6 +41,24 @@ def _assert_safe_test_db(url: str) -> None:
         raise RuntimeError("TEST_DATABASE_URL doit pointer vers une base dont le nom contient « test ».")
 
 
+def _ordered_migrations() -> list[Path]:
+    """Respecte les dépendances SQL même si un timestamp historique est antérieur.
+
+    connector_oauth_flow ajoute des colonnes à connector_oauth_states et
+    connector_connections : elle doit donc suivre shared_personal_connectors.
+    On conserve les noms de migration déjà publiés pour ne pas casser l'historique Supabase.
+    """
+    paths = list(MIGRATIONS_DIR.glob("*.sql"))
+    dependency_order = {
+        "20261206233000_shared_personal_connectors.sql": 0,
+        "20261206230500_connector_oauth_flow.sql": 1,
+    }
+    return sorted(paths, key=lambda path: (
+        dependency_order.get(path.name, -1) if path.name in dependency_order else -1,
+        path.name,
+    ))
+
+
 @pytest.fixture(scope="session")
 def migrated_db_url() -> str:
     if not TEST_DATABASE_URL:
@@ -51,17 +69,21 @@ def migrated_db_url() -> str:
         conn.execute("create schema public")
         conn.execute("drop schema if exists auth cascade")
         conn.execute(STUB_SQL)
-        for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
+        for path in _ordered_migrations():
             conn.execute(path.read_text(encoding="utf-8"))
     return TEST_DATABASE_URL
 
 
 TEST_TABLES = (
     "public.audit_logs",
+    "public.connector_credentials",
+    "public.connector_oauth_states",
+    "public.connector_connections",
     "public.integrations",
     "public.approvals",
     "public.tasks",
     "public.missions",
+    "public.message_attachments",
     "public.messages",
     "public.conversations",
     "public.memberships",
