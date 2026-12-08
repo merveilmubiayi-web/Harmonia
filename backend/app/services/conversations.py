@@ -9,7 +9,7 @@ from app.access import require_capability
 from app.agents.base import LLMClient
 from app.audit import record_event
 from app.auth import AuthUser
-from app.orchestrator.graph import resume_mission, start_mission
+from app.orchestrator.graph import resume_mission as resume_mission_graph, start_mission
 from app.permissions import Capability
 from app.schemas import MessageAttachment
 from app.services.attachments import extract_attachment_text
@@ -178,7 +178,7 @@ def post_message(
         ).fetchone()
 
     if paused_mission:
-        result = resume_mission(
+        result = resume_mission_graph(
             conn,
             organization_id=organization_id,
             actor=actor,
@@ -207,4 +207,34 @@ def post_message(
         (organization_id, conversation_id, result["message"]),
     )
     conn.commit()
+    return result
+
+
+def resume_paused_mission(
+    conn: Connection,
+    actor: AuthUser,
+    organization_id: UUID,
+    mission_id: UUID,
+    llm: LLMClient | None,
+) -> dict:
+    """Reprend une mission interrompue depuis un contrôle explicite de l'interface."""
+    membership = require_capability(conn, actor, organization_id, Capability.MISSION_CREATE)
+    result = resume_mission_graph(
+        conn,
+        organization_id=organization_id,
+        actor=actor,
+        actor_role=membership.role,
+        mission_id=mission_id,
+        llm=llm,
+    )
+    conversation_id = result["mission"]["conversation_id"]
+    if conversation_id is not None:
+        conn.execute(
+            """
+            insert into public.messages (organization_id, conversation_id, role, agent_key, content)
+            values (%s, %s, 'assistant', 'atlas', %s)
+            """,
+            (organization_id, conversation_id, result["message"]),
+        )
+        conn.commit()
     return result
