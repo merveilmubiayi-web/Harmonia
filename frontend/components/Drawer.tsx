@@ -5,13 +5,14 @@ import { useAuth } from "@/app/providers";
 import {
   CheckCircleIcon,
   ChatIcon,
+  BriefcaseIcon,
   PlusIcon,
   SettingsIcon,
   TargetIcon,
   UsersIcon,
 } from "./icons/Icons";
 
-export type DrawerView = "home" | "conversations" | "approvals" | "members" | "missions" | "settings";
+export type DrawerView = "home" | "conversations" | "approvals" | "members" | "missions" | "opportunities" | "settings";
 
 interface DrawerProps {
   org: Organization;
@@ -143,6 +144,7 @@ export function Drawer({
               <span className="pill">{activeMembersCount} actifs</span>
             </div>
           </NavRow>
+          <NavRow icon={BriefcaseIcon} label="Opportunités" onClick={() => go("opportunities")} />
           <NavRow icon={TargetIcon} label="Missions" onClick={() => go("missions")}>
             <span className="pill">{missionsInProgress} en cours</span>
           </NavRow>
