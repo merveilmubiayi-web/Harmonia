@@ -475,6 +475,7 @@ function MissionCard({
 }) {
   const pendingTask = view.tasks.find((t) => t.status === "waiting_approval");
   const approvalId = view.pendingApprovalIds[0];
+  const stopping = view.mission.status === "paused" && view.tasks.some((task) => task.status === "running");
 
   return (
     <div className="card" style={{ alignSelf: "stretch", borderColor: "var(--border)" }}>
@@ -500,10 +501,10 @@ function MissionCard({
             type="button"
             className="btn btn-primary"
             onClick={onResume}
-            disabled={resumingMission}
+            disabled={resumingMission || stopping}
             style={{ fontSize: 12, padding: "7px 11px" }}
           >
-            {resumingMission ? "Reprise…" : "▶ Reprendre"}
+            {stopping ? "Arrêt en cours…" : resumingMission ? "Reprise…" : "▶ Reprendre"}
           </button>
         )}
       </div>
