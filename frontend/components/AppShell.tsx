@@ -28,7 +28,7 @@ const MISSION_LABEL: Record<MissionStatus, string> = {
   paused: "Interrompue — reprise possible",
 };
 
-export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; onLeaveOrg: () => void }) {
+export function AppShell({ org: initialOrg }: { org: Organization }) {
   const { session } = useAuth();
   const [org, setOrg] = useState(initialOrg);
   const [initialMessage, setInitialMessage] = useState<{ conversationId: string; content: string; files: File[] } | null>(null);
@@ -246,7 +246,6 @@ export function AppShell({ org: initialOrg, onLeaveOrg }: { org: Organization; o
         onClose={() => setDrawerOpen(false)}
         onNavigate={(v) => setView(v)}
         onNewConversation={() => startConversation()}
-        onLeaveOrg={onLeaveOrg}
         conversationCount={(conversations || []).length}
         pendingApprovalsCount={pendingCount}
         activeMembersCount={activeMembers.length}

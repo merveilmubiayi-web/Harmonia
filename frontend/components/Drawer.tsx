@@ -20,7 +20,6 @@ interface DrawerProps {
   onClose: () => void;
   onNavigate: (view: DrawerView) => void;
   onNewConversation: () => void;
-  onLeaveOrg: () => void;
   conversationCount: number;
   pendingApprovalsCount: number;
   activeMembersCount: number;
@@ -47,7 +46,6 @@ export function Drawer({
   onClose,
   onNavigate,
   onNewConversation,
-  onLeaveOrg,
   conversationCount,
   pendingApprovalsCount,
   activeMembersCount,
@@ -117,9 +115,6 @@ export function Drawer({
               {me?.email || "…"}
             </div>
             <div style={{ display: "flex", gap: 10, marginTop: 2 }}>
-              <button className="btn-ghost" onClick={onLeaveOrg} style={{ fontSize: 12, padding: 0, color: "var(--accent-strong)" }}>
-                Changer
-              </button>
               <button className="btn-ghost" onClick={() => signOut()} style={{ fontSize: 12, padding: 0, color: "var(--text-faint)" }}>
                 Déconnexion
               </button>
