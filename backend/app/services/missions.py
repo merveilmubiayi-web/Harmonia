@@ -53,6 +53,28 @@ def set_mission_status(conn: Connection, *, mission_id: UUID, status: str) -> No
     conn.execute("update public.missions set status = %s where id = %s", (status, mission_id))
 
 
+def finalize_mission_status(conn: Connection, *, mission_id: UUID, status: str) -> str:
+    """Finalise atomiquement sans écraser une interruption arrivée pendant la synthèse."""
+    row = conn.execute(
+        """
+        update public.missions
+        set status = %s
+        where id = %s and status <> 'paused'
+        returning status
+        """,
+        (status, mission_id),
+    ).fetchone()
+    if row is not None:
+        return row["status"]
+    current = conn.execute(
+        "select status from public.missions where id = %s",
+        (mission_id,),
+    ).fetchone()
+    if current is None:
+        raise HTTPException(status_code=404, detail="Mission introuvable")
+    return current["status"]
+
+
 def get_mission_status(conn: Connection, *, organization_id: UUID, mission_id: UUID) -> str:
     row = conn.execute(
         "select status from public.missions where id = %s and organization_id = %s",
