@@ -76,3 +76,33 @@ def update_profile(conn: Connection, actor: AuthUser, personal: dict | None, pro
             )
 
     return read_profile(conn, actor)
+
+
+
+def load_agent_context(conn: Connection, actor: AuthUser) -> dict:
+    """Charge uniquement le contexte professionnel du propriétaire, sans données de contact."""
+    row = conn.execute(
+        """
+        select
+            p.display_name,
+            p.location,
+            p.preferred_language,
+            pp.headline,
+            pp.summary,
+            pp.current_role,
+            pp.company_name,
+            pp.industry,
+            pp.skills,
+            pp.experience,
+            pp.education,
+            pp.job_preferences,
+            pp.availability
+        from public.profiles p
+        left join public.professional_profiles pp on pp.user_id = p.id
+        where p.id = %s
+        """,
+        (actor.id,),
+    ).fetchone()
+    if row is None:
+        return {}
+    return {key: value for key, value in row.items() if value not in (None, "", [], {})}
