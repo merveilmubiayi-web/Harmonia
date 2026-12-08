@@ -51,6 +51,7 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
   const [sending, setSending] = useState(false);
   const [decidingApprovalId, setDecidingApprovalId] = useState<string | null>(null);
   const [cancellingMission, setCancellingMission] = useState(false);
+  const [resumingMission, setResumingMission] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const initialMessageHandled = useRef(false);
@@ -255,6 +256,52 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
     }
   }
 
+  async function resumeCurrentMission() {
+    if (resumingMission || !missionView || missionView.mission.status !== "paused") return;
+    setResumingMission(true);
+    setError(null);
+    try {
+      const result = await api.resumeMission(orgId, missionView.mission.id);
+      setMissionView({
+        mission: result.mission,
+        tasks: result.tasks,
+        pendingApprovalIds: result.pending_approvals.map((approval) => approval.id),
+      });
+      onMissionChange?.({ status: result.mission.status });
+      onApprovalsPending(result.pending_approvals.length);
+      if (result.message?.trim()) {
+        setMessages((previous) => [
+          ...(previous || []),
+          {
+            id: `local-${Date.now()}-resume`,
+            role: "assistant",
+            agent_key: "atlas",
+            content: result.message,
+            created_at: new Date().toISOString(),
+            local: true,
+          },
+        ]);
+      }
+      const refreshed = await api.listMessages(orgId, conversation.id);
+      setMessages(refreshed);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Impossible de reprendre la mission.");
+      // Après une interruption, une étape peut encore être en train de se terminer.
+      try {
+        const detail = await api.getMission(orgId, missionView.mission.id);
+        setMissionView({
+          mission: detail.mission,
+          tasks: detail.tasks,
+          pendingApprovalIds: detail.pending_approvals.map((approval) => approval.id),
+        });
+      } catch {
+        // Conserver le dernier état connu.
+      }
+    } finally {
+      setResumingMission(false);
+    }
+  }
+
   async function decide(approvalId: string, decision: "approve" | "reject") {
     setDecidingApprovalId(approvalId);
     setError(null);
@@ -312,13 +359,15 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
             view={missionView}
             decidingApprovalId={decidingApprovalId}
             cancellingMission={cancellingMission}
+            resumingMission={resumingMission}
             onDecide={decide}
             onCancel={cancelCurrentMission}
+            onResume={resumeCurrentMission}
           />
         )}
 
-        {sending && missionView?.mission.status === "cancelled" && (
-          <p style={{ color: "var(--text-muted)", fontSize: 13.5 }}>Mission interrompue. Arrêt du traitement en cours…</p>
+        {sending && missionView?.mission.status === "paused" && (
+          <p style={{ color: "var(--text-muted)", fontSize: 13.5 }}>Interruption demandée. L’étape en cours termine proprement avant la reprise.</p>
         )}
         {sending && missionView?.mission.status !== "cancelled" && (
           <p style={{ color: "var(--text-muted)", fontSize: 13.5 }}>ATLAS coordonne les agents…</p>
@@ -411,14 +460,18 @@ function MissionCard({
   view,
   decidingApprovalId,
   cancellingMission,
+  resumingMission,
   onDecide,
   onCancel,
+  onResume,
 }: {
   view: MissionView;
   decidingApprovalId: string | null;
   cancellingMission: boolean;
+  resumingMission: boolean;
   onDecide: (approvalId: string, decision: "approve" | "reject") => void;
   onCancel: () => void;
+  onResume: () => void;
 }) {
   const pendingTask = view.tasks.find((t) => t.status === "waiting_approval");
   const approvalId = view.pendingApprovalIds[0];
@@ -440,6 +493,17 @@ function MissionCard({
             style={{ borderColor: "var(--danger)", color: "var(--danger)", fontSize: 12, padding: "7px 11px" }}
           >
             {cancellingMission ? "Arrêt demandé…" : "■ Interrompre"}
+          </button>
+        )}
+        {view.mission.status === "paused" && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={onResume}
+            disabled={resumingMission}
+            style={{ fontSize: 12, padding: "7px 11px" }}
+          >
+            {resumingMission ? "Reprise…" : "▶ Reprendre"}
           </button>
         )}
       </div>
