@@ -145,7 +145,7 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
             </div>
           )}
 
-          <div style={{ display: "grid", gridTemplateColumns: "minmax(190px, 0.8fr) minmax(0, 1.6fr)", gap: 12, alignItems: "start" }}>
+          <div className="studio-layout">
             <div className="card" style={{ padding: 10, minWidth: 0 }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginBottom: 8 }}>
                 <strong style={{ fontSize: 12 }}>Fichiers</strong>
