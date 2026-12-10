@@ -317,6 +317,37 @@ def _draft_summary(task: dict) -> str:
     return (draft.get("summary") or output.get("message") or task["title"]).strip()
 
 
+def _trusted_source_urls(*payloads: Any) -> set[str]:
+    """Construit la liste blanche à partir des URL effectivement fournies aux agents."""
+    from urllib.parse import urlsplit
+
+    trusted: set[str] = set()
+
+    def visit(value: Any, parent_key: str = "") -> None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                visit(item, key)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                visit(item, parent_key)
+        elif isinstance(value, str) and parent_key in {"url", "sources"}:
+            candidate = value.strip()
+            parsed = urlsplit(candidate)
+            if parsed.scheme in {"http", "https"} and parsed.netloc and candidate == candidate.rstrip(".,;:"):
+                trusted.add(candidate)
+
+    for payload in payloads:
+        visit(payload)
+    return trusted
+
+
+def _restrict_agent_sources(output: AgentOutput, trusted_urls: set[str]) -> tuple[AgentOutput, int]:
+    """Écarte toute citation que les résultats Web/connecteurs n'ont pas réellement fournie."""
+    accepted = [source for source in output.sources if source in trusted_urls]
+    rejected = len(output.sources) - len(accepted)
+    return output.model_copy(update={"sources": accepted}), rejected
+
+
 # ---------- nœuds du graphe ----------
 
 def _plan_node(ctx: MissionContext, state: MissionState) -> dict:
@@ -398,6 +429,7 @@ def _request_approval(
     action: str,
     previous: list[dict],
     original_request: str,
+    trusted_source_urls: set[str],
 ) -> bool:
     """Produit un brouillon, crée la demande d'approbation. Retourne True si la mission doit se mettre en pause.
 
@@ -417,6 +449,9 @@ def _request_approval(
         _set_task(ctx, mission_id, task, "failed", error)
         ctx.conn.commit()
         return False
+    output, rejected_sources = _restrict_agent_sources(output, trusted_source_urls)
+    if rejected_sources:
+        _activity(ctx, mission_id, task, f"{rejected_sources} source(s) non vérifiable(s) ont été écartée(s) du brouillon.", "untrusted_sources_rejected")
     _activity(ctx, mission_id, task, f"{label} a reçu la réponse du modèle IA et prépare la demande de validation.", "response_received")
     draft = output.model_dump()
     summary = (output.summary or "").strip()[:500] or "Action sensible proposée par un agent"
@@ -496,13 +531,15 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
         else:
             opening = "Prend en charge la tâche et examine les éléments transmis."
         _activity(ctx, mission_id, task, f"{label} : {opening}", "agent_started")
+        web_sources: list[dict] = []
         if task["agent_key"] == "research":
-            instruction, _ = _exa_research(ctx, mission_id, task, instruction, original_objective)
+            instruction, web_sources = _exa_research(ctx, mission_id, task, instruction, original_objective)
         # Les connecteurs fournissent uniquement des éléments en lecture ; les jetons
         # restent dans le hub serveur et les contenus externes sont traités comme données.
         connector_sources = connector_service.search_available_sources(
             ctx.conn, ctx.actor, ctx.organization_id, original_objective[:300]
         )
+        trusted_source_urls = _trusted_source_urls(previous, web_sources, connector_sources)
         if connector_sources:
             _activity(
                 ctx, mission_id, task,
@@ -523,12 +560,16 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
             return {"paused": True}
         _activity(ctx, mission_id, task, f"{label} transmet les consignes et {len(previous)} résultat(s) précédent(s) au modèle IA.", "request_sent")
         if requires_approval(action):
-            if _request_approval(ctx, mission_id, task, instruction, action, previous, original_objective):
+            if _request_approval(ctx, mission_id, task, instruction, action, previous, original_objective, trusted_source_urls):
                 return {"paused": True}
             continue
         output, error = _call_agent(ctx, task["agent_key"], instruction, previous, original_objective)
-        if output is not None and task["agent_key"] == "research":
-            output = output.model_copy(update={"visuals": _trusted_visual_candidates(instruction)})
+        if output is not None:
+            output, rejected_sources = _restrict_agent_sources(output, trusted_source_urls)
+            if rejected_sources:
+                _activity(ctx, mission_id, task, f"{rejected_sources} source(s) non vérifiable(s) ont été écartée(s) du résultat.", "untrusted_sources_rejected")
+            if task["agent_key"] == "research":
+                output = output.model_copy(update={"visuals": _trusted_visual_candidates(instruction)})
         # L'appel IA en cours n'est pas interruptible par le client HTTP synchrone ;
         # on vérifie immédiatement le drapeau d'annulation avant toute étape suivante.
         if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "paused":
