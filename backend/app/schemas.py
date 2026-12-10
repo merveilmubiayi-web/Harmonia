@@ -109,3 +109,11 @@ class ProfileUpdate(BaseModel):
         if self.personal is None and self.professional is None:
             raise ValueError("Renseignez au moins une section du profil.")
         return self
+
+
+class WorkspaceFileUpdate(BaseModel):
+    confirm: Literal[True]
+    path: str = Field(min_length=1, max_length=1000)
+    expected_sha: str = Field(min_length=1, max_length=100)
+    content: str = Field(max_length=200_000)
+    commit_message: str = Field(min_length=1, max_length=120)
