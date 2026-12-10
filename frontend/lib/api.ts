@@ -202,6 +202,11 @@ export const api = {
       `/organizations/${orgId}/missions/${missionId}/cancel`,
       { method: "POST" }
     ),
+  archiveMission: (orgId: string, missionId: string) =>
+    authedFetch<{ mission_id: string; archived: boolean }>(
+      `/organizations/${orgId}/missions/${missionId}/archive`,
+      { method: "POST" }
+    ),
   resumeMission: (orgId: string, missionId: string) =>
     authedFetch<MissionResult>(
       `/organizations/${orgId}/missions/${missionId}/resume`,
