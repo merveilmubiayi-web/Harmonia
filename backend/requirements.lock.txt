@@ -1,11 +1,13 @@
-# Versions réellement utilisées pour exécuter la suite de tests (Python 3.12, PostgreSQL 16).
-# Installation reproductible : pip install -r requirements.lock.txt
+# Versions pinnees pour l'environnement backend Python 3.12 / PostgreSQL 16.
+# Installer avec : pip install -r requirements.lock.txt
+# Les dependances LangGraph sont alignees sur la matrice H-00 verifiee.
 PyJWT==2.15.1
 cryptography==50.0.2
 fastapi==0.165.0
 httpx==0.28.1
 langchain-core==1.8.4
 langgraph-checkpoint==4.3.2
+langgraph-checkpoint-postgres==3.2.1
 langgraph==1.2.23
 openai==3.56.0
 psycopg-binary==3.3.9
@@ -15,6 +17,7 @@ pydantic==2.14.4
 pydantic_core==2.50.5
 pytest==9.2.0
 python-dotenv==1.2.4
+python-multipart==0.0.20
 starlette==1.10.0
 uvicorn==0.54.0
 pypdf==6.4.1
