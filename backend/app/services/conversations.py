@@ -27,6 +27,7 @@ MISSION_INTENT_MARKERS = (
     "écris", "écrire", "génère", "générer", "prépare", "préparer", "compare", "comparer",
     "extrais", "extraire", "résume", "résumer", "organise", "organiser", "planifie", "planifier",
     "exécute", "exécuter", "postule", "candidater", "candidate",
+    "envoie", "envoyer", "publie", "publier", "supprime", "supprimer", "paie", "payer", "applique", "appliquer",
 )
 
 CONVERSATION_PROMPT = """[CONVERSATION ATLAS]

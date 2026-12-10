@@ -388,7 +388,7 @@ def test_terminal_mission_can_be_archived_without_deleting_conversation(api, peo
 
     created = member.post(
         f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages",
-        json={"content": "Bonjour"},
+        json={"content": "Analyse les ventes du trimestre"},
     )
     assert created.status_code == 201, created.text
     mission_id = created.json()["mission"]["id"]
