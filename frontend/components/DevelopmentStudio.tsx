@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { api, ApiError } from "@/lib/api";
-import type { GitHubCommitCheck, GitHubRepository, GitHubWorkspaceEntry, GitHubWorkspaceFile } from "@/lib/types";
+import type { GitHubCodeProposal, GitHubCommitCheck, GitHubRepository, GitHubWorkspaceEntry, GitHubWorkspaceFile } from "@/lib/types";
 
 export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canCommit: boolean }) {
   const [repositories, setRepositories] = useState<GitHubRepository[] | null>(null);
@@ -12,6 +12,9 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
   const [file, setFile] = useState<GitHubWorkspaceFile | null>(null);
   const [editedContent, setEditedContent] = useState("");
   const [commitMessage, setCommitMessage] = useState("Mise à jour depuis l’atelier Harmonia");
+  const [objective, setObjective] = useState("");
+  const [proposal, setProposal] = useState<GitHubCodeProposal | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
   const [loadingFile, setLoadingFile] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,6 +71,7 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
       );
       setFile(result);
       setEditedContent(result.content);
+      setProposal(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Impossible d'ouvrir ce fichier.");
     } finally {
@@ -79,6 +83,27 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
     if (entry.type === "dir") {
       setPath(entry.path);
       setFile(null);
+    }
+  }
+
+  async function askAtlasForChange() {
+    if (!file || !selectedRepository || !objective.trim() || suggesting) return;
+    setSuggesting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await api.suggestGitHubFile(orgId, selectedRepository.owner, selectedRepository.name, {
+        path: file.path,
+        objective: objective.trim(),
+        current_content: file.content,
+      });
+      setProposal(result);
+      setEditedContent(result.updated_content);
+      setNotice("ATLAS a préparé une proposition. Rien n'a été écrit sur GitHub.");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "ATLAS n'a pas pu préparer ce correctif.");
+    } finally {
+      setSuggesting(false);
     }
   }
 
@@ -213,6 +238,22 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
                     <span style={{ fontSize: 10, color: dirty ? "var(--accent-strong)" : "var(--text-muted)" }}>{dirty ? "Modifications non enregistrées" : "Synchronisé"}</span>
                   </div>
                   <textarea value={editedContent} onChange={(event) => setEditedContent(event.target.value)} spellCheck={false} style={{ ...controlStyle, minHeight: 320, resize: "vertical", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12, lineHeight: 1.55, whiteSpace: "pre", tabSize: 2 }} />
+                  <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 11, color: "var(--text-muted)" }}>
+                    Demander à ATLAS une modification
+                    <textarea value={objective} onChange={(event) => setObjective(event.target.value)} rows={3} maxLength={4000} placeholder="Ex. Corrige la validation, conserve l'architecture existante et ajoute les tests nécessaires…" style={{ ...controlStyle, resize: "vertical" }} />
+                  </label>
+                  <button type="button" className="btn btn-ghost" disabled={!objective.trim() || suggesting} onClick={askAtlasForChange} style={{ alignSelf: "flex-start", fontSize: 12 }}>
+                    {suggesting ? "ATLAS prépare le correctif…" : "Demander une proposition à ATLAS"}
+                  </button>
+                  {proposal && (
+                    <div className="card" style={{ display: "flex", flexDirection: "column", gap: 7, fontSize: 12 }}>
+                      <strong>Proposition d’ATLAS</strong>
+                      <p style={{ margin: 0, color: "var(--text-muted)" }}>{proposal.summary}</p>
+                      {!!proposal.changes.length && <div><strong>Changements</strong><ul>{proposal.changes.map((item, index) => <li key={index}>{item}</li>)}</ul></div>}
+                      {!!proposal.tests.length && <div><strong>Tests à exécuter</strong><ul>{proposal.tests.map((item, index) => <li key={index}><code>{item}</code></li>)}</ul></div>}
+                      {!!proposal.risks.length && <div style={{ color: "var(--danger)" }}><strong>Risques et limites</strong><ul>{proposal.risks.map((item, index) => <li key={index}>{item}</li>)}</ul></div>}
+                    </div>
+                  )}
                   {dirty && (
                     <div className="studio-diff">
                       <div style={{ minWidth: 0 }}>
