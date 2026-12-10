@@ -43,6 +43,9 @@ export const SpeakerIcon = ({ size = 18, style }: P) => (
 export const DotsIcon = ({ size = 18, style }: P) => (
   <svg {...base(size)} style={style}><circle cx="12" cy="5" r="1.1" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none" /><circle cx="12" cy="19" r="1.1" fill="currentColor" stroke="none" /></svg>
 );
+export const CodeIcon = ({ size = 18, style }: P) => (
+  <svg {...base(size)} style={style}><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M14 5l-4 14" /></svg>
+);
 export const DocumentIcon = ({ size = 18, style }: P) => (
   <svg {...base(size)} style={style}><path d="M7 3h7l4 4v14H7z" /><path d="M14 3v4h4" /></svg>
 );
