@@ -190,7 +190,7 @@ def test_workspace_commit_writes_only_after_confirmed_service_call(monkeypatch):
                 "content": {"sha": "new-content-sha"}}
     monkeypatch.setattr(connectors, "_github_api_get", fake_get)
     monkeypatch.setattr(connectors, "_github_api_put", fake_put)
-    monkeypatch.setattr(connectors, "record_event", lambda *args: captured.update({"audit": args[3]}))
+    monkeypatch.setattr(connectors, "record_event", lambda *args: captured.update({"audit": args[4]}))
 
     result = connectors.write_github_repository_file(
         FakeConnection(), SimpleNamespace(id=uuid4()), uuid4(),
