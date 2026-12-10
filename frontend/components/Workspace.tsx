@@ -9,8 +9,9 @@ import { ApprovalsPanel } from "./ApprovalsPanel";
 import { MembersPanel } from "./MembersPanel";
 import { MissionsPanel } from "./MissionsPanel";
 import { SettingsPanel } from "./SettingsPanel";
+import { DevelopmentStudio } from "./DevelopmentStudio";
 
-type Tab = "chat" | "approvals" | "members" | "missions" | "settings";
+type Tab = "chat" | "approvals" | "members" | "missions" | "studio" | "settings";
 
 export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; onLeaveOrg: () => void }) {
   const { signOut, session } = useAuth();
@@ -101,6 +102,7 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
           />
           <TabButton active={tab === "members"} onClick={() => { setTab("members"); setMobileOpen(false); }} label="Membres" />
           <TabButton active={tab === "missions"} onClick={() => { setTab("missions"); setMobileOpen(false); }} label="Missions" />
+          <TabButton active={tab === "studio"} onClick={() => { setTab("studio"); setMobileOpen(false); }} label="Atelier de développement" />
           {canManageOrg && (
             <TabButton active={tab === "settings"} onClick={() => { setTab("settings"); setMobileOpen(false); }} label="Paramètres" />
           )}
@@ -176,6 +178,7 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
         {tab === "approvals" && <ApprovalsPanel orgId={org.id} onCountChange={setPendingCount} />}
         {tab === "members" && <MembersPanel orgId={org.id} />}
         {tab === "missions" && <MissionsPanel orgId={org.id} />}
+        {tab === "studio" && <DevelopmentStudio orgId={org.id} canCommit={org.role === "owner" || org.role === "admin" || org.role === "approver"} />}
         {tab === "settings" && canManageOrg && (
           <SettingsPanel org={org} onOrgRenamed={(name) => setOrg((prev) => ({ ...prev, name }))} />
         )}
