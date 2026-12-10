@@ -84,6 +84,7 @@ TEST_TABLES = (
     "public.approvals",
     "public.tasks",
     "public.missions",
+    "public.message_feedback",
     "public.message_attachments",
     "public.messages",
     "public.conversations",
