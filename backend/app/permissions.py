@@ -53,7 +53,7 @@ def can_assign_role(actor: Role, new_role: Role) -> bool:
 # ATLAS garde le contrôle général interne ; les spécialistes restent accessibles selon les rôles.
 AGENT_PERMISSIONS: dict[str, frozenset[Role]] = {
     "research": frozenset(Role), "business": frozenset(Role), "analyst": frozenset(Role),
-    "support": frozenset(Role), "coder": frozenset(Role), "code_auditor": frozenset(Role),
+    "support": frozenset(Role), "writer": frozenset(Role), "coder": frozenset(Role), "code_auditor": frozenset(Role),
     "legal_advisor": frozenset(Role), "security_auditor": frozenset(Role),
 }
 INTERNAL_AGENTS = frozenset({"auditor"})
