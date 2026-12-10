@@ -76,7 +76,8 @@ export function MarkdownContent({ content }: { content: string }) {
     listType = null;
   };
 
-  for (const line of lines) {
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = lines[lineIndex];
     if (line.trim().startsWith("```")) {
       flushParagraph();
       flushList();
@@ -110,6 +111,29 @@ export function MarkdownContent({ content }: { content: string }) {
       if (listType && listType !== nextType) flushList();
       listType = nextType;
       list.push((unordered || ordered)![1]);
+      continue;
+    }
+    const tableSeparator = lines[lineIndex + 1] || "";
+    if (line.includes("|") && /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(tableSeparator)) {
+      flushParagraph();
+      flushList();
+      const cells = (value: string) => value.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+      const headers = cells(line);
+      const rows: string[][] = [];
+      lineIndex += 2;
+      while (lineIndex < lines.length && lines[lineIndex].includes("|") && lines[lineIndex].trim()) {
+        rows.push(cells(lines[lineIndex]));
+        lineIndex += 1;
+      }
+      lineIndex -= 1;
+      blocks.push(
+        <div key={"table-" + blocks.length} style={{ overflowX: "auto", margin: "8px 0 14px" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, lineHeight: 1.5 }}>
+            <thead><tr>{headers.map((cell, index) => <th key={index} style={{ textAlign: "left", padding: "8px 9px", borderBottom: "1px solid var(--border)", background: "var(--bg-raised)", fontWeight: 650 }}>{inline(cell, "th-" + blocks.length + "-" + index)}</th>)}</tr></thead>
+            <tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{headers.map((_, cellIndex) => <td key={cellIndex} style={{ verticalAlign: "top", padding: "8px 9px", borderBottom: "1px solid var(--border-soft)" }}>{inline(row[cellIndex] || "", "td-" + blocks.length + "-" + rowIndex + "-" + cellIndex)}</td>)}</tr>)}</tbody>
+          </table>
+        </div>
+      );
       continue;
     }
     if (line.startsWith("> ")) {
