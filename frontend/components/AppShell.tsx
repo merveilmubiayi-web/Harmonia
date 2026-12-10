@@ -93,7 +93,7 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
         if (!active) return;
         if (list.length === 0) setConversations([conversation]);
         setSelectedConversation(conversation);
-        const validViews: View[] = ["home", "conversations", "chat", "approvals", "members", "missions", "opportunities", "settings"];
+        const validViews: View[] = ["home", "conversations", "chat", "approvals", "members", "missions", "opportunities", "studio", "settings"];
         setView(validViews.includes(savedState.view as View) ? savedState.view as View : "chat");
         setNavigationReady(true);
       } catch (err) {
