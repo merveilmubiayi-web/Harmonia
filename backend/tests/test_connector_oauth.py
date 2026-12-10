@@ -44,6 +44,8 @@ def test_github_catalog_explains_oauth_setup_and_scope_risk(monkeypatch):
     monkeypatch.setattr(connectors, "get_settings", lambda: SimpleNamespace(
         github_client_id=None,
         github_client_secret=None,
+        google_client_id=None,
+        google_client_secret=None,
     ))
     item = next(item for item in connectors.list_catalog() if item["provider"] == "github")
     assert item["configured"] is False
