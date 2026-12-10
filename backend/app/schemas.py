@@ -117,3 +117,9 @@ class WorkspaceFileUpdate(BaseModel):
     expected_sha: str = Field(min_length=1, max_length=100)
     content: str = Field(max_length=200_000)
     commit_message: str = Field(min_length=1, max_length=120)
+
+
+class WorkspaceSuggestionRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=1000)
+    objective: str = Field(min_length=5, max_length=4000)
+    current_content: str = Field(max_length=100_000)
