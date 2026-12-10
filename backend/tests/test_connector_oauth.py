@@ -46,6 +46,7 @@ def test_github_catalog_explains_oauth_setup_and_scope_risk(monkeypatch):
         github_client_secret=None,
         google_client_id=None,
         google_client_secret=None,
+        connector_oauth_redirect_base_url="https://harmonia-api-r502.onrender.com",
     ))
     item = next(item for item in connectors.list_catalog() if item["provider"] == "github")
     assert item["configured"] is False
