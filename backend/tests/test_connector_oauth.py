@@ -205,3 +205,38 @@ def test_workspace_commit_writes_only_after_confirmed_service_call(monkeypatch):
     assert captured["committed"] is True
     assert result["commit_sha"] == "commit-123"
     assert "secret-token" not in str(result)
+
+
+def test_workspace_lists_github_action_checks_without_exposing_credentials(monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    monkeypatch.setattr(connectors, "_github_workspace_token", lambda *args: "never-return-this-token")
+    monkeypatch.setattr(connectors, "_github_api_get", lambda token, path, params=None: {
+        "check_runs": [{
+            "id": 123, "name": "Validate Harmonia integration", "status": "completed",
+            "conclusion": "success", "html_url": "https://github.com/owner/repo/actions/runs/1",
+            "started_at": "2026-12-10T10:00:00Z", "completed_at": "2026-12-10T10:01:00Z",
+        }]
+    })
+
+    checks = connectors.list_github_commit_checks(
+        SimpleNamespace(), SimpleNamespace(id=uuid4()), uuid4(), "owner", "repo", "abcdef1234567"
+    )
+
+    assert checks[0]["name"] == "Validate Harmonia integration"
+    assert checks[0]["conclusion"] == "success"
+    assert "never-return-this-token" not in str(checks)
+
+
+def test_workspace_rejects_invalid_commit_sha_for_checks(monkeypatch):
+    from fastapi import HTTPException
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    monkeypatch.setattr(connectors, "_github_workspace_token", lambda *args: "never-used")
+    with pytest.raises(HTTPException) as error:
+        connectors.list_github_commit_checks(
+            SimpleNamespace(), SimpleNamespace(id=uuid4()), uuid4(), "owner", "repo", "not-a-sha!"
+        )
+    assert error.value.status_code == 422
