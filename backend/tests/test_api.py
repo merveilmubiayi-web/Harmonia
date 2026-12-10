@@ -358,3 +358,24 @@ def test_approval_decision_is_audited(api, people):
     logs = api.as_user(owner_id, owner_email).get(f"/api/v1/organizations/{org_id}/audit-logs").json()
     assert "approval.requested" in {log["event_type"] for log in logs}
     assert "approval.decided" in {log["event_type"] for log in logs}
+
+
+def test_terminal_mission_can_be_archived_without_deleting_conversation(api, people):
+    org_id, conv_id = _org_setup(api, people)
+    member_id, member_email = people["member"]
+    member = api.as_user(member_id, member_email)
+
+    created = member.post(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages",
+        json={"content": "Bonjour"},
+    )
+    assert created.status_code == 201, created.text
+    mission_id = created.json()["mission"]["id"]
+    assert created.json()["mission"]["status"] == "completed"
+
+    archived = member.post(f"/api/v1/organizations/{org_id}/missions/{mission_id}/archive")
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["archived"] is True
+    assert member.get(f"/api/v1/organizations/{org_id}/missions").json() == []
+    assert member.get(f"/api/v1/organizations/{org_id}/missions/{mission_id}").status_code == 200
+    assert member.get(f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages").status_code == 200
