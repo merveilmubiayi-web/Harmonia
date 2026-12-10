@@ -31,3 +31,22 @@ def test_linkedin_uses_current_openid_connect_scopes_and_profile_endpoint():
     assert config["scopes"] == ["openid", "profile", "email"]
     catalog = {item["provider"]: item for item in connectors.list_catalog()}
     assert catalog["linkedin"]["actions"] == ["profile"]
+
+
+
+def test_github_requests_repository_and_workflow_permissions():
+    config = connectors.OAUTH["github"]
+    assert config["scopes"] == ["read:user", "read:org", "repo", "workflow"]
+
+
+def test_github_catalog_explains_oauth_setup_and_scope_risk(monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(connectors, "get_settings", lambda: SimpleNamespace(
+        github_client_id=None,
+        github_client_secret=None,
+    ))
+    item = next(item for item in connectors.list_catalog() if item["provider"] == "github")
+    assert item["configured"] is False
+    assert "GITHUB_CLIENT_ID" in item["setup_note"]
+    assert "repo" in item["setup_note"]
+    assert "GitHub App" in item["setup_note"]
