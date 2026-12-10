@@ -137,3 +137,71 @@ def test_workspace_rejects_binary_and_oversized_files(monkeypatch):
     with pytest.raises(HTTPException) as large:
         connectors.read_github_repository_file(conn, actor, org, "owner", "repo", "large.txt")
     assert large.value.status_code == 413
+
+
+def test_workspace_blocks_secret_and_workflow_paths():
+    from fastapi import HTTPException
+
+    for path in [".env", ".env.production", "secrets/credentials.json", "id_rsa", "private.pem", ".github/workflows/deploy.yml"]:
+        with pytest.raises(HTTPException) as error:
+            connectors._validate_workspace_path(path)
+        assert error.value.status_code == 403
+
+
+def test_workspace_commit_requires_current_file_sha(monkeypatch):
+    from fastapi import HTTPException
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    calls = []
+    monkeypatch.setattr(connectors, "_github_workspace_token", lambda *args: "secret-token")
+    monkeypatch.setattr(connectors, "_github_api_get", lambda token, path, params=None: (
+        {"default_branch": "main"} if path == "/repos/owner/repo" else
+        {"type": "file", "sha": "new-sha", "size": 4}
+    ))
+    monkeypatch.setattr(connectors, "_github_api_put", lambda *args: calls.append(args))
+    with pytest.raises(HTTPException) as error:
+        connectors.write_github_repository_file(
+            SimpleNamespace(), SimpleNamespace(id=uuid4()), uuid4(),
+            "owner", "repo", "README.md", "old-sha", "new content", "Update README",
+        )
+    assert error.value.status_code == 409
+    assert calls == []
+
+
+def test_workspace_commit_writes_only_after_confirmed_service_call(monkeypatch):
+    import base64
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    captured = {}
+    class FakeConnection:
+        def commit(self):
+            captured["committed"] = True
+
+    monkeypatch.setattr(connectors, "_github_workspace_token", lambda *args: "secret-token")
+    def fake_get(token, path, params=None):
+        if path == "/repos/owner/repo":
+            return {"default_branch": "main"}
+        return {"type": "file", "sha": "current-sha", "size": 10}
+    def fake_put(token, path, payload):
+        captured.update({"token": token, "path": path, "payload": payload})
+        return {"commit": {"sha": "commit-123", "html_url": "https://github.com/owner/repo/commit/commit-123"},
+                "content": {"sha": "new-content-sha"}}
+    monkeypatch.setattr(connectors, "_github_api_get", fake_get)
+    monkeypatch.setattr(connectors, "_github_api_put", fake_put)
+    monkeypatch.setattr(connectors, "record_event", lambda *args: captured.update({"audit": args[3]}))
+
+    result = connectors.write_github_repository_file(
+        FakeConnection(), SimpleNamespace(id=uuid4()), uuid4(),
+        "owner", "repo", "README.md", "current-sha", "Nouvelle version", "Mise à jour README",
+    )
+
+    assert captured["payload"]["branch"] == "main"
+    assert captured["payload"]["sha"] == "current-sha"
+    assert base64.b64decode(captured["payload"]["content"]).decode() == "Nouvelle version"
+    assert captured["audit"]["path"] == "README.md"
+    assert captured["audit"]["commit_sha"] == "commit-123"
+    assert captured["committed"] is True
+    assert result["commit_sha"] == "commit-123"
+    assert "secret-token" not in str(result)
