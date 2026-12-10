@@ -10,7 +10,7 @@ from app.agents.base import LLMClient
 
 class CodeChangeProposal(BaseModel):
     summary: str = Field(min_length=1, max_length=4000)
-    updated_content: str = Field(min_length=1, max_length=200_000)
+    updated_content: str = Field(min_length=1)
     changes: list[str] = Field(default_factory=list, max_length=30)
     tests: list[str] = Field(default_factory=list, max_length=30)
     risks: list[str] = Field(default_factory=list, max_length=30)
