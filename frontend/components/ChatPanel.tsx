@@ -17,7 +17,7 @@ interface ChatPanelProps {
   onMissionChange?: (mission: { status: MissionStatus } | null) => void;
 }
 
-type DisplayMessage = ChatMessage | { id: string; role: "assistant"; agent_key: string; content: string; created_at: string; local: true; attachments?: ChatMessage["attachments"] };
+type DisplayMessage = ChatMessage | { id: string; role: "assistant"; agent_key: string; content: string; created_at: string; local: true; my_rating?: 1 | -1 | null; attachments?: ChatMessage["attachments"] };
 
 interface MissionView {
   mission: Mission;
