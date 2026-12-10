@@ -117,3 +117,8 @@ h1,h2,h3{font-family:var(--font-display);font-weight:600;margin:0}button,textare
 
 .studio-diff{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 @media(max-width:760px){.studio-diff{grid-template-columns:minmax(0,1fr)}}
+
+/* Harmonia logo in desktop and mobile workspace navigation */
+.workspace-menu-logo{display:block;width:164px;height:48px;object-fit:contain;object-position:left center;filter:drop-shadow(0 0 12px rgba(154,105,255,.16))}
+.workspace-mobilebar .workspace-menu-logo{width:142px;height:36px}
+@media(max-width:760px){.workspace-menu-logo{width:150px;height:42px}}
