@@ -550,3 +550,48 @@ def test_conversation_with_pending_approval_cannot_be_deleted(api, people):
     assert member.get(
         f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages"
     ).status_code == 200
+
+
+def test_workspace_github_commit_requires_human_approval_capability(api, people, monkeypatch):
+    from app import routes
+
+    org_id = _create_org(api, people, name="Workspace")
+    _add(api, people, org_id, "member", "member")
+    monkeypatch.setattr(
+        routes.connector_service,
+        "write_github_repository_file",
+        lambda *args: {"commit_sha": "confirmed-test-commit"},
+    )
+    url = f"/api/v1/organizations/{org_id}/workspace/github/repositories/owner/repo/file"
+    payload = {
+        "confirm": True,
+        "path": "README.md",
+        "expected_sha": "expected-sha",
+        "content": "Nouvelle version",
+        "commit_message": "Mise à jour du README",
+    }
+
+    member_id, member_email = people["member"]
+    denied = api.as_user(member_id, member_email).put(url, json=payload)
+    assert denied.status_code == 403
+
+    owner_id, owner_email = people["owner"]
+    allowed = api.as_user(owner_id, owner_email).put(url, json=payload)
+    assert allowed.status_code == 200
+    assert allowed.json()["commit_sha"] == "confirmed-test-commit"
+
+
+def test_workspace_github_write_requires_explicit_confirmation(api, people):
+    org_id = _create_org(api, people, name="Workspace confirmation")
+    owner_id, owner_email = people["owner"]
+    response = api.as_user(owner_id, owner_email).put(
+        f"/api/v1/organizations/{org_id}/workspace/github/repositories/owner/repo/file",
+        json={
+            "confirm": False,
+            "path": "README.md",
+            "expected_sha": "expected-sha",
+            "content": "Nouvelle version",
+            "commit_message": "Mise à jour du README",
+        },
+    )
+    assert response.status_code == 422
