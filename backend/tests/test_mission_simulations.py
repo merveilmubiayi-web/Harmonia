@@ -64,3 +64,77 @@ def test_simulated_mission_routes_to_relevant_specialist_and_returns_structured_
     assert isinstance(output.findings, list)
     assert isinstance(output.risks, list)
     assert output.sources == []
+
+class MissionPipelineLLM:
+    """LLM déterministe pour traverser les étapes spécialiste -> audit -> synthèse."""
+
+    def complete_json(self, *, system, user):
+        if "[SYNTHÈSE FINALE — ATLAS]" in system:
+            return {"message": "# Synthèse de mission\\n\\n## Résultats\\nLes constats simulés sont structurés et leurs limites sont explicites."}
+        agent_key = next(
+            (key for key in AGENT_SPECS if f"[AGENT:{key}]" in system),
+            None,
+        )
+        assert agent_key is not None, "Étape IA inattendue dans la simulation"
+        return {
+            "summary": f"Résultat structuré pour {agent_key}.",
+            "findings": [f"Constat vérifiable à confirmer dans le domaine demandé ({agent_key})."],
+            "sources": [],
+            "missing_data": ["Sources et données réelles non fournies dans ce test."],
+            "risks": ["Aucune action externe ne doit être exécutée pendant une simulation."],
+            "opportunities": [],
+            "visuals": [],
+        }
+
+
+@pytest.mark.parametrize("domain,prompt,expected_agent", SCENARIOS, ids=[item[0] for item in SCENARIOS])
+def test_full_simulated_pipeline_specialist_audit_and_atlas_synthesis(domain, prompt, expected_agent):
+    """Traverse le pipeline déterministe complet sans API externe ni action réelle."""
+    import json
+    from app.orchestrator.graph import SYNTHESIS_PROMPT
+
+    llm = MissionPipelineLLM()
+    plan, _mode = build_plan(prompt, None)
+    assert any(task.agent_key == expected_agent for task in plan), domain
+
+    previous_results = []
+    for task in plan:
+        output = run_agent(
+            task.agent_key,
+            task.instruction,
+            previous_results=previous_results,
+            llm=llm,
+            original_request=prompt,
+        )
+        assert output.summary
+        assert output.findings
+        assert isinstance(output.sources, list)
+        assert isinstance(output.missing_data, list)
+        previous_results.append({
+            "agent_key": task.agent_key,
+            "summary": output.summary,
+            "findings": output.findings,
+            "risks": output.risks,
+            "sources": output.sources,
+        })
+
+    # Si le plan ne contient pas d'auditeur explicite, le contrôle qualité reste obligatoire.
+    if not any(item["agent_key"] == "auditor" for item in previous_results):
+        audit = run_agent(
+            "auditor",
+            "Vérifie les résultats, les limites, les contradictions et les risques.",
+            previous_results=previous_results,
+            llm=llm,
+            original_request=prompt,
+        )
+        assert audit.summary
+        previous_results.append({"agent_key": "auditor", "summary": audit.summary, "findings": audit.findings})
+
+    synthesis = llm.complete_json(
+        system=SYNTHESIS_PROMPT,
+        user=json.dumps({"demande": prompt, "resultats": previous_results}, ensure_ascii=False),
+    )["message"]
+    assert synthesis.startswith("# Synthèse de mission")
+    assert "## Résultats" in synthesis
+    assert "agent Recherche" not in synthesis
+    assert "agent Analyste" not in synthesis
