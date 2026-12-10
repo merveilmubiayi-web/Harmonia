@@ -136,6 +136,7 @@ export function DevelopmentStudioBatch({ orgId, canCommit }: { orgId: string; ca
         risks: proposal.risks,
       });
       setDraft(saved);
+      setValidation(null);
       setDrafts((prev) => [saved, ...prev.filter((item) => item.id !== saved.id)]);
       setNotice("Brouillon enregistré dans Harmonia. Tu peux fermer la page et le reprendre plus tard.");
     } catch (err) {
@@ -281,7 +282,7 @@ export function DevelopmentStudioBatch({ orgId, canCommit }: { orgId: string; ca
       <div className="card" style={{ display: "flex", flexDirection: "column", gap: 9 }}>
         <strong style={{ fontSize: 13 }}>1. Préparer une proposition</strong>
         <label style={{ fontSize: 11, color: "var(--text-muted)" }}>Dépôt GitHub
-          <select value={repositoryName} onChange={(e) => { setRepositoryName(e.target.value); setPath(""); setSelectedFiles([]); setProposal(null); setDraft(null); }} style={control}>
+          <select value={repositoryName} onChange={(e) => { setRepositoryName(e.target.value); setPath(""); setSelectedFiles([]); setProposal(null); setDraft(null); setValidation(null); }} style={control}>
             {repositories.map((item) => <option key={item.id} value={item.full_name}>{item.full_name}</option>)}
           </select>
         </label>
@@ -309,7 +310,7 @@ export function DevelopmentStudioBatch({ orgId, canCommit }: { orgId: string; ca
           </div>
         </div>
         <label style={{ fontSize: 11, color: "var(--text-muted)" }}>Objectif confié à Codeur
-          <textarea value={objective} onChange={(e) => { setObjective(e.target.value); setDraft(null); }} rows={3} maxLength={4000} style={{ ...control, resize: "vertical" }} placeholder="Décris le résultat attendu, les contraintes et les comportements à préserver…" />
+          <textarea value={objective} onChange={(e) => { setObjective(e.target.value); setDraft(null); setValidation(null); }} rows={3} maxLength={4000} style={{ ...control, resize: "vertical" }} placeholder="Décris le résultat attendu, les contraintes et les comportements à préserver…" />
         </label>
         <button type="button" className="btn" disabled={!selectedFiles.length || objective.trim().length < 5 || !!busy}
           onClick={() => void propose()}>{busy === "proposal" ? "Codeur analyse les fichiers…" : "Générer la proposition multi-fichiers"}</button>
