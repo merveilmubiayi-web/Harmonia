@@ -31,6 +31,10 @@ class ConversationCreate(BaseModel):
     title: str = Field(default="Nouvelle conversation", min_length=1, max_length=160)
 
 
+class MessageFeedback(BaseModel):
+    rating: Literal[-1, 1]
+
+
 class MessageAttachment(BaseModel):
     object_path: str = Field(min_length=1, max_length=1024)
     file_name: str = Field(min_length=1, max_length=255)
