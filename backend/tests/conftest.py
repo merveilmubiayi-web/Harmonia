@@ -76,6 +76,7 @@ def migrated_db_url() -> str:
 
 
 TEST_TABLES = (
+    "public.workspace_code_drafts",
     "public.audit_logs",
     "public.connector_credentials",
     "public.connector_oauth_states",
