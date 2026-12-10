@@ -6,10 +6,17 @@ from app.permissions import Role, can_use_agent
 
 
 def test_requested_specialists_are_registered_and_authorized():
-    expected = {"coder", "code_auditor", "legal_advisor", "security_auditor"}
+    expected = {"writer", "coder", "code_auditor", "legal_advisor", "security_auditor"}
     assert expected <= set(AGENT_SPECS)
     for agent_key in expected:
         assert all(can_use_agent(role, agent_key) for role in Role)
+
+
+def test_keyword_planner_selects_writer_for_content_and_formatting_requests():
+    plan = keyword_plan("Rédige une proposition commerciale professionnelle et soigne sa mise en page")
+    keys = {task.agent_key for task in plan}
+    assert "writer" in keys
+    assert any(task.action == "draft" for task in plan)
 
 
 def test_keyword_planner_selects_coder_for_development_requests():
