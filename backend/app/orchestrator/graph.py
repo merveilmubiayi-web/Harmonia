@@ -362,7 +362,7 @@ def _sanitize_synthesis_links(message: str, trusted_urls: set[str]) -> str:
         suffix = match.group(0)[len(url):]
         return url + suffix if url in trusted_urls else suffix
 
-    return re.sub(r"https?://[^\s<>\]]+", replace_raw, message)
+    return re.sub(r"https?://[^\s<>)\]]+", replace_raw, message)
 
 
 # ---------- nœuds du graphe ----------
