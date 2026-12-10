@@ -181,12 +181,25 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
             <button type="button" className="btn btn-ghost" onClick={refreshChecks} disabled={checksLoading} style={{ fontSize: 11 }}>{checksLoading ? "Actualisation…" : "Actualiser les tests"}</button>
           </div>
           {checks === null ? <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Chargement des vérifications…</span> : checks.length === 0 ? <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Aucun résultat disponible pour le moment. Le workflow peut encore démarrer.</span> : checks.map((check) => (
-            <div key={check.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 12 }}>
-              <span>{check.name}</span>
+            <div key={check.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, fontSize: 12 }}>
+              <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
+                <span>{check.name}</span>
+                {check.conclusion === "failure" && (check.output_title || check.output_summary || check.output_text) && (
+                  <span style={{ color: "var(--danger)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{[check.output_title, check.output_summary, check.output_text].filter(Boolean).join("\\n").slice(0, 1800)}</span>
+                )}
+              </div>
               <span style={{ color: check.conclusion === "success" ? "var(--success)" : check.conclusion === "failure" ? "var(--danger)" : "var(--text-muted)" }}>{check.status === "completed" ? check.conclusion || "terminé" : check.status}</span>
               {check.html_url && <a href={check.html_url} target="_blank" rel="noreferrer">Logs ↗</a>}
             </div>
           ))}
+          {!!checks?.some((check) => check.conclusion === "failure") && file && (
+            <button type="button" className="btn btn-ghost" disabled={suggesting} onClick={() => {
+              const diagnostics = checks.filter((check) => check.conclusion === "failure").map((check) =>
+                [check.name, check.output_title, check.output_summary, check.output_text].filter(Boolean).join("\\n")
+              ).join("\\n\\n").slice(0, 12000);
+              void askAtlasForChange(`Analyse les échecs CI ci-dessous. Identifie la cause probable, corrige le fichier ouvert sans prétendre avoir exécuté les tests, et indique les vérifications à relancer.\\n\\n${diagnostics}`);
+            }} style={{ alignSelf: "flex-start", fontSize: 11 }}>Analyser les échecs avec Codeur</button>
+          )}
         </div>
       )}
 
