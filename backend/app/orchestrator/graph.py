@@ -39,6 +39,7 @@ from app.services import connectors as connector_service
 from app.services import profiles as profile_service
 from app.services import opportunities as opportunity_service
 from app.services.marketplaces import search_domains_for_query
+from app.reliability.retry import retry_transient
 
 logger = logging.getLogger(__name__)
 
@@ -192,33 +193,45 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
     _activity(ctx, mission_id, task, f"{provider} lance la recherche sur le Web.", "search_started")
     try:
         if provider == "Tavily":
-            response = httpx.post(
-                "https://api.tavily.com/search",
-                json={
-                    "api_key": settings.tavily_api_key,
-                    "query": query,
-                    "topic": "general",
-                    "search_depth": "basic",
-                    "max_results": 6,
-                    "include_answer": False,
-                    "include_raw_content": False,
-                    "include_images": True,
-                    "include_domains": search_domains,
-                },
-                timeout=25.0,
+            response = retry_transient(
+                lambda: httpx.post(
+                    "https://api.tavily.com/search",
+                    json={
+                        "api_key": settings.tavily_api_key,
+                        "query": query,
+                        "topic": "general",
+                        "search_depth": "basic",
+                        "max_results": 6,
+                        "include_answer": False,
+                        "include_raw_content": False,
+                        "include_images": True,
+                        "include_domains": search_domains,
+                    },
+                    timeout=httpx.Timeout(20.0, connect=5.0),
+                ),
+                retry_exceptions=(httpx.NetworkError, httpx.TimeoutException, ConnectionError, TimeoutError),
+                max_attempts=3,
+                initial_interval=0.5,
+                backoff=2.0,
             )
         else:
-            response = httpx.post(
-                "https://api.exa.ai/search",
-                headers={"x-api-key": settings.exa_api_key, "Content-Type": "application/json"},
-                json={
-                    "query": query,
-                    "type": "auto",
-                    "numResults": 6,
-                    "includeDomains": search_domains,
-                    "contents": {"text": {"maxCharacters": 2500}},
-                },
-                timeout=25.0,
+            response = retry_transient(
+                lambda: httpx.post(
+                    "https://api.exa.ai/search",
+                    headers={"x-api-key": settings.exa_api_key, "Content-Type": "application/json"},
+                    json={
+                        "query": query,
+                        "type": "auto",
+                        "numResults": 6,
+                        "includeDomains": search_domains,
+                        "contents": {"text": {"maxCharacters": 2500}},
+                    },
+                    timeout=httpx.Timeout(20.0, connect=5.0),
+                ),
+                retry_exceptions=(httpx.NetworkError, httpx.TimeoutException, ConnectionError, TimeoutError),
+                max_attempts=3,
+                initial_interval=0.5,
+                backoff=2.0,
             )
         response.raise_for_status()
         payload = response.json()

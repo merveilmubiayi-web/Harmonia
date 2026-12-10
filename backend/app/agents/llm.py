@@ -7,9 +7,10 @@ import json
 from typing import Any
 
 from fastapi import Depends
-from openai import OpenAI
+from openai import APIConnectionError, OpenAI
 
 from app.agents.base import LLMClient
+from app.reliability.retry import retry_transient
 from app.config import Settings, get_settings
 
 
@@ -20,12 +21,12 @@ class OpenAIJSONClient:
         model: str,
         *,
         base_url: str | None = None,
-        timeout: float = 60.0,
+        timeout: float = 20.0,
     ) -> None:
         options: dict[str, Any] = {
             "api_key": api_key,
             "timeout": timeout,
-            "max_retries": 2,
+            "max_retries": 0,
         }
         if base_url:
             options["base_url"] = base_url
@@ -33,14 +34,20 @@ class OpenAIJSONClient:
         self._model = model
 
     def complete_json(self, *, system: str, user: str) -> dict[str, Any]:
-        response = self._client.chat.completions.create(
-            model=self._model,
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-            response_format={"type": "json_object"},
-            temperature=0.2,
+        response = retry_transient(
+            lambda: self._client.chat.completions.create(
+                model=self._model,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+                response_format={"type": "json_object"},
+                temperature=0.2,
+            ),
+            retry_exceptions=(APIConnectionError, ConnectionError, TimeoutError),
+            max_attempts=3,
+            initial_interval=0.5,
+            backoff=2.0,
         )
         content = response.choices[0].message.content or "{}"
         data = json.loads(content)
