@@ -4,7 +4,7 @@ from app.services import connectors
 def test_oauth_catalog_has_supported_provider_configuration():
     providers = {item["provider"] for item in connectors.list_catalog()}
     assert providers == set(connectors.OAUTH)
-    assert {"google_drive", "gmail", "google_calendar", "microsoft_365", "slack", "notion", "hubspot", "github"} <= providers
+    assert {"google_drive", "gmail", "google_calendar", "microsoft_365", "slack", "notion", "hubspot", "github", "linkedin"} <= providers
 
 
 def test_oauth_state_is_hashed_and_not_reversible():
@@ -22,3 +22,12 @@ def test_provider_callbacks_use_https_redirect_uri(monkeypatch):
     ))
     for provider in connectors.OAUTH:
         assert connectors._redirect_uri(provider).startswith("https://api.example.test/api/v1/connectors/oauth/")
+
+
+def test_linkedin_uses_current_openid_connect_scopes_and_profile_endpoint():
+    config = connectors.OAUTH["linkedin"]
+    assert config["authorize"] == "https://www.linkedin.com/oauth/v2/authorization"
+    assert config["token"] == "https://www.linkedin.com/oauth/v2/accessToken"
+    assert config["scopes"] == ["openid", "profile", "email"]
+    catalog = {item["provider"]: item for item in connectors.list_catalog()}
+    assert catalog["linkedin"]["actions"] == ["profile"]
