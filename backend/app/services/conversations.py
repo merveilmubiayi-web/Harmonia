@@ -297,3 +297,24 @@ def resume_paused_mission(
         )
         conn.commit()
     return result
+
+
+def rate_message(conn: Connection, actor: AuthUser, organization_id: UUID, conversation_id: UUID, message_id: UUID, rating: int) -> dict:
+    require_capability(conn, actor, organization_id, Capability.MISSION_READ)
+    _get_conversation(conn, organization_id, conversation_id)
+    message = conn.execute(
+        "select id, role from public.messages where id = %s and conversation_id = %s and organization_id = %s",
+        (message_id, conversation_id, organization_id),
+    ).fetchone()
+    if message is None:
+        raise HTTPException(status_code=404, detail="Message introuvable")
+    if message["role"] != "assistant":
+        raise HTTPException(status_code=422, detail="Seules les réponses d’ATLAS peuvent être évaluées.")
+    conn.execute(
+        """insert into public.message_feedback (organization_id, conversation_id, message_id, user_id, rating)
+        values (%s, %s, %s, %s, %s)
+        on conflict (message_id, user_id) do update set rating = excluded.rating, updated_at = now()""",
+        (organization_id, conversation_id, message_id, actor.id, rating),
+    )
+    record_event(conn, organization_id, actor.id, "message.feedback", {"conversation_id": str(conversation_id), "message_id": str(message_id), "rating": rating})
+    return {"message_id": str(message_id), "rating": rating}
