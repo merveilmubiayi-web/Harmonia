@@ -262,3 +262,14 @@ export interface GitHubWorkspaceCommit {
   commit_url: string | null;
   content_sha: string | null;
 }
+
+
+export interface GitHubCommitCheck {
+  id: number;
+  name: string;
+  status: "queued" | "in_progress" | "completed" | string;
+  conclusion: string | null;
+  html_url: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+}
