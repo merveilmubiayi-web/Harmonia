@@ -99,7 +99,16 @@ CONNECTORS = (
 
 
 def list_catalog() -> list[dict[str, Any]]:
-    return [dict(item, scopes=OAUTH[item["provider"]]["scopes"]) for item in CONNECTORS]
+    settings = get_settings()
+    catalog = []
+    for item in CONNECTORS:
+        client_attr, secret_attr = OAUTH[item["provider"]]["client"]
+        configured = bool(getattr(settings, client_attr) and getattr(settings, secret_attr))
+        setup_note = None
+        if item["provider"] == "linkedin":
+            setup_note = "Connexion du profil OpenID Connect ; recherche d'offres via le Web public."
+        catalog.append(dict(item, scopes=OAUTH[item["provider"]]["scopes"], configured=configured, setup_note=setup_note))
+    return catalog
 
 
 def _cipher() -> Any:
