@@ -154,7 +154,11 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
         schema: "public",
         table: "messages",
         filter: `conversation_id=eq.${conversation.id}`,
-      }, () => void refreshLiveState(true))
+      }, (payload) => {
+        // Une mise à jour de message correspond notamment à un like/dislike.
+        // Ne recharge pas tout l'historique dans ce cas : cela faisait clignoter le fil.
+        if (payload.eventType === "INSERT" || payload.eventType === "DELETE") void refreshLiveState(true);
+      })
       .on("postgres_changes", {
         event: "*",
         schema: "public",
