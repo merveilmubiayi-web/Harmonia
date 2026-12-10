@@ -30,7 +30,8 @@ export function TopBar({ mode, onAction, title, subtitle, statusLabel, rightSlot
       <button onClick={onAction} className="btn-ghost" style={{ padding: 8, borderRadius: "50%" }}>
         {mode === "menu" ? <MenuIcon size={20} /> : <BackIcon size={20} />}
       </button>
-      <div style={{ flex: 1, minWidth: 0, textAlign: mode === "menu" ? "center" : "left" }}>
+<img src="/brand/harmonia-mark.webp" alt="" aria-hidden="true" className="harmonia-header-mark" />
+      <div style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
         <div style={{ fontSize: 14.5, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
           {title}
         </div>
