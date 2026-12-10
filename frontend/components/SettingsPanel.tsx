@@ -32,6 +32,7 @@ const CONNECTOR_LOGOS: Record<string, string> = {
   notion: "notion",
   hubspot: "hubspot",
   github: "github",
+  linkedin: "linkedin",
 };
 
 function OAuthConnectorsSection({ org }: { org: Organization }) {
