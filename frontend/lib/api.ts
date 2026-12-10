@@ -120,6 +120,10 @@ export const api = {
     }),
 
   listConversations: (orgId: string) => authedFetch<Conversation[]>(`/organizations/${orgId}/conversations`),
+  archiveConversation: (orgId: string, conversationId: string) => authedFetch<{ conversation_id: string; archived: boolean }>(`/organizations/${orgId}/conversations/${conversationId}/archive`, { method: "POST" }),
+  deleteConversation: (orgId: string, conversationId: string) => authedFetch<{ conversation_id: string; deleted: boolean }>(`/organizations/${orgId}/conversations/${conversationId}`, { method: "DELETE" }),
+  deleteMessage: (orgId: string, conversationId: string, messageId: string) => authedFetch<{ message_id: string; deleted: boolean; attachment_paths: string[] }>(`/organizations/${orgId}/conversations/${conversationId}/messages/${messageId}`, { method: "DELETE" }),
+  rateMessage: (orgId: string, conversationId: string, messageId: string, rating: 1 | -1) => authedFetch<{ message_id: string; rating: number }>(`/organizations/${orgId}/conversations/${conversationId}/messages/${messageId}/feedback`, { method: "PUT", body: JSON.stringify({ rating }) }),
   createConversation: (orgId: string, title?: string) =>
     authedFetch<Conversation>(`/organizations/${orgId}/conversations`, {
       method: "POST",
