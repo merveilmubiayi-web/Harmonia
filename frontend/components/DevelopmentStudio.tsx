@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { api, ApiError } from "@/lib/api";
-import type { GitHubRepository, GitHubWorkspaceEntry, GitHubWorkspaceFile } from "@/lib/types";
+import type { GitHubCommitCheck, GitHubRepository, GitHubWorkspaceEntry, GitHubWorkspaceFile } from "@/lib/types";
 
 export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canCommit: boolean }) {
   const [repositories, setRepositories] = useState<GitHubRepository[] | null>(null);
@@ -17,6 +17,9 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [commitUrl, setCommitUrl] = useState<string | null>(null);
+  const [lastCommitSha, setLastCommitSha] = useState<string | null>(null);
+  const [checks, setChecks] = useState<GitHubCommitCheck[] | null>(null);
+  const [checksLoading, setChecksLoading] = useState(false);
 
   const selectedRepository = useMemo(
     () => repositories?.find((item) => item.full_name === repositoryId) || null,
@@ -45,6 +48,8 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
     setError(null);
     setNotice(null);
     setCommitUrl(null);
+    setLastCommitSha(null);
+    setChecks(null);
     api.listGitHubFiles(orgId, selectedRepository.owner, selectedRepository.name, path, selectedRepository.default_branch)
       .then((items) => active && setEntries(items))
       .catch((err) => active && setError(err instanceof ApiError ? err.message : "Impossible de lire ce dossier."));
@@ -99,7 +104,13 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
       setFile(refreshed);
       setEditedContent(refreshed.content);
       setCommitUrl(result.commit_url);
+      setLastCommitSha(result.commit_sha);
       setNotice(`Commit confirmé : ${result.commit_sha.slice(0, 12)} sur ${result.branch}.`);
+      try {
+        setChecks(await api.listGitHubCommitChecks(orgId, selectedRepository.owner, selectedRepository.name, result.commit_sha));
+      } catch {
+        setChecks([]);
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Le commit n'a pas pu être confirmé.");
     } finally {
@@ -108,6 +119,18 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
   }
 
   const parentPath = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+
+  async function refreshChecks() {
+    if (!selectedRepository || !lastCommitSha || checksLoading) return;
+    setChecksLoading(true);
+    try {
+      setChecks(await api.listGitHubCommitChecks(orgId, selectedRepository.owner, selectedRepository.name, lastCommitSha));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Impossible de lire le résultat des tests.");
+    } finally {
+      setChecksLoading(false);
+    }
+  }
 
   return (
     <section style={{ height: "100%", minHeight: 0, overflowY: "auto", padding: 18, display: "flex", flexDirection: "column", gap: 14 }}>
@@ -121,6 +144,21 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
 
       {error && <div className="error-banner">{error}</div>}
       {notice && <div className="card" style={{ borderColor: "var(--success)", fontSize: 13 }}>{notice}{commitUrl && <> · <a href={commitUrl} target="_blank" rel="noreferrer">Voir le commit GitHub</a></>}</div>}
+      {lastCommitSha && (
+        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <strong style={{ fontSize: 12 }}>Vérifications GitHub Actions</strong>
+            <button type="button" className="btn btn-ghost" onClick={refreshChecks} disabled={checksLoading} style={{ fontSize: 11 }}>{checksLoading ? "Actualisation…" : "Actualiser les tests"}</button>
+          </div>
+          {checks === null ? <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Chargement des vérifications…</span> : checks.length === 0 ? <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Aucun résultat disponible pour le moment. Le workflow peut encore démarrer.</span> : checks.map((check) => (
+            <div key={check.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 12 }}>
+              <span>{check.name}</span>
+              <span style={{ color: check.conclusion === "success" ? "var(--success)" : check.conclusion === "failure" ? "var(--danger)" : "var(--text-muted)" }}>{check.status === "completed" ? check.conclusion || "terminé" : check.status}</span>
+              {check.html_url && <a href={check.html_url} target="_blank" rel="noreferrer">Logs ↗</a>}
+            </div>
+          ))}
+        </div>
+      )}
 
       {repositories === null ? (
         <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Connexion à GitHub…</p>
