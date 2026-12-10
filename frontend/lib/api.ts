@@ -26,6 +26,7 @@ import type {
   GitHubWorkspaceFile,
   GitHubWorkspaceCommit,
   GitHubCommitCheck,
+  GitHubCodeProposal,
   OpportunityStatus,
 } from "./types";
 
@@ -251,6 +252,12 @@ export const api = {
     authedFetch<GitHubCommitCheck[]>(
       `/organizations/${orgId}/workspace/github/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(commitSha)}/checks`
     ),
+  suggestGitHubFile: (orgId: string, owner: string, repo: string, payload: {
+    path: string; objective: string; current_content: string;
+  }) => authedFetch<GitHubCodeProposal>(
+    `/organizations/${orgId}/workspace/github/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/suggest`,
+    { method: "POST", body: JSON.stringify(payload) }
+  ),
   startConnectorOAuth: (orgId: string, provider: string, scope: "organization" | "personal") =>
     authedFetch<{ authorization_url: string; provider: string; scope: string }>(
       `/organizations/${orgId}/connectors/${provider}/oauth/start?scope=${scope}`,
