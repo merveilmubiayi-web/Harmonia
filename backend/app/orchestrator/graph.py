@@ -32,6 +32,7 @@ from app.audit import record_event
 from app.auth import AuthUser
 from app.config import get_settings
 from app.orchestrator.planner import build_plan
+from app.orchestrator.checkpoints import mission_checkpointer
 from app.permissions import Role, can_use_agent, requires_approval
 from app.services import missions as mission_db
 from app.services import connectors as connector_service
@@ -762,7 +763,7 @@ def _finish_node(ctx: MissionContext, state: MissionState) -> dict:
     return {"final_status": status, "message": message}
 
 
-def _build_graph(ctx: MissionContext):
+def _build_graph(ctx: MissionContext, checkpointer=None):
     graph = StateGraph(MissionState)
     graph.add_node("plan", lambda state: _plan_node(ctx, state))
     graph.add_node("execute", lambda state: _execute_node(ctx, state))
@@ -775,7 +776,29 @@ def _build_graph(ctx: MissionContext):
     graph.add_edge("plan", "execute")
     graph.add_edge("execute", "finish")
     graph.add_edge("finish", END)
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)
+
+
+def _invoke_mission_graph(ctx: MissionContext, mission_id: UUID, state: MissionState) -> dict:
+    """Exécute/reprend une mission avec un checkpoint PostgreSQL propre à son ID."""
+    if not str(mission_id).strip():
+        raise ValueError("mission_id est obligatoire pour exécuter une mission persistée.")
+    settings = get_settings()
+    with mission_checkpointer(settings.database_url) as checkpointer:
+        config = {"configurable": {"thread_id": str(mission_id)}}
+        # Si le processus est mort avant le premier checkpoint, on s'appuie sur le plan
+        # métier déjà commité : tâches présentes => reprendre execute ; aucune tâche =>
+        # relancer plan. Cela évite de dupliquer les tâches lors d'un crash en fin de plan.
+        if state.get("resume") and checkpointer.get_tuple(config) is None:
+            state = {
+                **state,
+                "resume": bool(mission_db.list_tasks(ctx.conn, mission_id)),
+            }
+        return _build_graph(ctx, checkpointer).invoke(
+            state,
+            config=config,
+            durability="sync",
+        )
 
 
 # ---------- API publique du module ----------
@@ -826,7 +849,7 @@ def start_mission(
         profile_context = profile_service.load_agent_context(conn, actor)
         conn.commit()
         ctx = MissionContext(conn, organization_id, actor, actor_role, llm, profile_context)
-        final = _build_graph(ctx).invoke({
+        final = _invoke_mission_graph(ctx, mission_id, {
             "mission_id": str(mission_id),
             "objective": objective,
             "resume": False,
@@ -878,7 +901,7 @@ def resume_mission(
         profile_context = profile_service.load_agent_context(conn, actor)
         conn.commit()
         ctx = MissionContext(conn, organization_id, actor, actor_role, llm, profile_context)
-        final = _build_graph(ctx).invoke({
+        final = _invoke_mission_graph(ctx, mission_id, {
             "mission_id": str(mission_id),
             "objective": mission["objective"],
             "resume": True,
