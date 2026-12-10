@@ -21,6 +21,10 @@ export function TopBar({ mode, onAction, title, subtitle, statusLabel, rightSlot
         padding: "16px 16px",
         borderBottom: "1px solid var(--border-soft)",
         flexShrink: 0,
+        position: "sticky",
+        top: 0,
+        zIndex: 20,
+        background: "var(--bg)",
       }}
     >
       <button onClick={onAction} className="btn-ghost" style={{ padding: 8, borderRadius: "50%" }}>
