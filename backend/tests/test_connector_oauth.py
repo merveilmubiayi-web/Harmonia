@@ -39,6 +39,8 @@ def test_linkedin_uses_current_openid_connect_scopes_and_profile_endpoint():
 def test_github_requests_repository_and_workflow_permissions():
     config = connectors.OAUTH["github"]
     assert config["scopes"] == ["read:user", "read:org", "repo", "workflow"]
+    catalog = {item["provider"]: item for item in connectors.CONNECTORS}
+    assert catalog["github"]["actions"] == ["search", "read", "write"]
 
 
 def test_github_catalog_explains_oauth_setup_and_scope_risk(monkeypatch):
