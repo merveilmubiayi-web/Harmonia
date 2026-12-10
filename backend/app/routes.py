@@ -155,8 +155,8 @@ def update_member(
 # ----- conversations et messages -----
 
 @router.get("/organizations/{organization_id}/conversations")
-def list_conversations(organization_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> list[dict]:
-    return conversation_service.list_conversations(conn, user, organization_id)
+def list_conversations(organization_id: UUID, archived: bool = Query(default=False), user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> list[dict]:
+    return conversation_service.list_conversations(conn, user, organization_id, archived=archived)
 
 
 @router.post("/organizations/{organization_id}/conversations", status_code=201)
@@ -169,6 +169,21 @@ def create_conversation(
     return conversation_service.create_conversation(conn, user, organization_id, payload.title)
 
 
+@router.post("/organizations/{organization_id}/conversations/{conversation_id}/archive")
+def archive_conversation(organization_id: UUID, conversation_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> dict:
+    return conversation_service.archive_conversation(conn, user, organization_id, conversation_id, archived=True)
+
+
+@router.post("/organizations/{organization_id}/conversations/{conversation_id}/restore")
+def restore_conversation(organization_id: UUID, conversation_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> dict:
+    return conversation_service.archive_conversation(conn, user, organization_id, conversation_id, archived=False)
+
+
+@router.delete("/organizations/{organization_id}/conversations/{conversation_id}")
+def delete_conversation(organization_id: UUID, conversation_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> dict:
+    return conversation_service.delete_conversation(conn, user, organization_id, conversation_id)
+
+
 @router.get("/organizations/{organization_id}/conversations/{conversation_id}/messages")
 def list_messages(
     organization_id: UUID,
@@ -177,6 +192,11 @@ def list_messages(
     conn=Depends(get_conn),
 ) -> list[dict]:
     return conversation_service.list_messages(conn, user, organization_id, conversation_id)
+
+
+@router.delete("/organizations/{organization_id}/conversations/{conversation_id}/messages/{message_id}")
+def delete_message(organization_id: UUID, conversation_id: UUID, message_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> dict:
+    return conversation_service.delete_message(conn, user, organization_id, conversation_id, message_id)
 
 
 @router.post("/organizations/{organization_id}/conversations/{conversation_id}/messages", status_code=201)
