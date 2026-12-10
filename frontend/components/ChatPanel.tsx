@@ -352,7 +352,7 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
             </p>
           </div>
         ) : (
-          messages.map((m) => <MessageBubble key={m.id} message={m} />)
+          messages.map((m) => <MessageBubble key={m.id} message={m} onDelete={async () => { if (!confirm("Supprimer ce message ?")) return; try { await api.deleteMessage(orgId, conversation.id, m.id); setMessages((prev) => (prev || []).filter((item) => item.id !== m.id)); } catch (err) { setError(err instanceof ApiError ? err.message : "Suppression impossible."); } }} onRate={async (rating) => { try { await api.rateMessage(orgId, conversation.id, m.id, rating); } catch (err) { setError(err instanceof ApiError ? err.message : "Évaluation impossible."); } }} />)
         )}
 
         {missionView && missionView.mission.status !== "completed" && (
@@ -389,7 +389,17 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
   );
 }
 
-function MessageBubble({ message }: { message: DisplayMessage }) {
+function MessageBubble({ message, onDelete, onRate }: { message: DisplayMessage; onDelete: () => void; onRate: (rating: 1 | -1) => void }) {
+  const [rating, setRating] = useState<1 | -1 | null>(null);
+  const [shareState, setShareState] = useState("");
+  async function shareAnswer() {
+    try {
+      if (navigator.share) await navigator.share({ title: "Réponse de Harmonia", text: message.content });
+      else if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(message.content); setShareState("Copié"); }
+      else setShareState("Partage indisponible");
+    } catch (error) { if (error instanceof Error && error.name !== "AbortError") setShareState("Partage impossible"); }
+  }
+
   const isUser = message.role === "user";
   return (
     <div
@@ -409,6 +419,15 @@ function MessageBubble({ message }: { message: DisplayMessage }) {
         </div>
       )}
       <div style={{ fontSize: 14.5 }}><MarkdownContent content={message.content} /></div>
+      <div style={{ display: "flex", alignItems: "center", gap: 9, marginTop: 7, opacity: 0.72 }}>
+        {!isUser && !message.id.startsWith("local-") && <>
+          <button type="button" onClick={shareAnswer} aria-label="Partager la réponse" title="Partager" className="btn-ghost" style={{ border: 0, padding: "2px 4px", fontSize: 11 }}>↗</button>
+          <button type="button" onClick={() => { setRating(1); onRate(1); }} aria-label="Réponse utile" aria-pressed={rating === 1} title="Utile" className="btn-ghost" style={{ border: 0, padding: "2px 4px", fontSize: 11, opacity: rating === 1 ? 1 : 0.65 }}>👍</button>
+          <button type="button" onClick={() => { setRating(-1); onRate(-1); }} aria-label="Réponse à améliorer" aria-pressed={rating === -1} title="À améliorer" className="btn-ghost" style={{ border: 0, padding: "2px 4px", fontSize: 11, opacity: rating === -1 ? 1 : 0.65 }}>👎</button>
+          {shareState && <span style={{ fontSize: 10, color: "var(--text-faint)" }}>{shareState}</span>}
+        </>}
+        {isUser && !message.id.startsWith("local-") && <button type="button" onClick={onDelete} className="btn-ghost" title="Supprimer ce message" aria-label="Supprimer ce message" style={{ border: 0, padding: "2px 4px", fontSize: 10, color: "var(--text-faint)" }}>Supprimer</button>}
+      </div>
       {message.attachments && message.attachments.length > 0 && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginTop: 9 }}>
           {message.attachments.map((attachment) => (
