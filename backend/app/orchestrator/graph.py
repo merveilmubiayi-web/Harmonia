@@ -560,8 +560,12 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
 
 
 def _final_status(tasks: list[dict]) -> str:
+    # Une mission sans aucune tâche ne peut pas être déclarée réussie : cela signale
+    # un plan absent ou une perte de données dans le cycle d’orchestration.
+    if not tasks:
+        return "failed"
     statuses = {task["status"] for task in tasks}
-    if tasks and statuses <= {"cancelled"}:
+    if statuses <= {"cancelled"}:
         return "cancelled"
     if "failed" in statuses:
         return "failed"
