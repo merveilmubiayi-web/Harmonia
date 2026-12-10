@@ -255,6 +255,43 @@ export const api = {
     authedFetch<GitHubCommitCheck[]>(
       `/organizations/${orgId}/workspace/github/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(commitSha)}/checks`
     ),
+  getGitHubBranchHead: (orgId: string, owner: string, repo: string, branch: string) =>
+    authedFetch<{ branch: string; sha: string }>(
+      `/organizations/${orgId}/workspace/github/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/branches/${encodeURIComponent(branch)}/head`
+    ),
+  proposeGitHubBatch: (orgId: string, owner: string, repo: string, payload: {
+    objective: string; files: Array<{ path: string; sha: string; content: string }>;
+  }) => authedFetch<GitHubBatchProposal>(
+    `/organizations/${orgId}/workspace/github/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/propose-batch`,
+    { method: "POST", body: JSON.stringify(payload) }
+  ),
+  createWorkspaceDraft: (orgId: string, owner: string, repo: string, payload: {
+    branch: string; base_sha: string; objective: string; files: GitHubBatchProposal["files"];
+    changes: string[]; tests: string[]; risks: string[];
+  }) => authedFetch<WorkspaceCodeDraft>(
+    `/organizations/${orgId}/workspace/github/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/drafts`,
+    { method: "POST", body: JSON.stringify(payload) }
+  ),
+  listWorkspaceDrafts: (orgId: string) =>
+    authedFetch<WorkspaceCodeDraft[]>(`/organizations/${orgId}/workspace/drafts`),
+  getWorkspaceDraft: (orgId: string, draftId: string) =>
+    authedFetch<WorkspaceCodeDraft>(`/organizations/${orgId}/workspace/drafts/${encodeURIComponent(draftId)}`),
+  deleteWorkspaceDraft: (orgId: string, draftId: string) =>
+    authedFetch<void>(`/organizations/${orgId}/workspace/drafts/${encodeURIComponent(draftId)}`, { method: "DELETE" }),
+  validateWorkspaceDraft: (orgId: string, draftId: string) =>
+    authedFetch<{ draft_id: string; status: string; message: string }>(
+      `/organizations/${orgId}/workspace/drafts/${encodeURIComponent(draftId)}/validate`,
+      { method: "POST" }
+    ),
+  getWorkspaceValidation: (orgId: string, draftId: string) =>
+    authedFetch<WorkspaceCodeValidation>(
+      `/organizations/${orgId}/workspace/drafts/${encodeURIComponent(draftId)}/validation`
+    ),
+  commitWorkspaceDraft: (orgId: string, draftId: string, payload: { confirm: true; commit_message: string }) =>
+    authedFetch<{ draft_id: string; repository: string; branch: string; commit_sha: string; commit_url: string; file_count: number }>(
+      `/organizations/${orgId}/workspace/drafts/${encodeURIComponent(draftId)}/commit`,
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
   suggestGitHubFile: (orgId: string, owner: string, repo: string, payload: {
     path: string; objective: string; current_content: string;
   }) => authedFetch<GitHubCodeProposal>(
