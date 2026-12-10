@@ -272,6 +272,9 @@ export interface GitHubCommitCheck {
   html_url: string | null;
   started_at: string | null;
   completed_at: string | null;
+  output_title: string;
+  output_summary: string;
+  output_text: string;
 }
 
 
