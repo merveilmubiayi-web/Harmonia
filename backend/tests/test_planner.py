@@ -27,12 +27,15 @@ def test_keyword_plan_detects_sensitive_send_and_adds_approval_task():
     assert by_agent["business"].action == "send_outreach"
 
 
-def test_build_plan_always_ends_with_auditor_and_reports_mode_without_llm():
+def test_simple_mission_skips_redundant_general_auditor():
     plan, mode = build_plan("Analyse nos ventes du trimestre", None)
     assert mode == "mots-cles"
-    assert plan[-1].agent_key == "auditor"
-    assert _keys(plan).count("auditor") == 1
-    assert "analyst" in _keys(plan)
+    assert _keys(plan) == ["analyst"]
+
+
+def test_multi_agent_mission_keeps_general_auditor():
+    plan, _ = build_plan("Recherche et analyse le marché concurrentiel", None)
+    assert _keys(plan)[-1] == "auditor"
 
 
 def test_llm_plan_cannot_hide_a_sensitive_action():
@@ -56,10 +59,10 @@ def test_llm_plan_cannot_inject_auditor_or_unknown_agents():
 def test_failing_llm_falls_back_to_keyword_plan():
     plan, mode = build_plan("Recherche la concurrence", _BrokenLLM())
     assert mode == "mots-cles"
-    assert _keys(plan)[0] == "research"
+    assert _keys(plan) == ["research"]
 
 
 def test_empty_llm_plan_falls_back_to_keyword_plan():
     plan, mode = build_plan("Bonjour", _ScriptedLLM({"tasks": []}))
     assert mode == "mots-cles"
-    assert _keys(plan) == ["research", "auditor"]
+    assert _keys(plan) == ["research"]
