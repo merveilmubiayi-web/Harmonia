@@ -68,3 +68,20 @@ def test_unverified_sources_are_removed_without_changing_findings():
     assert filtered.findings == ["Le résultat reste disponible."]
     assert filtered.sources == []
     assert rejected == 1
+
+
+def test_final_synthesis_removes_unverified_markdown_and_plain_links():
+    from app.orchestrator.graph import _sanitize_synthesis_links
+
+    message = (
+        "Source fiable : [rapport](https://example.org/report). "
+        "Source inventée : [preuve](https://fake.example/proof). "
+        "Lien brut https://fake.example/raw."
+    )
+
+    sanitized = _sanitize_synthesis_links(message, {"https://example.org/report"})
+
+    assert "[rapport](https://example.org/report)" in sanitized
+    assert "[preuve]" in sanitized
+    assert "https://fake.example/proof" not in sanitized
+    assert "https://fake.example/raw" not in sanitized
