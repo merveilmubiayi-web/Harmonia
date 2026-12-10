@@ -10,9 +10,10 @@ import {
   SettingsIcon,
   TargetIcon,
   UsersIcon,
+  CodeIcon,
 } from "./icons/Icons";
 
-export type DrawerView = "home" | "conversations" | "approvals" | "members" | "missions" | "opportunities" | "settings";
+export type DrawerView = "home" | "conversations" | "approvals" | "members" | "missions" | "opportunities" | "studio" | "settings";
 
 interface DrawerProps {
   org: Organization;
@@ -88,8 +89,8 @@ export function Drawer({
           gap: 20,
         }}
       >
-        <div className="brand-wordmark" style={{ fontSize: 14 }}>
-          <span className="brand-mark" />
+        <div className="brand-wordmark" style={{ fontSize: 14, display: "flex", alignItems: "center", gap: 9 }}>
+          <img src="/brand/harmonia-mark.webp" alt="" aria-hidden="true" style={{ width: 30, height: 30, objectFit: "contain" }} />
           HARMONIA
         </div>
 
@@ -155,6 +156,7 @@ export function Drawer({
               </div>
             </div>
           )}
+          <NavRow icon={CodeIcon} label="Codeur · Atelier" onClick={() => go("studio")} />
           {canManageOrg && <NavRow icon={SettingsIcon} label="Paramètres" onClick={() => go("settings")} />}
         </nav>
 
