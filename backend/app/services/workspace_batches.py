@@ -3,6 +3,7 @@ import json
 import re
 import zipfile
 from io import BytesIO
+from urllib.parse import quote
 from typing import Any
 from uuid import UUID
 
@@ -275,7 +276,8 @@ def commit_draft(conn: Connection, actor: AuthUser, org_id: UUID, draft_id: UUID
         _validate_path(file["path"])
         if not file.get("expected_sha"):
             raise HTTPException(status_code=422, detail="Chaque fichier doit avoir un SHA source vérifié.")
-        current = _github(token, "GET", f"/repos/{owner}/{repo}/contents/{file['path']}?ref={branch}")
+        encoded_path = quote(file["path"], safe="/")
+        current = _github(token, "GET", f"/repos/{owner}/{repo}/contents/{encoded_path}?ref={branch}")
         if current.get("sha") != file["expected_sha"]:
             raise HTTPException(status_code=409, detail=f"Le fichier {file['path']} a changé. Rechargez-le avant la livraison.")
         blob = _github(token, "POST", f"/repos/{owner}/{repo}/git/blobs", {
@@ -306,6 +308,6 @@ def branch_head(conn: Connection, actor: AuthUser, org_id: UUID, owner: str, rep
     if not branch or len(branch) > 120 or branch.startswith("/") or ".." in branch:
         raise HTTPException(status_code=422, detail="Branche GitHub invalide.")
     token = connectors._github_workspace_token(conn, actor, org_id)
-    encoded = httpx.URL("https://api.github.com").copy_with(path=f"/repos/{owner}/{repo}/git/ref/heads/{branch}").raw_path.decode().split("?", 1)[0]
-    data = _github(token, "GET", encoded)
+    encoded = quote(branch, safe="/")
+    data = _github(token, "GET", f"/repos/{owner}/{repo}/git/ref/heads/{encoded}")
     return {"branch": branch, "sha": data.get("object", {}).get("sha")}
