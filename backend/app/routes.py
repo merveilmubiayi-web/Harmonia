@@ -4,6 +4,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import RedirectResponse
 
 from app.access import require_capability
 from app.agents.base import LLMClient
@@ -362,9 +363,19 @@ async def connector_oauth_callback(
     state: str | None = None,
     error: str | None = None,
     conn=Depends(get_conn),
-) -> dict:
-    if error:
-        raise HTTPException(status_code=400, detail="Autorisation refusée par le fournisseur OAuth")
-    if not code or not state:
-        raise HTTPException(status_code=400, detail="Paramètres OAuth incomplets")
-    return await connector_service.finish_oauth(conn, provider, code, state)
+):
+    from urllib.parse import urlencode
+    from app.config import get_settings
+
+    frontend_url = get_settings().frontend_url.rstrip("/")
+    if error or not code or not state:
+        query = urlencode({"connector_status": "error", "provider": provider})
+        return RedirectResponse(f"{frontend_url}/?{query}", status_code=303)
+    try:
+        await connector_service.finish_oauth(conn, provider, code, state)
+    except Exception:
+        # Never expose authorization codes, provider responses, tokens, or internal errors.
+        query = urlencode({"connector_status": "error", "provider": provider})
+        return RedirectResponse(f"{frontend_url}/?{query}", status_code=303)
+    query = urlencode({"connector_status": "connected", "provider": provider})
+    return RedirectResponse(f"{frontend_url}/?{query}", status_code=303)
