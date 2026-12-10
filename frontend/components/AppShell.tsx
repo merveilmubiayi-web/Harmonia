@@ -204,10 +204,10 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
   })();
 
   return (
-    <div onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd} style={{ display: "flex", flexDirection: "column", height: "100vh", touchAction: "pan-y" }}>
+    <div onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd} style={{ display: "flex", flexDirection: "column", height: "100vh", minHeight: 0, overflow: "hidden", touchAction: "pan-y" }}>
       <TopBar {...topBarProps} />
 
-      <main style={{ flex: 1, minHeight: 0 }}>
+      <main style={{ flex: 1, minHeight: 0, overflow: "hidden", position: "relative" }}>
         {actionError && <div style={{ padding: "12px 16px 0" }}><div className="error-banner" role="alert">{actionError}</div></div>}
         {view === "home" && (
           <HomeScreen
@@ -236,7 +236,7 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
         ))}
         {view === "approvals" && <ApprovalsPanel orgId={org.id} onCountChange={setPendingCount} />}
         {view === "members" && <MembersPanel orgId={org.id} />}
-        {view === "missions" && <MissionsPanel orgId={org.id} />}
+        {view === "missions" && <MissionsPanel orgId={org.id} onMissionArchived={refreshMissions} />}
         {view === "opportunities" && <OpportunitiesPanel />}
         {view === "settings" && canManageOrg && (
           <SettingsPanel org={org} onOrgRenamed={(name) => setOrg((prev) => ({ ...prev, name }))} />
