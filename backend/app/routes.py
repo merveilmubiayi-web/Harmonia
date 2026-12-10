@@ -27,6 +27,7 @@ from app.schemas import (
     ProfileUpdate,
     OpportunityStatusUpdate,
     WorkspaceFileUpdate,
+    WorkspaceSuggestionRequest,
 )
 from app.services import approvals as approval_service
 from app.services import conversations as conversation_service
@@ -37,6 +38,7 @@ from app.services import organizations as organization_service
 from app.services import profiles as profile_service
 from app.services import cv as cv_service
 from app.services import opportunities as opportunity_service
+from app.services import workspace as workspace_service
 
 router = APIRouter()
 
@@ -428,6 +430,24 @@ def workspace_github_commit_checks(
 ) -> list[dict]:
     require_capability(conn, user, organization_id, Capability.MISSION_CREATE)
     return connector_service.list_github_commit_checks(conn, user, organization_id, owner, repo, commit_sha)
+
+
+@router.post("/organizations/{organization_id}/workspace/github/repositories/{owner}/{repo}/suggest")
+def workspace_suggest_github_file(
+    organization_id: UUID,
+    owner: str,
+    repo: str,
+    payload: WorkspaceSuggestionRequest,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+    llm: LLMClient | None = Depends(get_llm),
+) -> dict:
+    require_capability(conn, user, organization_id, Capability.MISSION_CREATE)
+    connector_service._validate_github_repo(owner, repo)
+    connector_service._validate_workspace_path(payload.path)
+    return workspace_service.suggest_file_update(
+        llm, path=payload.path, objective=payload.objective, current_content=payload.current_content
+    )
 
 
 @router.delete("/organizations/{organization_id}/connectors/{connection_id}", status_code=204)
