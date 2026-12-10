@@ -631,25 +631,57 @@ def _final_status(tasks: list[dict]) -> str:
 
 
 def _plain_summary(tasks: list[dict]) -> str:
-    lines = ["## Synthèse partielle", "", "La synthèse détaillée n'a pas pu être générée. Voici les éléments disponibles :"]
-    available = 0
+    """Repli lisible qui conserve les preuves et limites sans exposer les rôles internes."""
+    lines = [
+        "## Synthèse partielle",
+        "",
+        "La synthèse détaillée n'a pas pu être générée. Les éléments ci-dessous proviennent uniquement des résultats enregistrés.",
+    ]
+    findings: list[str] = []
+    risks: list[str] = []
+    missing: list[str] = []
+    sources: list[str] = []
+
+    def collect(target: list[str], values: Any) -> None:
+        if not isinstance(values, list):
+            return
+        for value in values:
+            if isinstance(value, str) and value.strip() and value.strip() not in target:
+                target.append(value.strip())
+
+    completed = 0
+    failed = 0
     for task in tasks:
-        output = task["output"] or {}
+        output = task.get("output") or {}
         result = output.get("draft") or output
-        details = []
-        summary = result.get("summary") if isinstance(result, dict) else None
-        if summary:
-            details.append(str(summary).strip())
-        if isinstance(result, dict):
-            details.extend(str(item).strip() for item in result.get("findings", []) if isinstance(item, str) and item.strip())
-        if task["status"] == "completed" and details:
-            available += 1
-            lines.extend(["", f"### {task['title']}", *[f"- {item}" for item in details[:8]]])
-    failures = [task for task in tasks if task["status"] == "failed"]
-    if failures:
-        lines.extend(["", "### Limites de l'analyse", f"- {len(failures)} étape(s) n'ont pas abouti ; les conclusions peuvent être incomplètes."])
-    if available == 0:
-        lines.extend(["", "Aucun résultat exploitable n'a pu être consolidé."])
+        if task.get("status") == "completed":
+            completed += 1
+            if isinstance(result, dict):
+                summary = result.get("summary")
+                if isinstance(summary, str) and summary.strip() and summary.strip() not in findings:
+                    findings.append(summary.strip())
+                collect(findings, result.get("findings"))
+                collect(risks, result.get("risks"))
+                collect(missing, result.get("missing_data"))
+                collect(sources, result.get("sources"))
+        elif task.get("status") == "failed":
+            failed += 1
+
+    if findings:
+        lines.extend(["", "### Constats", *[f"- {item}" for item in findings[:20]]])
+    else:
+        lines.extend(["", "Aucun constat exploitable n'a été enregistré."])
+
+    if risks:
+        lines.extend(["", "### Risques et réserves", *[f"- {item}" for item in risks[:12]]])
+    if missing:
+        lines.extend(["", "### Informations manquantes", *[f"- {item}" for item in missing[:12]]])
+    if sources:
+        lines.extend(["", "### Sources vérifiées", *[f"- {source}" for source in sources[:20]]])
+    if failed:
+        lines.extend(["", "### Limites de l'analyse", f"- {failed} étape(s) ont échoué ; les conclusions peuvent être incomplètes."])
+    if completed == 0:
+        lines.extend(["", "Aucune tâche n'a produit de résultat validé."])
     return "\n".join(lines)
 
 
