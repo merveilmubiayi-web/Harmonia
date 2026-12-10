@@ -285,3 +285,48 @@ export interface GitHubCodeProposal {
   tests: string[];
   risks: string[];
 }
+
+
+export interface GitHubBatchProposalFile {
+  path: string;
+  content: string;
+  summary: string;
+  expected_sha: string;
+}
+
+export interface GitHubBatchProposal {
+  summary: string;
+  files: GitHubBatchProposalFile[];
+  changes: string[];
+  tests: string[];
+  risks: string[];
+}
+
+export interface WorkspaceCodeDraft {
+  id: string;
+  organization_id: string;
+  created_by: string;
+  repository_owner: string;
+  repository_name: string;
+  base_branch: string;
+  base_sha: string;
+  objective: string;
+  files: GitHubBatchProposalFile[];
+  changes: string[];
+  tests: string[];
+  risks: string[];
+  validation_status: "not_started" | "queued" | "in_progress" | "success" | "failure" | "cancelled";
+  validation_run_id?: number | null;
+  validation_summary?: string | null;
+  committed_sha?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkspaceCodeValidation {
+  draft_id: string;
+  status: WorkspaceCodeDraft["validation_status"];
+  run: { id: number; url: string; sha: string } | null;
+  jobs: Array<{ name: string; status: string; conclusion: string | null; url: string | null }>;
+  logs: string;
+}

@@ -9,7 +9,7 @@ import { ApprovalsPanel } from "./ApprovalsPanel";
 import { MembersPanel } from "./MembersPanel";
 import { MissionsPanel } from "./MissionsPanel";
 import { SettingsPanel } from "./SettingsPanel";
-import { DevelopmentStudio } from "./DevelopmentStudio";
+import { DevelopmentStudioBatch } from "./DevelopmentStudioBatch";
 
 type Tab = "chat" | "approvals" | "members" | "missions" | "studio" | "settings";
 
@@ -178,7 +178,7 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
         {tab === "approvals" && <ApprovalsPanel orgId={org.id} onCountChange={setPendingCount} />}
         {tab === "members" && <MembersPanel orgId={org.id} />}
         {tab === "missions" && <MissionsPanel orgId={org.id} />}
-        {tab === "studio" && <DevelopmentStudio orgId={org.id} canCommit={org.role === "owner" || org.role === "admin" || org.role === "approver"} />}
+        {tab === "studio" && <DevelopmentStudioBatch orgId={org.id} canCommit={org.role === "owner" || org.role === "admin" || org.role === "approver"} />}
         {tab === "settings" && canManageOrg && (
           <SettingsPanel org={org} onOrgRenamed={(name) => setOrg((prev) => ({ ...prev, name }))} />
         )}

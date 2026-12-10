@@ -27,6 +27,9 @@ import type {
   GitHubWorkspaceCommit,
   GitHubCommitCheck,
   GitHubCodeProposal,
+  GitHubBatchProposal,
+  WorkspaceCodeDraft,
+  WorkspaceCodeValidation,
   OpportunityStatus,
 } from "./types";
 
