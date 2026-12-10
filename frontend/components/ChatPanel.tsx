@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { AgentActivity, ChatMessage, Conversation, Mission, MissionStatus, Task } from "@/lib/types";
 import { MessageInputBar } from "./MessageInputBar";
+import { MarkdownContent } from "./MarkdownContent";
 import { supabase } from "@/lib/supabase";
 
 interface ChatPanelProps {
@@ -407,7 +408,7 @@ function MessageBubble({ message }: { message: DisplayMessage }) {
           ATLAS
         </div>
       )}
-      <div style={{ whiteSpace: "pre-wrap", fontSize: 14.5 }}>{message.content}</div>
+      <div style={{ fontSize: 14.5 }}><MarkdownContent content={message.content} /></div>
       {message.attachments && message.attachments.length > 0 && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginTop: 9 }}>
           {message.attachments.map((attachment) => (
