@@ -222,6 +222,17 @@ def cancel_mission(
     return mission_service.cancel_mission(conn, organization_id=organization_id, mission_id=mission_id)
 
 
+@router.post("/organizations/{organization_id}/missions/{mission_id}/archive")
+def archive_mission(
+    organization_id: UUID,
+    mission_id: UUID,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    require_capability(conn, user, organization_id, Capability.MISSION_CREATE)
+    return mission_service.archive_mission(conn, organization_id=organization_id, mission_id=mission_id)
+
+
 @router.post("/organizations/{organization_id}/missions/{mission_id}/resume")
 def resume_mission(
     organization_id: UUID,
