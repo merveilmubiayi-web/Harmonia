@@ -14,7 +14,9 @@ def test_requested_specialists_are_registered_and_authorized():
 
 def test_keyword_planner_selects_coder_for_development_requests():
     plan = keyword_plan("Développe une nouvelle API pour cette application")
-    assert any(task.agent_key == "coder" for task in plan)
+    keys = {task.agent_key for task in plan}
+    assert "coder" in keys
+    assert "code_auditor" in keys
 
 
 def test_keyword_planner_selects_code_and_security_auditors():
