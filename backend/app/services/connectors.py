@@ -73,7 +73,8 @@ OAUTH = {
         "client": ("github_client_id", "github_client_secret"),
         "authorize": "https://github.com/login/oauth/authorize",
         "token": "https://github.com/login/oauth/access_token",
-        "scopes": ["read:user", "read:org"],
+        # repo grants repository content read/write; workflow is required for Actions workflow files.
+        "scopes": ["read:user", "read:org", "repo", "workflow"],
         "pkce": False,
     },
     "linkedin": {
@@ -107,6 +108,12 @@ def list_catalog() -> list[dict[str, Any]]:
         setup_note = None
         if item["provider"] == "linkedin":
             setup_note = f"Profil OpenID Connect uniquement. Callback : {_redirect_uri('linkedin')}. Configurez LINKEDIN_CLIENT_ID et LINKEDIN_CLIENT_SECRET dans Render ; les offres sont recherchées via le Web public."
+        if item["provider"] == "github":
+            setup_note = (f"Accès dépôts et workflows GitHub. Callback : {_redirect_uri('github')}. "
+                          "Configurez GITHUB_CLIENT_ID et GITHUB_CLIENT_SECRET dans Render. "
+                          "Autorisations demandées : read:user, read:org, repo et workflow. "
+                          "Le scope repo donne un accès étendu aux dépôts privés et publics du compte ; "
+                          "une GitHub App à permissions limitées par dépôt sera préférable avant ouverture à grande échelle.")
         catalog.append(dict(item, scopes=OAUTH[item["provider"]]["scopes"], configured=configured, setup_note=setup_note))
     return catalog
 
@@ -409,8 +416,27 @@ def _provider_search(provider: str, token: str, query: str) -> list[dict]:
             data = client.post("https://api.hubapi.com/crm/v3/objects/contacts/search", json={"query": q, "limit": 5, "properties": ["firstname", "lastname", "email", "company"]}).json()
             return [{"title": " ".join([x.get("properties", {}).get("firstname", ""), x.get("properties", {}).get("lastname", "")]).strip() or "Contact", "url": f"https://app.hubspot.com/contacts/{data.get('portalId','')}/record/0-1/{x.get('id')}", "excerpt": str(x.get("properties", {}))[:1200]} for x in data.get("results", [])]
         if provider == "github":
-            data = client.get("https://api.github.com/search/issues", params={"q": q, "per_page": 5, "sort": "updated"}).json()
-            return [{"title": x.get("title"), "url": x.get("html_url"), "excerpt": x.get("body", "")[:1200]} for x in data.get("items", [])]
+            found: list[dict] = []
+            # Read-only discovery: repositories, source files and issues.
+            repositories = client.get("https://api.github.com/search/repositories", params={"q": q, "per_page": 3, "sort": "updated"}).json()
+            found.extend({
+                "title": f"Dépôt : {x.get('full_name', 'repository')}",
+                "url": x.get("html_url"),
+                "excerpt": (x.get("description") or "Dépôt GitHub")[:1200],
+            } for x in repositories.get("items", []))
+            code = client.get("https://api.github.com/search/code", params={"q": q, "per_page": 5}).json()
+            found.extend({
+                "title": f"Code : {x.get('repository', {}).get('full_name', 'repository')}/{x.get('path', '')}",
+                "url": x.get("html_url"),
+                "excerpt": f"Fichier : {x.get('path', '')}",
+            } for x in code.get("items", []))
+            issues = client.get("https://api.github.com/search/issues", params={"q": q, "per_page": 3, "sort": "updated"}).json()
+            found.extend({
+                "title": x.get("title"),
+                "url": x.get("html_url"),
+                "excerpt": (x.get("body") or "")[:1200],
+            } for x in issues.get("items", []))
+            return found[:10]
     return []
 
 
@@ -475,7 +501,7 @@ def search_available_sources(conn: Connection, actor: AuthUser, organization_id:
             "slack": "search:read",
             "notion": "read_content",
             "hubspot": "crm.objects.contacts.read",
-            "github": "read:user",
+            "github": "repo",
         }.get(provider)
         if required and required not in (row["granted_scopes"] or []):
             continue
