@@ -183,6 +183,23 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
 
     # Do not send the private profile context appended to instruction to an external search provider.
     query = " ".join((task.get("title", "") + " " + search_query).split())[:1000]
+    query_lower = query.lower()
+    search_domains: list[str] = []
+    if "linkedin" in query_lower:
+        search_domains.append("linkedin.com")
+    if any(term in query_lower for term in ("freelance", "upwork", "fiverr", "freelancer", "malt")):
+        marketplace_domains = ["upwork.com", "freelancer.com", "fiverr.com", "malt.com", "peopleperhour.com", "contra.com"]
+        if "upwork" in query_lower:
+            search_domains.append("upwork.com")
+        elif "fiverr" in query_lower:
+            search_domains.append("fiverr.com")
+        elif "freelancer" in query_lower:
+            search_domains.append("freelancer.com")
+        elif "malt" in query_lower:
+            search_domains.append("malt.com")
+        else:
+            search_domains.extend(marketplace_domains)
+    search_domains = list(dict.fromkeys(search_domains))
     _activity(ctx, mission_id, task, f"{label} prépare une requête de recherche web.", "search_preparing")
     _activity(ctx, mission_id, task, f"{provider} lance la recherche sur le Web.", "search_started")
     try:
@@ -197,7 +214,7 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
                     "max_results": 6,
                     "include_answer": False,
                     "include_raw_content": False,
-                    "include_images": True,
+                    "include_images": True,\n                    "include_domains": search_domains,
                 },
                 timeout=25.0,
             )
@@ -208,7 +225,7 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
                 json={
                     "query": query,
                     "type": "auto",
-                    "numResults": 6,
+                    "numResults": 6,\n                    "includeDomains": search_domains,
                     "contents": {"text": {"maxCharacters": 2500}},
                 },
                 timeout=25.0,
