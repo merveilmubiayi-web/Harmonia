@@ -219,6 +219,7 @@ def test_workspace_lists_github_action_checks_without_exposing_credentials(monke
             "id": 123, "name": "Validate Harmonia integration", "status": "completed",
             "conclusion": "success", "html_url": "https://github.com/owner/repo/actions/runs/1",
             "started_at": "2026-12-10T10:00:00Z", "completed_at": "2026-12-10T10:01:00Z",
+            "output": {"title": "Tests failed", "summary": "1 assertion failed", "text": "Expected 200, got 500"},
         }]
     })
 
@@ -228,6 +229,8 @@ def test_workspace_lists_github_action_checks_without_exposing_credentials(monke
 
     assert checks[0]["name"] == "Validate Harmonia integration"
     assert checks[0]["conclusion"] == "success"
+    assert checks[0]["output_title"] == "Tests failed"
+    assert "Expected 200" in checks[0]["output_text"]
     assert "never-return-this-token" not in str(checks)
 
 
