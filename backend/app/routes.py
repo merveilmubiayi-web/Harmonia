@@ -358,6 +358,46 @@ def list_connector_connections(
     return connector_service.list_connections(conn, user, organization_id)
 
 
+# ----- atelier de développement GitHub (lecture seule à ce stade) -----
+
+@router.get("/organizations/{organization_id}/workspace/github/repositories")
+def workspace_github_repositories(
+    organization_id: UUID,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> list[dict]:
+    require_capability(conn, user, organization_id, Capability.MISSION_CREATE)
+    return connector_service.list_github_repositories(conn, user, organization_id)
+
+
+@router.get("/organizations/{organization_id}/workspace/github/repositories/{owner}/{repo}/files")
+def workspace_github_files(
+    organization_id: UUID,
+    owner: str,
+    repo: str,
+    path: str = Query(default="", max_length=1000),
+    ref: str | None = Query(default=None, max_length=120),
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> list[dict]:
+    require_capability(conn, user, organization_id, Capability.MISSION_CREATE)
+    return connector_service.list_github_repository_files(conn, user, organization_id, owner, repo, path, ref)
+
+
+@router.get("/organizations/{organization_id}/workspace/github/repositories/{owner}/{repo}/file")
+def workspace_github_file(
+    organization_id: UUID,
+    owner: str,
+    repo: str,
+    path: str = Query(..., min_length=1, max_length=1000),
+    ref: str | None = Query(default=None, max_length=120),
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    require_capability(conn, user, organization_id, Capability.MISSION_CREATE)
+    return connector_service.read_github_repository_file(conn, user, organization_id, owner, repo, path, ref)
+
+
 @router.delete("/organizations/{organization_id}/connectors/{connection_id}", status_code=204)
 def revoke_connector_connection(
     organization_id: UUID,
