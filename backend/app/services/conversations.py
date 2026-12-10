@@ -332,6 +332,14 @@ def post_message(
                 actor_role=membership.role, conversation_id=conversation_id,
                 objective=objective, llm=llm,
             )
+    except HTTPException as exc:
+        # Les conflits de concurrence (409) ne sont pas des pannes de mission.
+        if exc.status_code < 500:
+            raise
+        return _persist_execution_failure(
+            conn, actor, organization_id, conversation_id, objective, exc,
+            mission_id=paused_mission["id"] if paused_mission else None,
+        )
     except Exception as exc:
         return _persist_execution_failure(
             conn, actor, organization_id, conversation_id, objective, exc,
@@ -361,6 +369,18 @@ def resume_paused_mission(
         result = resume_mission_graph(
             conn, organization_id=organization_id, actor=actor,
             actor_role=membership.role, mission_id=mission_id, llm=llm,
+        )
+    except HTTPException as exc:
+        if exc.status_code < 500:
+            raise
+        mission = conn.execute(
+            "select conversation_id, objective from public.missions where id=%s and organization_id=%s",
+            (mission_id, organization_id),
+        ).fetchone()
+        return _persist_execution_failure(
+            conn, actor, organization_id,
+            mission["conversation_id"] if mission else None,
+            mission["objective"] if mission else "", exc, mission_id=mission_id,
         )
     except Exception as exc:
         mission = conn.execute(

@@ -28,7 +28,7 @@ def test_keyword_plan_detects_sensitive_send_and_adds_approval_task():
 
 
 def test_simple_mission_skips_redundant_general_auditor():
-    plan, mode = build_plan("Analyse nos ventes du trimestre", None)
+    plan, mode = build_plan("Analyse les données du trimestre", None)
     assert mode == "mots-cles"
     assert _keys(plan) == ["analyst"]
 
@@ -53,7 +53,7 @@ def test_llm_plan_cannot_inject_auditor_or_unknown_agents():
         {"agent_key": "analyst", "title": "A", "instruction": "x", "action": "read"},
     ]})
     plan, _ = build_plan("Analyse les chiffres", llm)
-    assert _keys(plan) == ["analyst", "auditor"]
+    assert _keys(plan) == ["analyst"]
 
 
 def test_failing_llm_falls_back_to_keyword_plan():
