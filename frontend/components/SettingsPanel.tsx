@@ -116,7 +116,7 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13.5, fontWeight: 600 }}>{item.name}</div>
                   <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 2 }}>
-                    {linked.length ? linked.map((c) => c.account_label || (c.scope === "organization" ? "Organisation" : "Compte personnel")).join(" · ") : item.category}
+                    {linked.length ? linked.map((c) => c.account_label || (c.scope === "organization" ? "Organisation" : "Compte personnel")).join(" · ") : item.setup_note || item.category}
                   </div>
                 </div>
                 {linkedForScope.length > 0 ? (
@@ -126,6 +126,8 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
                       <button key={c.id} type="button" className="btn btn-ghost" style={{ fontSize: 11 }} disabled={!!busy} onClick={() => revoke(c.id)}>Déconnecter</button>
                     ))}
                   </div>
+                ) : item.configured === false ? (
+                  <span title={item.setup_note || "Identifiants OAuth à configurer côté serveur"} style={{ fontSize: 11, color: "var(--text-faint)", whiteSpace: "nowrap" }}>À configurer</span>
                 ) : (
                   <button type="button" className="btn btn-primary" style={{ minWidth: 100 }} disabled={!!busy || (scope === "organization" && !canShare)} onClick={() => connect(item.provider)}>
                     {busy === item.provider ? "Connexion…" : "Connecter"}
