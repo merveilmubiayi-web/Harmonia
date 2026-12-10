@@ -595,3 +595,48 @@ def test_workspace_github_write_requires_explicit_confirmation(api, people):
         },
     )
     assert response.status_code == 422
+
+
+def test_simple_greeting_uses_atlas_conversation_only(api, people):
+    org_id, conv_id = _org_setup(api, people)
+    member_id, member_email = people["member"]
+    response = api.as_user(member_id, member_email).post(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages",
+        json={"content": "Dis-moi juste bonjour"},
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["mission"] is None
+    assert body["tasks"] == []
+    assert body["planner_mode"] == "conversation"
+    assert body["message"] == "Bonjour !"
+    assert api.llm_holder["llm"].calls == ["conversation"]
+    assert api.db.execute("select count(*) as total from public.missions").fetchone()["total"] == 0
+
+
+def test_explanatory_question_stays_in_atlas_conversation(api, people):
+    org_id, conv_id = _org_setup(api, people)
+    member_id, member_email = people["member"]
+    response = api.as_user(member_id, member_email).post(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages",
+        json={"content": "Peux-tu m'expliquer la différence entre un site web et une application ?"},
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["mission"] is None
+    assert api.llm_holder["llm"].calls == ["conversation"]
+    assert api.db.execute("select count(*) as total from public.missions").fetchone()["total"] == 0
+
+
+def test_commercial_document_analysis_creates_analyst_mission(api, people):
+    org_id, conv_id = _org_setup(api, people)
+    member_id, member_email = people["member"]
+    response = api.as_user(member_id, member_email).post(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages",
+        json={"content": "Analyse ce document commercial"},
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["mission"] is not None
+    assert "analyst" in [task["agent_key"] for task in body["tasks"]]
+    assert api.llm_holder["llm"].calls.count("analyst") == 1
+    assert "conversation" not in api.llm_holder["llm"].calls
