@@ -103,9 +103,9 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
       });
       setProposal(result);
       setEditedContent(result.updated_content);
-      setNotice("ATLAS a préparé une proposition. Rien n'a été écrit sur GitHub.");
+      setNotice("Codeur a préparé une proposition. Rien n'a été écrit sur GitHub.");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "ATLAS n'a pas pu préparer ce correctif.");
+      setError(err instanceof ApiError ? err.message : "Codeur n'a pas pu préparer ce correctif.");
     } finally {
       setSuggesting(false);
     }
@@ -243,11 +243,11 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
                   </div>
                   <textarea value={editedContent} onChange={(event) => setEditedContent(event.target.value)} spellCheck={false} style={{ ...controlStyle, minHeight: 320, resize: "vertical", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12, lineHeight: 1.55, whiteSpace: "pre", tabSize: 2 }} />
                   <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 11, color: "var(--text-muted)" }}>
-                    Demander à ATLAS une modification
+                    Demander à Codeur une modification
                     <textarea value={objective} onChange={(event) => setObjective(event.target.value)} rows={3} maxLength={4000} placeholder="Ex. Corrige la validation, conserve l'architecture existante et ajoute les tests nécessaires…" style={{ ...controlStyle, resize: "vertical" }} />
                   </label>
                   <button type="button" className="btn btn-ghost" disabled={!objective.trim() || suggesting} onClick={askAtlasForChange} style={{ alignSelf: "flex-start", fontSize: 12 }}>
-                    {suggesting ? "ATLAS prépare le correctif…" : "Demander une proposition à ATLAS"}
+                    {suggesting ? "Codeur prépare le correctif…" : "Demander une proposition à Codeur"}
                   </button>
                   {proposal && (
                     <div className="card" style={{ display: "flex", flexDirection: "column", gap: 7, fontSize: 12 }}>
