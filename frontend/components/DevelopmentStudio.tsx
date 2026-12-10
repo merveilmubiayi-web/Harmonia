@@ -164,7 +164,7 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
   return (
     <section style={{ height: "100%", minHeight: 0, overflowY: "auto", padding: 18, display: "flex", flexDirection: "column", gap: 14 }}>
       <header>
-        <div style={{ fontSize: 11, letterSpacing: 1.2, color: "var(--accent-strong)", fontWeight: 700 }}>ATELIER DE DÉVELOPPEMENT</div>
+        <div style={{ fontSize: 11, letterSpacing: 1.2, color: "var(--accent-strong)", fontWeight: 700 }}>ATELIER DU CODEUR</div>
         <h2 style={{ fontSize: 20, margin: "5px 0" }}>Travailler dans un dépôt existant</h2>
         <p style={{ fontSize: 13, color: "var(--text-muted)", margin: 0 }}>
           Parcourez les fichiers, modifiez leur contenu et examinez votre changement avant de le confirmer.
@@ -251,7 +251,7 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
                   </button>
                   {proposal && (
                     <div className="card" style={{ display: "flex", flexDirection: "column", gap: 7, fontSize: 12 }}>
-                      <strong>Proposition d’ATLAS</strong>
+                      <strong>Proposition de Codeur</strong>
                       <p style={{ margin: 0, color: "var(--text-muted)" }}>{proposal.summary}</p>
                       {!!proposal.changes.length && <div><strong>Changements</strong><ul>{proposal.changes.map((item, index) => <li key={index}>{item}</li>)}</ul></div>}
                       {!!proposal.tests.length && <div><strong>Tests à exécuter</strong><ul>{proposal.tests.map((item, index) => <li key={index}><code>{item}</code></li>)}</ul></div>}
