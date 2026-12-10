@@ -271,9 +271,27 @@ def list_missions(conn: Connection, organization_id: UUID, limit: int = 50) -> l
         """
         select id, conversation_id, title, status, created_by, created_at, updated_at
         from public.missions
-        where organization_id = %s
+        where organization_id = %s and archived_at is null
         order by created_at desc
         limit %s
         """,
         (organization_id, limit),
     ).fetchall()
+
+
+def archive_mission(conn: Connection, *, organization_id: UUID, mission_id: UUID) -> dict:
+    """Masque une mission terminée sans supprimer ses conversations, tâches ni résultats."""
+    row = conn.execute(
+        "select id, status from public.missions where id = %s and organization_id = %s for update",
+        (mission_id, organization_id),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Mission introuvable")
+    if row["status"] not in {"completed", "failed", "cancelled", "paused"}:
+        raise HTTPException(status_code=409, detail="Une mission active doit être arrêtée avant archivage.")
+    conn.execute(
+        "update public.missions set archived_at = now() where id = %s and organization_id = %s",
+        (mission_id, organization_id),
+    )
+    conn.commit()
+    return {"mission_id": mission_id, "archived": True}
