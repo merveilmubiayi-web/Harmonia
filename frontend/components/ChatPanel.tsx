@@ -426,7 +426,7 @@ function MessageBubble({ message, onDelete, onRate }: { message: DisplayMessage;
           <button type="button" onClick={() => { setRating(-1); onRate(-1); }} aria-label="Réponse à améliorer" aria-pressed={rating === -1} title="À améliorer" className="btn-ghost" style={{ border: 0, padding: "2px 4px", fontSize: 11, opacity: rating === -1 ? 1 : 0.65 }}>👎</button>
           {shareState && <span style={{ fontSize: 10, color: "var(--text-faint)" }}>{shareState}</span>}
         </>}
-        {isUser && !message.id.startsWith("local-") && <button type="button" onClick={onDelete} className="btn-ghost" title="Supprimer ce message" aria-label="Supprimer ce message" style={{ border: 0, padding: "2px 4px", fontSize: 10, color: "var(--text-faint)" }}>Supprimer</button>}
+        {!message.id.startsWith("local-") && <button type="button" onClick={onDelete} className="btn-ghost" title="Supprimer ce message" aria-label="Supprimer ce message" style={{ border: 0, padding: "2px 4px", fontSize: 10, color: "var(--text-faint)" }}>Supprimer</button>}
       </div>
       {message.attachments && message.attachments.length > 0 && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginTop: 9 }}>
