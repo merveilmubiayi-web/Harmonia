@@ -870,14 +870,21 @@ def resume_mission(
     llm: LLMClient | None,
 ) -> dict:
     mission = mission_db.lock_mission(conn, organization_id=organization_id, mission_id=mission_id)
-    if mission["status"] not in {"waiting_approval", "paused"}:
+    if mission["status"] not in {"waiting_approval", "paused", "running"}:
         raise HTTPException(status_code=409, detail="Cette mission n'est pas en pause et ne peut pas être reprise.")
 
     lock_acquired = False
-    if mission["status"] == "paused":
-        # Ne pas reprendre tant que l'ancien graphe n'a pas terminé son arrêt coopératif.
+    if mission["status"] in {"paused", "running"}:
+        # Pour une mission paused, on attend la fin de l'arrêt coopératif.
+        # Pour une mission running, le verrou libre prouve que le worker précédent
+        # a disparu : on peut récupérer les tâches orphelines après un crash.
         if not _try_execution_lock(conn, mission_id):
-            raise HTTPException(status_code=409, detail="L'arrêt est encore en cours. Réessayez dans quelques secondes.")
+            detail = (
+                "L'arrêt est encore en cours. Réessayez dans quelques secondes."
+                if mission["status"] == "paused"
+                else "Cette mission est toujours exécutée. Réessayez après la fin du traitement."
+            )
+            raise HTTPException(status_code=409, detail=detail)
         lock_acquired = True
     else:
         # Une approbation peut être cliquée dès que son événement Realtime arrive, avant
@@ -892,7 +899,7 @@ def resume_mission(
             raise HTTPException(status_code=409, detail="Cette mission a déjà été reprise ou terminée.")
 
     try:
-        if mission["status"] == "paused":
+        if mission["status"] in {"paused", "running"}:
             # Si le processus précédent a été tué, ses tâches 'running' sont orphelines.
             # Le verrou exclusif prouve qu'aucun agent vivant ne les exécute encore.
             mission_db.requeue_running_tasks(conn, mission_id=mission_id)
