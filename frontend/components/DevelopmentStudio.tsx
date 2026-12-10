@@ -88,6 +88,10 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
 
   async function askAtlasForChange() {
     if (!file || !selectedRepository || !objective.trim() || suggesting) return;
+    if (editedContent.length > 100_000) {
+      setError("Le contexte envoyé à ATLAS est limité à 100 Ko. Réduisez le fichier avant de demander une proposition.");
+      return;
+    }
     setSuggesting(true);
     setError(null);
     setNotice(null);
@@ -95,7 +99,7 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
       const result = await api.suggestGitHubFile(orgId, selectedRepository.owner, selectedRepository.name, {
         path: file.path,
         objective: objective.trim(),
-        current_content: file.content,
+        current_content: editedContent,
       });
       setProposal(result);
       setEditedContent(result.updated_content);
