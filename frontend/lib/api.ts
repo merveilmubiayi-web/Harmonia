@@ -21,6 +21,10 @@ import type {
   UserProfile,
   CVPreview,
   JobOpportunity,
+  GitHubRepository,
+  GitHubWorkspaceEntry,
+  GitHubWorkspaceFile,
+  GitHubWorkspaceCommit,
   OpportunityStatus,
 } from "./types";
 
@@ -220,6 +224,28 @@ export const api = {
 
   listConnectorCatalog: () => authedFetch<ConnectorCatalogItem[]>("/connectors/catalog"),
   listConnectorConnections: (orgId: string) => authedFetch<ConnectorConnection[]>(`/organizations/${orgId}/connectors`),
+  listGitHubRepositories: (orgId: string) =>
+    authedFetch<GitHubRepository[]>(`/organizations/${orgId}/workspace/github/repositories`),
+  listGitHubFiles: (orgId: string, owner: string, repo: string, path = "", ref?: string) => {
+    const params = new URLSearchParams({ path });
+    if (ref) params.set("ref", ref);
+    return authedFetch<GitHubWorkspaceEntry[]>(
+      `/organizations/${orgId}/workspace/github/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/files?${params.toString()}`
+    );
+  },
+  readGitHubFile: (orgId: string, owner: string, repo: string, path: string, ref?: string) => {
+    const params = new URLSearchParams({ path });
+    if (ref) params.set("ref", ref);
+    return authedFetch<GitHubWorkspaceFile>(
+      `/organizations/${orgId}/workspace/github/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/file?${params.toString()}`
+    );
+  },
+  commitGitHubFile: (orgId: string, owner: string, repo: string, payload: {
+    confirm: true; path: string; expected_sha: string; content: string; commit_message: string;
+  }) => authedFetch<GitHubWorkspaceCommit>(
+    `/organizations/${orgId}/workspace/github/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/file`,
+    { method: "PUT", body: JSON.stringify(payload) }
+  ),
   startConnectorOAuth: (orgId: string, provider: string, scope: "organization" | "personal") =>
     authedFetch<{ authorization_url: string; provider: string; scope: string }>(
       `/organizations/${orgId}/connectors/${provider}/oauth/start?scope=${scope}`,
