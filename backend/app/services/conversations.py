@@ -13,6 +13,7 @@ from app.orchestrator.graph import resume_mission as resume_mission_graph, start
 from app.permissions import Capability
 from app.schemas import MessageAttachment
 from app.services.attachments import extract_attachment_text
+from app.services import missions as mission_db
 
 
 def _get_conversation(conn: Connection, organization_id: UUID, conversation_id: UUID) -> dict:
