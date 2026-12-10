@@ -76,6 +76,13 @@ OAUTH = {
         "scopes": ["read:user", "read:org"],
         "pkce": False,
     },
+    "linkedin": {
+        "client": ("linkedin_client_id", "linkedin_client_secret"),
+        "authorize": "https://www.linkedin.com/oauth/v2/authorization",
+        "token": "https://www.linkedin.com/oauth/v2/accessToken",
+        "scopes": ["openid", "profile", "email"],
+        "pkce": False,
+    },
 }
 
 CONNECTORS = (
@@ -87,6 +94,7 @@ CONNECTORS = (
     {"provider": "notion", "name": "Notion", "category": "knowledge", "actions": ["search", "read"]},
     {"provider": "hubspot", "name": "HubSpot", "category": "crm", "actions": ["search", "read"]},
     {"provider": "github", "name": "GitHub", "category": "development", "actions": ["search", "read"]},
+    {"provider": "linkedin", "name": "LinkedIn", "category": "professional_network", "actions": ["profile"]},
 )
 
 
@@ -280,6 +288,7 @@ async def finish_oauth(conn: Connection, provider: str, code: str, state: str) -
             "microsoft_365": "https://graph.microsoft.com/v1.0/me",
             "slack": "https://slack.com/api/auth.test",
             "github": "https://api.github.com/user",
+            "linkedin": "https://api.linkedin.com/v2/userinfo",
         }.get(provider)
         if profile_url:
             async with httpx.AsyncClient(timeout=15) as client:
