@@ -379,3 +379,68 @@ def test_terminal_mission_can_be_archived_without_deleting_conversation(api, peo
     assert member.get(f"/api/v1/organizations/{org_id}/missions").json() == []
     assert member.get(f"/api/v1/organizations/{org_id}/missions/{mission_id}").status_code == 200
     assert member.get(f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages").status_code == 200
+
+
+# ----- gestion des conversations et retours utilisateur -----
+
+def test_member_can_archive_restore_and_delete_own_conversation(api, people):
+    org_id, conv_id = _org_setup(api, people)
+    member_id, member_email = people["member"]
+    member = api.as_user(member_id, member_email)
+    archived = member.post(f"/api/v1/organizations/{org_id}/conversations/{conv_id}/archive")
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["archived"] is True
+    assert member.get(f"/api/v1/organizations/{org_id}/conversations").json() == []
+    restored = member.post(f"/api/v1/organizations/{org_id}/conversations/{conv_id}/restore")
+    assert restored.status_code == 200, restored.text
+    assert len(member.get(f"/api/v1/organizations/{org_id}/conversations").json()) == 1
+    deleted = member.client.delete(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}",
+        headers=member.headers,
+    )
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["deleted"] is True
+
+
+def test_user_can_rate_atlas_answer_and_change_rating(api, people):
+    org_id, conv_id = _org_setup(api, people)
+    member_id, member_email = people["member"]
+    member = api.as_user(member_id, member_email)
+    created = member.post(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages",
+        json={"content": "Fais une analyse de données"},
+    )
+    assert created.status_code == 201, created.text
+    messages = member.get(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages"
+    ).json()
+    answer = next(message for message in messages if message["role"] == "assistant")
+    url = f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages/{answer['id']}/feedback"
+    positive = member.client.put(url, json={"rating": 1}, headers=member.headers)
+    assert positive.status_code == 200, positive.text
+    assert positive.json()["rating"] == 1
+    negative = member.client.put(url, json={"rating": -1}, headers=member.headers)
+    assert negative.status_code == 200, negative.text
+    assert negative.json()["rating"] == -1
+    count = api.db.execute("select count(*) as total from public.message_feedback").fetchone()["total"]
+    assert count == 1
+
+
+def test_user_cannot_rate_their_own_message(api, people):
+    org_id, conv_id = _org_setup(api, people)
+    member_id, member_email = people["member"]
+    member = api.as_user(member_id, member_email)
+    created = member.post(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages",
+        json={"content": "Bonjour"},
+    )
+    assert created.status_code == 201, created.text
+    user_message = member.get(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages"
+    ).json()[0]
+    response = member.client.put(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages/{user_message['id']}/feedback",
+        json={"rating": 1},
+        headers=member.headers,
+    )
+    assert response.status_code == 422
