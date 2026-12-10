@@ -444,3 +444,88 @@ def test_user_cannot_rate_their_own_message(api, people):
         headers=member.headers,
     )
     assert response.status_code == 422
+
+def test_member_can_delete_own_message_and_history_refreshes(api, people):
+    org_id, conv_id = _org_setup(api, people)
+    member_id, member_email = people["member"]
+    member = api.as_user(member_id, member_email)
+    created = member.post(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages",
+        json={"content": "Message à supprimer"},
+    )
+    assert created.status_code == 201, created.text
+    messages_url = f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages"
+    user_message = next(m for m in member.get(messages_url).json() if m["role"] == "user")
+    delete_url = f"{messages_url}/{user_message['id']}"
+    deleted = member.client.delete(delete_url, headers=member.headers)
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["deleted"] is True
+    assert all(m["id"] != user_message["id"] for m in member.get(messages_url).json())
+    assert member.client.delete(delete_url, headers=member.headers).status_code == 404
+
+
+def test_member_cannot_delete_message_from_another_members_conversation(api, people):
+    org_id = _create_org(api, people)
+    _add(api, people, org_id, "member", "member")
+    owner_id, owner_email = people["owner"]
+    member_id, member_email = people["member"]
+    owner = api.as_user(owner_id, owner_email)
+    member = api.as_user(member_id, member_email)
+    conv_id = _conversation(api, people, org_id, key="owner")
+    created = owner.post(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages",
+        json={"content": "Message du propriétaire"},
+    )
+    assert created.status_code == 201, created.text
+    messages_url = f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages"
+    user_message = next(m for m in owner.get(messages_url).json() if m["role"] == "user")
+    response = member.client.delete(
+        f"{messages_url}/{user_message['id']}", headers=member.headers
+    )
+    assert response.status_code == 403
+    assert any(m["id"] == user_message["id"] for m in owner.get(messages_url).json())
+
+
+def test_outsider_cannot_delete_conversation_or_message(api, people):
+    org_id, conv_id = _org_setup(api, people)
+    member_id, member_email = people["member"]
+    member = api.as_user(member_id, member_email)
+    created = member.post(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages",
+        json={"content": "Message privé"},
+    )
+    assert created.status_code == 201, created.text
+    messages = member.get(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages"
+    ).json()
+    user_message = next(m for m in messages if m["role"] == "user")
+    outsider_id, outsider_email = people["outsider"]
+    outsider = api.as_user(outsider_id, outsider_email)
+    assert outsider.client.delete(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}",
+        headers=outsider.headers,
+    ).status_code == 404
+    assert outsider.client.delete(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages/{user_message['id']}",
+        headers=outsider.headers,
+    ).status_code == 404
+
+
+def test_conversation_with_pending_approval_cannot_be_deleted(api, people):
+    org_id, conv_id = _org_setup(api, people)
+    member_id, member_email = people["member"]
+    member = api.as_user(member_id, member_email)
+    created = member.post(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages",
+        json={"content": "Envoie un email de prospection"},
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["mission"]["status"] == "waiting_approval"
+    response = member.client.delete(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}",
+        headers=member.headers,
+    )
+    assert response.status_code == 409
+    assert member.get(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages"
+    ).status_code == 200
