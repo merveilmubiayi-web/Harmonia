@@ -565,6 +565,9 @@ def list_github_commit_checks(
         "html_url": item.get("html_url"),
         "started_at": item.get("started_at"),
         "completed_at": item.get("completed_at"),
+        "output_title": ((item.get("output") or {}).get("title") or "")[:500],
+        "output_summary": ((item.get("output") or {}).get("summary") or "")[:6000],
+        "output_text": ((item.get("output") or {}).get("text") or "")[:6000],
     } for item in checks[:50] if isinstance(item, dict)]
 
 
