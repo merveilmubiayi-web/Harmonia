@@ -279,6 +279,24 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
         return instruction + f"\n\nLa recherche web {provider} est temporairement indisponible. Ne prétends pas avoir consulté de sources externes.", []
 
 
+def _trusted_visual_candidates(instruction: str) -> list[dict]:
+    """Ne conserve que les images réellement retournées par le fournisseur de recherche."""
+    if "IMAGES CANDIDATES" not in instruction:
+        return []
+    section = instruction.split("IMAGES CANDIDATES", 1)[1].split("Cite les URL exactes", 1)[0]
+    start, end = section.find("["), section.rfind("]")
+    if start < 0 or end < start:
+        return []
+    try:
+        candidates = json.loads(section[start:end + 1])
+    except (TypeError, ValueError):
+        return []
+    trusted = []
+    for item in candidates if isinstance(candidates, list) else []:
+        if isinstance(item, dict) and isinstance(item.get("url"), str) and item["url"].startswith("https://"):
+            trusted.append({key: item[key] for key in ("url", "caption", "source_url") if isinstance(item.get(key), str)})
+    return trusted[:6]
+
 def _agent_result_payload(output: dict) -> dict:
     """Ne transmet pas le journal d'interface comme contenu métier au prochain agent."""
     return {key: value for key, value in output.items() if key != "activity"}
@@ -524,6 +542,8 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
                 return {"paused": True}
             continue
         output, error = _call_agent(ctx, task["agent_key"], instruction, previous, original_objective)
+        if output is not None and task["agent_key"] == "research":
+            output = output.model_copy(update={"visuals": _trusted_visual_candidates(instruction)})
         # L'appel IA en cours n'est pas interruptible par le client HTTP synchrone ;
         # on vérifie immédiatement le drapeau d'annulation avant toute étape suivante.
         if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "paused":
