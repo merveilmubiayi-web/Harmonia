@@ -317,7 +317,7 @@ def post_message(
 
     objective = (
         clean_content
-        + ("\\n\\n" + "\\n\\n".join(attachment_context) if attachment_context else "")
+        + ("\n\n" + "\n\n".join(attachment_context) if attachment_context else "")
     )
     try:
         if paused_mission:
