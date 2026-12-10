@@ -21,6 +21,7 @@ from app.schemas import (
     MemberAdd,
     MemberUpdate,
     MessageCreate,
+    MessageFeedback,
     OrganizationCreate,
     OrganizationUpdate,
     ProfileUpdate,
@@ -197,6 +198,11 @@ def list_messages(
 @router.delete("/organizations/{organization_id}/conversations/{conversation_id}/messages/{message_id}")
 def delete_message(organization_id: UUID, conversation_id: UUID, message_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> dict:
     return conversation_service.delete_message(conn, user, organization_id, conversation_id, message_id)
+
+
+@router.put("/organizations/{organization_id}/conversations/{conversation_id}/messages/{message_id}/feedback")
+def rate_message(organization_id: UUID, conversation_id: UUID, message_id: UUID, payload: MessageFeedback, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> dict:
+    return conversation_service.rate_message(conn, user, organization_id, conversation_id, message_id, payload.rating)
 
 
 @router.post("/organizations/{organization_id}/conversations/{conversation_id}/messages", status_code=201)
