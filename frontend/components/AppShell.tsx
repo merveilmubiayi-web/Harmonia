@@ -14,6 +14,7 @@ import { MembersPanel } from "./MembersPanel";
 import { MissionsPanel } from "./MissionsPanel";
 import { OpportunitiesPanel } from "./OpportunitiesPanel";
 import { SettingsPanel } from "./SettingsPanel";
+import { DevelopmentStudio } from "./DevelopmentStudio";
 import { SpeakerIcon } from "./icons/Icons";
 
 type View = DrawerView | "chat";
@@ -198,6 +199,8 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
         return { mode: "back" as const, onAction: goBack, title: "Missions" };
       case "opportunities":
         return { mode: "back" as const, onAction: goBack, title: "Opportunités" };
+      case "studio":
+        return { mode: "back" as const, onAction: goBack, title: "Codeur", subtitle: "Atelier de développement" };
       case "settings":
         return { mode: "back" as const, onAction: goBack, title: "Paramètres" };
     }
@@ -238,6 +241,7 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
         {view === "members" && <MembersPanel orgId={org.id} />}
         {view === "missions" && <MissionsPanel orgId={org.id} onMissionArchived={refreshMissions} />}
         {view === "opportunities" && <OpportunitiesPanel />}
+        {view === "studio" && <DevelopmentStudio orgId={org.id} canCommit={org.role === "owner" || org.role === "admin" || org.role === "approver"} />}
         {view === "settings" && canManageOrg && (
           <SettingsPanel org={org} onOrgRenamed={(name) => setOrg((prev) => ({ ...prev, name }))} />
         )}
