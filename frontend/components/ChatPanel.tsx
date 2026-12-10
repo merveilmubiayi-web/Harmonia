@@ -355,7 +355,7 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
           messages.map((m) => <MessageBubble key={m.id} message={m} onDelete={async () => { if (!confirm("Supprimer ce message ?")) return; try { const deleted = await api.deleteMessage(orgId, conversation.id, m.id); if (deleted.attachment_paths.length) await supabase.storage.from("harmonia-attachments").remove(deleted.attachment_paths); setMessages((prev) => (prev || []).filter((item) => item.id !== m.id)); } catch (err) { setError(err instanceof ApiError ? err.message : "Suppression impossible."); } }} onRate={async (rating) => { try { await api.rateMessage(orgId, conversation.id, m.id, rating); } catch (err) { setError(err instanceof ApiError ? err.message : "Évaluation impossible."); } }} />)
         )}
 
-        {missionView && missionView.mission.status !== "completed" && (
+        {missionView && ["queued", "running", "waiting_approval", "paused"].includes(missionView.mission.status) && (
           <MissionCard
             view={missionView}
             decidingApprovalId={decidingApprovalId}
