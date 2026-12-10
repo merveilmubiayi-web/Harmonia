@@ -25,11 +25,13 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
   const [pendingCount, setPendingCount] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [conversationMenu, setConversationMenu] = useState<string | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const longPressTriggered = useRef(false);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  async function refreshConversations(selectAfter?: string) {
+  async function refreshConversations(selectAfter?: string, archived = showArchived) {
     try {
-      const list = await api.listConversations(org.id);
+      const list = await api.listConversations(org.id, archived);
       setConversations(list);
       if (selectAfter) {
         setSelectedId(selectAfter);
@@ -106,7 +108,8 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
 
         {tab === "chat" && (
           <div style={{ flex: 1, overflowY: "auto", padding: "0 12px 12px", display: "flex", flexDirection: "column", gap: 4 }}>
-            <form onSubmit={handleNewConversation} style={{ display: "flex", gap: 6, padding: "4px 0 10px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 0 8px" }}><button type="button" className="btn-ghost" style={{ fontSize: 11.5 }} onClick={async () => { const next = !showArchived; setShowArchived(next); setConversationMenu(null); await refreshConversations(undefined, next); }}>{showArchived ? "← Conversations actives" : "Conversations archivées"}</button></div>
+            {!showArchived && <form onSubmit={handleNewConversation} style={{ display: "flex", gap: 6, padding: "4px 0 10px" }}>
               <input
                 placeholder="Nouvelle conversation…"
                 value={newTitle}
@@ -123,14 +126,14 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
               <button type="submit" className="btn" style={{ fontSize: 13, padding: "8px 10px" }}>
                 +
               </button>
-            </form>
+            </form>}
             {conversations === null ? (
               <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Chargement…</p>
             ) : (
               conversations.map((c) => (
-                <div key={c.id} style={{ position: "relative" }} onContextMenu={(event) => { event.preventDefault(); setConversationMenu(c.id); }} onTouchStart={() => { longPressTimer.current = setTimeout(() => setConversationMenu(c.id), 550); }} onTouchEnd={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }} onTouchMove={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }}>
+                <div key={c.id} style={{ position: "relative" }} onContextMenu={(event) => { event.preventDefault(); setConversationMenu(c.id); }} onTouchStart={() => { longPressTriggered.current = false; longPressTimer.current = setTimeout(() => { longPressTriggered.current = true; setConversationMenu(c.id); }, 550); }} onTouchEnd={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }} onTouchMove={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }}>
                 <button
-                  onClick={() => { setSelectedId(c.id); setConversationMenu(null); }}
+                  onClick={() => { if (longPressTriggered.current) { longPressTriggered.current = false; return; } setSelectedId(c.id); setConversationMenu(null); }}
                   className="btn-ghost"
                   style={{
                     textAlign: "left",
@@ -145,7 +148,7 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
                   {c.title}
                 </button>
                 {conversationMenu === c.id && <div style={{ display: "flex", gap: 5, padding: "4px 6px" }}>
-                  <button type="button" className="btn-ghost" style={{ fontSize: 11, padding: "5px 7px" }} onClick={async () => { try { await api.archiveConversation(org.id, c.id); setConversations((prev) => (prev || []).filter((item) => item.id !== c.id)); if (selectedId === c.id) setSelectedId(null); setConversationMenu(null); } catch (err) { setError(err instanceof ApiError ? err.message : "Archivage impossible."); } }}>Archiver</button>
+                  <button type="button" className="btn-ghost" style={{ fontSize: 11, padding: "5px 7px" }} onClick={async () => { try { if (showArchived) await api.restoreConversation(org.id, c.id); else await api.archiveConversation(org.id, c.id); setConversations((prev) => (prev || []).filter((item) => item.id !== c.id)); if (selectedId === c.id) setSelectedId(null); setConversationMenu(null); } catch (err) { setError(err instanceof ApiError ? err.message : "Archivage impossible."); } }}>{showArchived ? "Restaurer" : "Archiver"}</button>
                   <button type="button" className="btn-ghost" style={{ fontSize: 11, padding: "5px 7px", color: "var(--danger)" }} onClick={async () => { if (!confirm("Supprimer définitivement cette conversation et ses messages ?")) return; try { await api.deleteConversation(org.id, c.id); setConversations((prev) => (prev || []).filter((item) => item.id !== c.id)); if (selectedId === c.id) setSelectedId(null); setConversationMenu(null); } catch (err) { setError(err instanceof ApiError ? err.message : "Suppression impossible."); } }}>Supprimer</button>
                   <button type="button" className="btn-ghost" style={{ fontSize: 11, padding: "5px 7px" }} onClick={() => setConversationMenu(null)}>Fermer</button>
                 </div>}
