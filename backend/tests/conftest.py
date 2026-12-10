@@ -153,6 +153,9 @@ class _Bound:
     def patch(self, url, json=None):
         return self.client.patch(url, json=json, headers=self.headers)
 
+    def put(self, url, json=None):
+        return self.client.put(url, json=json, headers=self.headers)
+
 
 @pytest.fixture
 def api(db):
