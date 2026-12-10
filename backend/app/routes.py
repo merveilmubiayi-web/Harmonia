@@ -417,6 +417,19 @@ def workspace_commit_github_file(
     )
 
 
+@router.get("/organizations/{organization_id}/workspace/github/repositories/{owner}/{repo}/commits/{commit_sha}/checks")
+def workspace_github_commit_checks(
+    organization_id: UUID,
+    owner: str,
+    repo: str,
+    commit_sha: str,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> list[dict]:
+    require_capability(conn, user, organization_id, Capability.MISSION_CREATE)
+    return connector_service.list_github_commit_checks(conn, user, organization_id, owner, repo, commit_sha)
+
+
 @router.delete("/organizations/{organization_id}/connectors/{connection_id}", status_code=204)
 def revoke_connector_connection(
     organization_id: UUID,
