@@ -1,8 +1,4 @@
-"""Règles d'autorisation pures, sans accès à la base.
-
-Ces règles sont appliquées par le serveur à chaque requête et à chaque tâche.
-Elles complètent les politiques RLS PostgreSQL, qui protègent les accès directs.
-"""
+"""Règles d'autorisation pures, sans accès à la base."""
 
 from enum import StrEnum
 
@@ -29,27 +25,12 @@ class Capability(StrEnum):
 ROLE_CAPABILITIES: dict[Role, frozenset[Capability]] = {
     Role.OWNER: frozenset(Capability),
     Role.ADMIN: frozenset({
-        Capability.ORG_UPDATE,
-        Capability.MEMBERS_READ,
-        Capability.MEMBERS_MANAGE,
-        Capability.MISSION_CREATE,
-        Capability.MISSION_READ,
-        Capability.APPROVAL_DECIDE,
-        Capability.AUDIT_READ,
-        Capability.INTEGRATIONS_READ,
-        Capability.INTEGRATIONS_MANAGE,
+        Capability.ORG_UPDATE, Capability.MEMBERS_READ, Capability.MEMBERS_MANAGE,
+        Capability.MISSION_CREATE, Capability.MISSION_READ, Capability.APPROVAL_DECIDE,
+        Capability.AUDIT_READ, Capability.INTEGRATIONS_READ, Capability.INTEGRATIONS_MANAGE,
     }),
-    Role.APPROVER: frozenset({
-        Capability.MEMBERS_READ,
-        Capability.MISSION_CREATE,
-        Capability.MISSION_READ,
-        Capability.APPROVAL_DECIDE,
-    }),
-    Role.MEMBER: frozenset({
-        Capability.MEMBERS_READ,
-        Capability.MISSION_CREATE,
-        Capability.MISSION_READ,
-    }),
+    Role.APPROVER: frozenset({Capability.MEMBERS_READ, Capability.MISSION_CREATE, Capability.MISSION_READ, Capability.APPROVAL_DECIDE}),
+    Role.MEMBER: frozenset({Capability.MEMBERS_READ, Capability.MISSION_CREATE, Capability.MISSION_READ}),
 }
 
 
@@ -58,30 +39,22 @@ def has_capability(role: Role, capability: Capability) -> bool:
 
 
 def can_manage_member(actor: Role, target: Role) -> bool:
-    """Un administrateur ne peut pas modifier un propriétaire."""
     if not has_capability(actor, Capability.MEMBERS_MANAGE):
         return False
-    if actor is Role.OWNER:
-        return True
-    return target is not Role.OWNER
+    return actor is Role.OWNER or target is not Role.OWNER
 
 
 def can_assign_role(actor: Role, new_role: Role) -> bool:
-    """Seul un propriétaire peut attribuer le rôle propriétaire."""
     if not has_capability(actor, Capability.MEMBERS_MANAGE):
         return False
-    if actor is Role.OWNER:
-        return True
-    return new_role is not Role.OWNER
+    return actor is Role.OWNER or new_role is not Role.OWNER
 
 
-# Agents que chaque rôle peut mobiliser directement. L'auditeur est interne :
-# ATLAS le lance toujours, en dernier, sur les résultats des autres agents.
+# ATLAS garde le contrôle général interne ; les spécialistes restent accessibles selon les rôles.
 AGENT_PERMISSIONS: dict[str, frozenset[Role]] = {
-    "research": frozenset(Role),
-    "business": frozenset(Role),
-    "analyst": frozenset(Role),
-    "support": frozenset(Role),
+    "research": frozenset(Role), "business": frozenset(Role), "analyst": frozenset(Role),
+    "support": frozenset(Role), "coder": frozenset(Role), "code_auditor": frozenset(Role),
+    "legal_advisor": frozenset(Role), "security_auditor": frozenset(Role),
 }
 INTERNAL_AGENTS = frozenset({"auditor"})
 
@@ -93,10 +66,8 @@ def can_use_agent(role: Role, agent_key: str) -> bool:
     return allowed is not None and role in allowed
 
 
-# Actions qui ne modifient rien à l'extérieur. Tout le reste exige une approbation.
 NON_SENSITIVE_ACTIONS = frozenset({"read", "draft"})
 
 
 def requires_approval(action: str) -> bool:
-    """Échec fermé : une action inconnue est traitée comme sensible."""
     return action not in NON_SENSITIVE_ACTIONS
