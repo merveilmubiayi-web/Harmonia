@@ -5,7 +5,7 @@ import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from uuid import UUID
 
 import httpx
@@ -373,6 +373,133 @@ def revoke_connection(conn: Connection, actor: AuthUser, organization_id: UUID, 
         "provider": row["provider"], "scope": row["scope"], "connection_id": str(connection_id)
     })
     conn.commit()
+
+
+def _github_workspace_token(conn: Connection, actor: AuthUser, organization_id: UUID) -> str:
+    """Récupère le jeton GitHub d'une connexion autorisée sans jamais l'exposer au client."""
+    if get_active_membership(conn, actor.id, organization_id) is None:
+        raise HTTPException(status_code=404, detail="Organisation introuvable")
+    row = conn.execute(
+        """select c.id, c.granted_scopes, cr.access_token_ciphertext
+           from public.connector_connections c
+           join public.connector_credentials cr on cr.connection_id=c.id
+           where c.organization_id=%s and c.provider='github' and c.status='connected'
+             and (c.scope='organization' or c.owner_user_id=%s)
+           order by case when c.scope='personal' then 0 else 1 end
+           limit 1""",
+        (organization_id, actor.id),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=409, detail="Connectez d'abord GitHub dans les connecteurs de Harmonia.")
+    if "repo" not in (row["granted_scopes"] or []):
+        raise HTTPException(status_code=403, detail="La connexion GitHub ne possède pas l'autorisation de lecture des dépôts.")
+    try:
+        return decrypt_token(bytes(row["access_token_ciphertext"]), associated_data=str(row["id"]).encode())
+    except Exception:
+        raise HTTPException(status_code=503, detail="Impossible de déchiffrer la connexion GitHub. Vérifiez la clé de chiffrement.") from None
+
+
+def _github_api_get(token: str, path: str, params: dict | None = None) -> Any:
+    """Appel GitHub borné, vers l'API officielle uniquement."""
+    try:
+        with httpx.Client(timeout=18, headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }) as client:
+            response = client.get(f"https://api.github.com{path}", params=params)
+        if response.status_code == 404:
+            raise HTTPException(status_code=404, detail="Dépôt ou fichier introuvable, ou accès GitHub insuffisant.")
+        if response.status_code in {401, 403}:
+            raise HTTPException(status_code=403, detail="GitHub a refusé l'accès. Vérifiez les autorisations du connecteur.")
+        response.raise_for_status()
+        return response.json()
+    except HTTPException:
+        raise
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="GitHub est momentanément inaccessible. Réessayez plus tard.") from None
+
+
+def _validate_github_repo(owner: str, repo: str) -> None:
+    import re
+    if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?", owner):
+        raise HTTPException(status_code=422, detail="Propriétaire GitHub invalide.")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", repo) or repo in {".", ".."}:
+        raise HTTPException(status_code=422, detail="Nom de dépôt GitHub invalide.")
+
+
+def list_github_repositories(conn: Connection, actor: AuthUser, organization_id: UUID) -> list[dict]:
+    token = _github_workspace_token(conn, actor, organization_id)
+    data = _github_api_get(token, "/user/repos", {
+        "sort": "updated", "direction": "desc", "per_page": 30,
+        "affiliation": "owner,collaborator,organization_member",
+    })
+    return [{
+        "id": item.get("id"),
+        "full_name": item.get("full_name"),
+        "name": item.get("name"),
+        "owner": item.get("owner", {}).get("login"),
+        "private": bool(item.get("private")),
+        "default_branch": item.get("default_branch") or "main",
+        "description": (item.get("description") or "")[:500],
+        "html_url": item.get("html_url"),
+        "updated_at": item.get("updated_at"),
+    } for item in data[:30] if isinstance(item, dict)]
+
+
+def list_github_repository_files(
+    conn: Connection, actor: AuthUser, organization_id: UUID, owner: str, repo: str, path: str = "", ref: str | None = None
+) -> list[dict]:
+    _validate_github_repo(owner, repo)
+    if len(path) > 1000 or path.startswith("/") or any(part in {".", ".."} for part in path.split("/")):
+        raise HTTPException(status_code=422, detail="Chemin de fichier invalide.")
+    token = _github_workspace_token(conn, actor, organization_id)
+    params = {"ref": ref[:120]} if ref else None
+    encoded_path = quote(path, safe="/") if path else ""
+    data = _github_api_get(token, f"/repos/{owner}/{repo}/contents/{encoded_path}", params)
+    if isinstance(data, dict):
+        data = [data]
+    if not isinstance(data, list):
+        raise HTTPException(status_code=502, detail="GitHub a retourné un contenu inattendu.")
+    return [{
+        "name": item.get("name"),
+        "path": item.get("path"),
+        "type": item.get("type"),
+        "size": item.get("size", 0),
+        "sha": item.get("sha"),
+        "html_url": item.get("html_url"),
+    } for item in data[:100] if isinstance(item, dict) and item.get("type") in {"file", "dir"}]
+
+
+def read_github_repository_file(
+    conn: Connection, actor: AuthUser, organization_id: UUID, owner: str, repo: str, path: str, ref: str | None = None
+) -> dict:
+    _validate_github_repo(owner, repo)
+    if not path or len(path) > 1000 or path.startswith("/") or any(part in {".", ".."} for part in path.split("/")):
+        raise HTTPException(status_code=422, detail="Chemin de fichier invalide.")
+    token = _github_workspace_token(conn, actor, organization_id)
+    params = {"ref": ref[:120]} if ref else None
+    encoded_path = quote(path, safe="/")
+    data = _github_api_get(token, f"/repos/{owner}/{repo}/contents/{encoded_path}", params)
+    if not isinstance(data, dict) or data.get("type") != "file":
+        raise HTTPException(status_code=422, detail="Ce chemin ne désigne pas un fichier.")
+    if int(data.get("size") or 0) > 1_000_000:
+        raise HTTPException(status_code=413, detail="Fichier trop volumineux pour l'atelier (maximum 1 Mo).")
+    if data.get("encoding") != "base64" or not isinstance(data.get("content"), str):
+        raise HTTPException(status_code=415, detail="Format de fichier non pris en charge dans l'atelier.")
+    try:
+        content = base64.b64decode(data["content"], validate=False).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        raise HTTPException(status_code=415, detail="Ce fichier n'est pas un texte UTF-8 lisible.") from None
+    return {
+        "name": data.get("name"),
+        "path": data.get("path"),
+        "sha": data.get("sha"),
+        "size": data.get("size", 0),
+        "html_url": data.get("html_url"),
+        "content": content[:1_000_000],
+        "truncated": len(content) > 1_000_000,
+    }
 
 
 def _provider_search(provider: str, token: str, query: str) -> list[dict]:
