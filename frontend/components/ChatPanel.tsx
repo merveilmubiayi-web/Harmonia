@@ -390,7 +390,7 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
 }
 
 function MessageBubble({ message, onDelete, onRate }: { message: DisplayMessage; onDelete: () => void; onRate: (rating: 1 | -1) => void }) {
-  const [rating, setRating] = useState<1 | -1 | null>(null);
+  const [rating, setRating] = useState<1 | -1 | null>(message.my_rating === 1 || message.my_rating === -1 ? message.my_rating : null);
   const [shareState, setShareState] = useState("");
   async function shareAnswer() {
     try {
