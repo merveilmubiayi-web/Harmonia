@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { useAuth } from "./providers";
 import { AuthScreen } from "@/components/AuthScreen";
 import { SplashScreen } from "@/components/SplashScreen";
-import { useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { api, ApiError } from "@/lib/api";
 import type { Organization } from "@/lib/types";
@@ -13,7 +12,6 @@ const ACTIVE_ORG_KEY = "harmonia.activeOrganizationId";
 
 export default function Home() {
   const { session, loading } = useAuth();
-  const searchParams = useSearchParams();
   const [connectorNotice, setConnectorNotice] = useState<string | null>(null);
   const [org, setOrg] = useState<Organization | null>(null);
   const [resolvingOrg, setResolvingOrg] = useState(true);
