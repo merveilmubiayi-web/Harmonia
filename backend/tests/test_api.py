@@ -640,3 +640,15 @@ def test_commercial_document_analysis_creates_analyst_mission(api, people):
     assert "analyst" in [task["agent_key"] for task in body["tasks"]]
     assert api.llm_holder["llm"].calls.count("analyst") == 1
     assert "conversation" not in api.llm_holder["llm"].calls
+
+
+def test_how_to_question_is_not_automatically_a_mission(api, people):
+    org_id, conv_id = _org_setup(api, people)
+    member_id, member_email = people["member"]
+    response = api.as_user(member_id, member_email).post(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages",
+        json={"content": "Comment créer un site web ?"},
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["mission"] is None
+    assert api.llm_holder["llm"].calls == ["conversation"]

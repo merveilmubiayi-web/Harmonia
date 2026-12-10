@@ -41,6 +41,15 @@ Réponds uniquement en JSON : {"message": "ta réponse"}."""
 def _is_mission_request(content: str) -> bool:
     """Détecte une demande d'exécution explicite, pas une simple question ou salutation."""
     normalized = " ".join(content.casefold().split())
+    # Les demandes d'explication restent conversationnelles, même si elles parlent d'une action.
+    question_starters = (
+        "comment ", "pourquoi ", "explique ", "explique-moi ", "explique moi ",
+        "peux-tu m'expliquer", "pourrais-tu m'expliquer", "dis-moi ", "dis moi ",
+        "que signifie ", "qu'est-ce que ", "qu est-ce que ", "quelle est ", "quel est ",
+        "qui est ", "parle-moi ", "parle moi ", "raconte-moi ", "je cherche à comprendre",
+    )
+    if normalized.startswith(question_starters):
+        return False
     if normalized.strip(" .,!?:;") in {
         "continue", "continuer", "continuez", "reprendre", "reprends", "reprenez", "poursuis", "poursuivre"
     }:
