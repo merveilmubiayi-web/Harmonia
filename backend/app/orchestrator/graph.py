@@ -214,7 +214,8 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
                     "max_results": 6,
                     "include_answer": False,
                     "include_raw_content": False,
-                    "include_images": True,\n                    "include_domains": search_domains,
+                    "include_images": True,
+                    "include_domains": search_domains,
                 },
                 timeout=25.0,
             )
@@ -225,7 +226,8 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
                 json={
                     "query": query,
                     "type": "auto",
-                    "numResults": 6,\n                    "includeDomains": search_domains,
+                    "numResults": 6,
+                    "includeDomains": search_domains,
                     "contents": {"text": {"maxCharacters": 2500}},
                 },
                 timeout=25.0,
