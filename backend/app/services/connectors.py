@@ -403,10 +403,15 @@ def _workspace_path_is_protected(path: str) -> bool:
     parts = [part.lower() for part in path.split("/") if part]
     name = parts[-1] if parts else ""
     return (
-        any(part == ".github" for part in parts[:1]) and len(parts) > 1 and parts[1] == "workflows"
-    ) or name == ".env" or name.startswith(".env.") or name.endswith((".pem", ".key", ".p12", ".pfx")) or name in {
-        "credentials.json", "service-account.json", "id_rsa", "id_ed25519"
-    }
+        (parts and parts[0] == ".github" and len(parts) > 1 and parts[1] == "workflows")
+        or any(part in {"secrets", ".ssh", ".aws"} for part in parts[:-1])
+        or name == ".env" or name.startswith(".env.")
+        or name.endswith((".pem", ".key", ".p12", ".pfx", ".secret", ".token"))
+        or name in {
+            "credentials.json", "service-account.json", "id_rsa", "id_ed25519",
+            ".netrc", ".npmrc", ".pypirc", "config.json"
+        }
+    )
 
 
 def _validate_workspace_path(path: str) -> None:
@@ -472,6 +477,8 @@ def list_github_repositories(conn: Connection, actor: AuthUser, organization_id:
         "sort": "updated", "direction": "desc", "per_page": 30,
         "affiliation": "owner,collaborator,organization_member",
     })
+    if not isinstance(data, list):
+        raise HTTPException(status_code=502, detail="GitHub a retourné une liste de dépôts invalide.")
     return [{
         "id": item.get("id"),
         "full_name": item.get("full_name"),
@@ -506,7 +513,8 @@ def list_github_repository_files(
         "size": item.get("size", 0),
         "sha": item.get("sha"),
         "html_url": item.get("html_url"),
-    } for item in data[:100] if isinstance(item, dict) and item.get("type") in {"file", "dir"}]
+    } for item in data[:100] if isinstance(item, dict) and item.get("type") in {"file", "dir"}
+        and not _workspace_path_is_protected(str(item.get("path") or ""))]
 
 
 def read_github_repository_file(
