@@ -104,7 +104,7 @@ def list_catalog() -> list[dict[str, Any]]:
     catalog = []
     for item in CONNECTORS:
         client_attr, secret_attr = OAUTH[item["provider"]]["client"]
-        configured = bool(getattr(settings, client_attr) and getattr(settings, secret_attr))
+        configured = bool(getattr(settings, client_attr, None) and getattr(settings, secret_attr, None))
         setup_note = None
         if item["provider"] == "linkedin":
             setup_note = f"Profil OpenID Connect uniquement. Callback : {_redirect_uri('linkedin')}. Configurez LINKEDIN_CLIENT_ID et LINKEDIN_CLIENT_SECRET dans Render ; les offres sont recherchées via le Web public."
