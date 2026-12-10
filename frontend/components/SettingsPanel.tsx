@@ -10,16 +10,46 @@ interface SettingsPanelProps {
   onOrgRenamed: (name: string) => void;
 }
 
+type SettingsSection = "overview" | "profile" | "connectors" | "organization";
+
 export function SettingsPanel({ org, onOrgRenamed }: SettingsPanelProps) {
+  const [section, setSection] = useState<SettingsSection>("overview");
+
   return (
-    <div className="scrollbar-thin" style={{ padding: 24, overflowY: "auto", height: "100%" }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 28, maxWidth: 640 }}>
-        <PersonalProfileSection />
-        <OrganizationSection org={org} onRenamed={onOrgRenamed} />
-        <OAuthConnectorsSection org={org} />
-        <IntegrationsSection orgId={org.id} />
+    <div className="scrollbar-thin" style={{ padding: 20, overflowY: "auto", height: "100%" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 680, margin: "0 auto" }}>
+        {section === "overview" ? (
+          <>
+            <div>
+              <h2 style={{ fontSize: 20, marginBottom: 5 }}>Paramètres</h2>
+              <p style={{ color: "var(--text-faint)", fontSize: 13, margin: 0 }}>Gérez votre profil et les services reliés à Harmonia.</p>
+            </div>
+            <SettingsOption title="Profil professionnel" description="Ajouter ou modifier votre parcours, vos compétences et vos préférences." onClick={() => setSection("profile")} />
+            <SettingsOption title="Connecteurs" description="Relier GitHub, Google Drive, Gmail et vos autres outils." onClick={() => setSection("connectors")} />
+            <SettingsOption title="Organisation" description="Gérer le nom et les informations de votre espace de travail." onClick={() => setSection("organization")} />
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn btn-ghost" onClick={() => setSection("overview")} style={{ alignSelf: "flex-start", padding: "6px 0", color: "var(--text-muted)" }}>← Retour aux paramètres</button>
+            {section === "profile" && <PersonalProfileSection />}
+            {section === "connectors" && <OAuthConnectorsSection org={org} />}
+            {section === "organization" && <OrganizationSection org={org} onRenamed={onOrgRenamed} />}
+          </>
+        )}
       </div>
     </div>
+  );
+}
+
+function SettingsOption({ title, description, onClick }: { title: string; description: string; onClick: () => void }) {
+  return (
+    <button type="button" className="card" onClick={onClick} style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", textAlign: "left", cursor: "pointer", padding: 17 }}>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: "block", fontSize: 14, fontWeight: 600 }}>{title}</span>
+        <span style={{ display: "block", color: "var(--text-faint)", fontSize: 12.5, marginTop: 3 }}>{description}</span>
+      </span>
+      <span aria-hidden="true" style={{ color: "var(--text-faint)", fontSize: 20 }}>›</span>
+    </button>
   );
 }
 
@@ -101,14 +131,18 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
       </div>
       {loading ? <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Chargement…</p> : (
         <div className="card" style={{ padding: 0, overflow: "hidden" }}>
-          {catalog.map((item, index) => {
+          {[...catalog].sort((a, b) => {
+            const aReady = a.configured !== false || connections.some((c) => c.provider === a.provider && c.status === "connected");
+            const bReady = b.configured !== false || connections.some((c) => c.provider === b.provider && c.status === "connected");
+            return Number(bReady) - Number(aReady);
+          }).map((item, index, ordered) => {
             const linked = connections.filter((c) => c.provider === item.provider && c.status === "connected");
             const linkedForScope = linked.filter((c) => c.scope === scope);
             const logo = CONNECTOR_LOGOS[item.provider];
             return (
               <div key={item.provider} style={{
                 display: "flex", alignItems: "center", gap: 12, padding: "13px 14px",
-                borderBottom: index === catalog.length - 1 ? "none" : "1px solid var(--border)",
+                borderBottom: index === ordered.length - 1 ? "none" : "1px solid var(--border)",
               }}>
                 <div style={{ width: 38, height: 38, flex: "0 0 38px", borderRadius: 10, background: "var(--bg-sunken)", border: "1px solid var(--border)", display: "grid", placeItems: "center" }}>
                   {logo ? <img src={`https://cdn.simpleicons.org/${logo}`} alt="" width="21" height="21" loading="lazy" /> : <span aria-hidden="true">{item.name.slice(0, 1)}</span>}
@@ -116,7 +150,7 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13.5, fontWeight: 600 }}>{item.name}</div>
                   <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 2 }}>
-                    {linked.length ? linked.map((c) => c.account_label || (c.scope === "organization" ? "Organisation" : "Compte personnel")).join(" · ") : item.setup_note || item.category}
+                    {linked.length ? linked.map((c) => c.account_label || (c.scope === "organization" ? "Organisation" : "Compte personnel")).join(" · ") : item.category}
                   </div>
                 </div>
                 {linkedForScope.length > 0 ? (
