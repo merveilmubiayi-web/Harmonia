@@ -1,0 +1,70 @@
+"""Contrôles de confiance des citations transmises par les agents."""
+from app.agents.base import AgentOutput
+from app.orchestrator.graph import _restrict_agent_sources, _trusted_source_urls
+
+
+def test_trusted_source_allowlist_uses_only_urls_in_external_evidence():
+    evidence = [
+        {"url": "https://example.org/report", "title": "Rapport"},
+        {"provider": "github", "url": "https://github.com/acme/repo"},
+        {"url": "javascript:alert(1)"},
+        {"sources": ["https://example.net/brief"]},
+    ]
+
+    assert _trusted_source_urls(evidence) == {
+        "https://example.org/report",
+        "https://github.com/acme/repo",
+        "https://example.net/brief",
+    }
+
+
+def test_agent_cannot_invent_or_rewrite_source_urls():
+    output = AgentOutput(
+        summary="Analyse",
+        sources=[
+            "https://example.org/report",
+            "https://fake.example/invented",
+            "Rapport officiel",
+        ],
+    )
+
+    filtered, rejected = _restrict_agent_sources(
+        output,
+        {"https://example.org/report"},
+    )
+
+    assert filtered.sources == ["https://example.org/report"]
+    assert rejected == 2
+
+
+def test_previous_agent_sources_can_be_reused_but_not_expanded():
+    previous = [
+        {
+            "agent": "research",
+            "resultat": {
+                "summary": "Résultat",
+                "sources": ["https://data.example/source"],
+            },
+        }
+    ]
+
+    trusted = _trusted_source_urls(previous)
+    output = AgentOutput(sources=["https://data.example/source", "https://other.example/source"])
+    filtered, rejected = _restrict_agent_sources(output, trusted)
+
+    assert filtered.sources == ["https://data.example/source"]
+    assert rejected == 1
+
+
+def test_unverified_sources_are_removed_without_changing_findings():
+    output = AgentOutput(
+        summary="Constat",
+        findings=["Le résultat reste disponible."],
+        sources=["https://not-provided.example"],
+    )
+
+    filtered, rejected = _restrict_agent_sources(output, set())
+
+    assert filtered.findings == ["Le résultat reste disponible."]
+    assert filtered.sources == []
+    assert rejected == 1
