@@ -1,3 +1,5 @@
+import pytest
+
 from app.services import connectors
 
 
@@ -53,3 +55,85 @@ def test_github_catalog_explains_oauth_setup_and_scope_risk(monkeypatch):
     assert "GITHUB_CLIENT_ID" in item["setup_note"]
     assert "repo" in item["setup_note"]
     assert "GitHub App" in item["setup_note"]
+
+
+def test_workspace_repo_validation_accepts_single_character_owner():
+    connectors._validate_github_repo("x", "Harmonia")
+
+
+def test_workspace_rejects_path_traversal_before_calling_github(monkeypatch):
+    from fastapi import HTTPException
+    from uuid import uuid4
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(connectors, "_github_workspace_token", lambda *args: "never-used")
+    with pytest.raises(HTTPException) as error:
+        connectors.list_github_repository_files(
+            SimpleNamespace(), SimpleNamespace(id=uuid4()), uuid4(), "owner", "repo", "../secrets"
+        )
+    assert error.value.status_code == 422
+
+
+def test_workspace_lists_only_bounded_repository_metadata(monkeypatch):
+    from uuid import uuid4
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(connectors, "_github_workspace_token", lambda *args: "secret-token")
+    monkeypatch.setattr(connectors, "_github_api_get", lambda token, path, params=None: [
+        {"id": 1, "full_name": "merveilmubiayi-web/Harmonia", "name": "Harmonia",
+         "owner": {"login": "merveilmubiayi-web"}, "private": True,
+         "default_branch": "main", "description": "Application", "html_url": "https://github.com/merveilmubiayi-web/Harmonia",
+         "updated_at": "2026-12-10T10:00:00Z"}
+    ])
+
+    result = connectors.list_github_repositories(SimpleNamespace(), SimpleNamespace(id=uuid4()), uuid4())
+
+    assert len(result) == 1
+    assert result[0]["full_name"] == "merveilmubiayi-web/Harmonia"
+    assert result[0]["private"] is True
+    assert "secret-token" not in str(result)
+
+
+def test_workspace_reads_utf8_text_file_from_github(monkeypatch):
+    import base64
+    from uuid import uuid4
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(connectors, "_github_workspace_token", lambda *args: "secret-token")
+    monkeypatch.setattr(connectors, "_github_api_get", lambda *args: {
+        "type": "file", "name": "README.md", "path": "README.md", "sha": "abc123",
+        "size": 8, "encoding": "base64",
+        "content": base64.b64encode("Harmonia".encode()).decode(),
+        "html_url": "https://github.com/owner/repo/blob/main/README.md",
+    })
+
+    result = connectors.read_github_repository_file(
+        SimpleNamespace(), SimpleNamespace(id=uuid4()), uuid4(), "owner", "repo", "README.md"
+    )
+
+    assert result["content"] == "Harmonia"
+    assert result["sha"] == "abc123"
+    assert "secret-token" not in str(result)
+
+
+def test_workspace_rejects_binary_and_oversized_files(monkeypatch):
+    from fastapi import HTTPException
+    from uuid import uuid4
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(connectors, "_github_workspace_token", lambda *args: "secret-token")
+    actor, org, conn = SimpleNamespace(id=uuid4()), uuid4(), SimpleNamespace()
+
+    monkeypatch.setattr(connectors, "_github_api_get", lambda *args: {
+        "type": "file", "size": 3, "encoding": "base64", "content": "AP8A"
+    })
+    with pytest.raises(HTTPException) as binary:
+        connectors.read_github_repository_file(conn, actor, org, "owner", "repo", "binary.dat")
+    assert binary.value.status_code == 415
+
+    monkeypatch.setattr(connectors, "_github_api_get", lambda *args: {
+        "type": "file", "size": 1_000_001, "encoding": "base64", "content": "QQ=="
+    })
+    with pytest.raises(HTTPException) as large:
+        connectors.read_github_repository_file(conn, actor, org, "owner", "repo", "large.txt")
+    assert large.value.status_code == 413
