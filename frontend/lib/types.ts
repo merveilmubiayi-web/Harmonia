@@ -221,3 +221,44 @@ export interface JobOpportunity {
   created_at: string;
   updated_at: string;
 }
+
+
+export interface GitHubRepository {
+  id: number;
+  full_name: string;
+  name: string;
+  owner: string;
+  private: boolean;
+  default_branch: string;
+  description: string;
+  html_url: string;
+  updated_at: string | null;
+}
+
+export interface GitHubWorkspaceEntry {
+  name: string;
+  path: string;
+  type: "file" | "dir";
+  size: number;
+  sha: string;
+  html_url: string | null;
+}
+
+export interface GitHubWorkspaceFile {
+  name: string;
+  path: string;
+  sha: string;
+  size: number;
+  html_url: string | null;
+  content: string;
+  truncated: boolean;
+}
+
+export interface GitHubWorkspaceCommit {
+  repository: string;
+  path: string;
+  branch: string;
+  commit_sha: string;
+  commit_url: string | null;
+  content_sha: string | null;
+}
