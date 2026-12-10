@@ -399,6 +399,23 @@ def _github_workspace_token(conn: Connection, actor: AuthUser, organization_id: 
         raise HTTPException(status_code=503, detail="Impossible de déchiffrer la connexion GitHub. Vérifiez la clé de chiffrement.") from None
 
 
+def _workspace_path_is_protected(path: str) -> bool:
+    parts = [part.lower() for part in path.split("/") if part]
+    name = parts[-1] if parts else ""
+    return (
+        any(part == ".github" for part in parts[:1]) and len(parts) > 1 and parts[1] == "workflows"
+    ) or name == ".env" or name.startswith(".env.") or name.endswith((".pem", ".key", ".p12", ".pfx")) or name in {
+        "credentials.json", "service-account.json", "id_rsa", "id_ed25519"
+    }
+
+
+def _validate_workspace_path(path: str) -> None:
+    if not path or len(path) > 1000 or path.startswith("/") or any(part in {"", ".", ".."} for part in path.split("/")):
+        raise HTTPException(status_code=422, detail="Chemin de fichier invalide.")
+    if _workspace_path_is_protected(path):
+        raise HTTPException(status_code=403, detail="Ce fichier est protégé et ne peut pas être ouvert dans l'atelier.")
+
+
 def _github_api_get(token: str, path: str, params: dict | None = None) -> Any:
     """Appel GitHub borné, vers l'API officielle uniquement."""
     try:
@@ -418,6 +435,27 @@ def _github_api_get(token: str, path: str, params: dict | None = None) -> Any:
         raise
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="GitHub est momentanément inaccessible. Réessayez plus tard.") from None
+
+
+def _github_api_put(token: str, path: str, payload: dict) -> Any:
+    """Écriture via l'API GitHub officielle, uniquement après confirmation explicite côté API."""
+    try:
+        with httpx.Client(timeout=25, headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }) as client:
+            response = client.put(f"https://api.github.com{path}", json=payload)
+        if response.status_code in {409, 422}:
+            raise HTTPException(status_code=409, detail="GitHub a détecté un conflit ou refusé le commit. Rechargez le fichier et vérifiez les protections de branche.")
+        if response.status_code in {401, 403}:
+            raise HTTPException(status_code=403, detail="GitHub a refusé l'écriture. Vérifiez les permissions du connecteur et les règles de la branche.")
+        response.raise_for_status()
+        return response.json()
+    except HTTPException:
+        raise
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="GitHub est momentanément inaccessible. Aucun résultat d'écriture n'a été confirmé.") from None
 
 
 def _validate_github_repo(owner: str, repo: str) -> None:
@@ -451,8 +489,8 @@ def list_github_repository_files(
     conn: Connection, actor: AuthUser, organization_id: UUID, owner: str, repo: str, path: str = "", ref: str | None = None
 ) -> list[dict]:
     _validate_github_repo(owner, repo)
-    if len(path) > 1000 or path.startswith("/") or any(part in {".", ".."} for part in path.split("/")):
-        raise HTTPException(status_code=422, detail="Chemin de fichier invalide.")
+    if path:
+        _validate_workspace_path(path)
     token = _github_workspace_token(conn, actor, organization_id)
     params = {"ref": ref[:120]} if ref else None
     encoded_path = quote(path, safe="/") if path else ""
@@ -475,8 +513,7 @@ def read_github_repository_file(
     conn: Connection, actor: AuthUser, organization_id: UUID, owner: str, repo: str, path: str, ref: str | None = None
 ) -> dict:
     _validate_github_repo(owner, repo)
-    if not path or len(path) > 1000 or path.startswith("/") or any(part in {".", ".."} for part in path.split("/")):
-        raise HTTPException(status_code=422, detail="Chemin de fichier invalide.")
+    _validate_workspace_path(path)
     token = _github_workspace_token(conn, actor, organization_id)
     params = {"ref": ref[:120]} if ref else None
     encoded_path = quote(path, safe="/")
@@ -499,6 +536,66 @@ def read_github_repository_file(
         "html_url": data.get("html_url"),
         "content": content[:1_000_000],
         "truncated": len(content) > 1_000_000,
+    }
+
+
+def write_github_repository_file(
+    conn: Connection,
+    actor: AuthUser,
+    organization_id: UUID,
+    owner: str,
+    repo: str,
+    path: str,
+    expected_sha: str,
+    content: str,
+    commit_message: str,
+) -> dict:
+    """Commit direct sur la branche par défaut après confirmation humaine et contrôle anti-écrasement."""
+    _validate_github_repo(owner, repo)
+    _validate_workspace_path(path)
+    if not expected_sha or len(expected_sha) > 100:
+        raise HTTPException(status_code=422, detail="Référence de version manquante ou invalide.")
+    if not isinstance(content, str) or len(content.encode("utf-8")) > 200_000:
+        raise HTTPException(status_code=413, detail="Le fichier modifié dépasse la limite de 200 Ko.")
+    message = " ".join((commit_message or "").split())
+    if not message or len(message) > 120:
+        raise HTTPException(status_code=422, detail="Le message de commit doit contenir entre 1 et 120 caractères.")
+
+    token = _github_workspace_token(conn, actor, organization_id)
+    repository = _github_api_get(token, f"/repos/{owner}/{repo}")
+    branch = repository.get("default_branch") or "main"
+    encoded_path = quote(path, safe="/")
+    current = _github_api_get(token, f"/repos/{owner}/{repo}/contents/{encoded_path}", {"ref": branch})
+    if not isinstance(current, dict) or current.get("type") != "file":
+        raise HTTPException(status_code=422, detail="Le chemin ne désigne pas un fichier modifiable.")
+    if current.get("sha") != expected_sha:
+        raise HTTPException(status_code=409, detail="Le fichier a changé sur GitHub depuis son ouverture. Rechargez-le avant de proposer un nouveau commit.")
+    if int(current.get("size") or 0) > 1_000_000:
+        raise HTTPException(status_code=413, detail="Fichier source trop volumineux pour être modifié dans l'atelier.")
+
+    payload = {
+        "message": message,
+        "content": base64.b64encode(content.encode("utf-8")).decode("ascii"),
+        "sha": expected_sha,
+        "branch": branch,
+    }
+    result = _github_api_put(token, f"/repos/{owner}/{repo}/contents/{encoded_path}", payload)
+    commit = result.get("commit") or {}
+    record_event(conn, organization_id, actor.id, "workspace.file_committed", {
+        "provider": "github",
+        "repository": f"{owner}/{repo}",
+        "path": path,
+        "branch": branch,
+        "commit_sha": commit.get("sha"),
+    })
+    conn.commit()
+    return {
+        "repository": f"{owner}/{repo}",
+        "path": path,
+        "branch": branch,
+        "commit_sha": commit.get("sha"),
+        "commit_url": commit.get("html_url"),
+        "content_sha": (result.get("content") or {}).get("sha"),
     }
 
 
