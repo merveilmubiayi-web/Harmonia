@@ -597,7 +597,8 @@ def test_workspace_github_write_requires_explicit_confirmation(api, people):
     assert response.status_code == 422
 
 
-def test_simple_greeting_uses_atlas_conversation_only(api, people):
+def test_simple_greeting_uses_atlas_conversation_only(api, people, monkeypatch):
+    monkeypatch.setenv("ATLAS_CONVERSATION_MODE_ENABLED", "true")
     org_id, conv_id = _org_setup(api, people)
     member_id, member_email = people["member"]
     response = api.as_user(member_id, member_email).post(
@@ -614,7 +615,8 @@ def test_simple_greeting_uses_atlas_conversation_only(api, people):
     assert api.db.execute("select count(*) as total from public.missions").fetchone()["total"] == 0
 
 
-def test_explanatory_question_stays_in_atlas_conversation(api, people):
+def test_explanatory_question_stays_in_atlas_conversation(api, people, monkeypatch):
+    monkeypatch.setenv("ATLAS_CONVERSATION_MODE_ENABLED", "true")
     org_id, conv_id = _org_setup(api, people)
     member_id, member_email = people["member"]
     response = api.as_user(member_id, member_email).post(
@@ -627,7 +629,8 @@ def test_explanatory_question_stays_in_atlas_conversation(api, people):
     assert api.db.execute("select count(*) as total from public.missions").fetchone()["total"] == 0
 
 
-def test_commercial_document_analysis_creates_analyst_mission(api, people):
+def test_commercial_document_analysis_creates_analyst_mission(api, people, monkeypatch):
+    monkeypatch.setenv("ATLAS_CONVERSATION_MODE_ENABLED", "true")
     org_id, conv_id = _org_setup(api, people)
     member_id, member_email = people["member"]
     response = api.as_user(member_id, member_email).post(
@@ -642,7 +645,8 @@ def test_commercial_document_analysis_creates_analyst_mission(api, people):
     assert "conversation" not in api.llm_holder["llm"].calls
 
 
-def test_how_to_question_is_not_automatically_a_mission(api, people):
+def test_how_to_question_is_not_automatically_a_mission(api, people, monkeypatch):
+    monkeypatch.setenv("ATLAS_CONVERSATION_MODE_ENABLED", "true")
     org_id, conv_id = _org_setup(api, people)
     member_id, member_email = people["member"]
     response = api.as_user(member_id, member_email).post(

@@ -2,6 +2,8 @@
 
 from uuid import UUID
 import logging
+import os
+import logging
 
 from fastapi import HTTPException
 from psycopg import Connection
@@ -392,7 +394,11 @@ def post_message(
         clean_content
         + ("\n\n" + "\n\n".join(attachment_context) if attachment_context else "")
     )
-    if not paused_mission and not _is_mission_request(clean_content):
+    if (
+        os.getenv("ATLAS_CONVERSATION_MODE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+        and not paused_mission
+        and not _is_mission_request(clean_content)
+    ):
         answer = _conversation_reply(conn, organization_id, conversation_id, objective, llm)
         conn.execute(
             """insert into public.messages (organization_id, conversation_id, role, agent_key, content)
