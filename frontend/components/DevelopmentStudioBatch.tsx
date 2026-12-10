@@ -207,6 +207,33 @@ export function DevelopmentStudioBatch({ orgId, canCommit }: { orgId: string; ca
     }
   }
 
+  async function askCodeurToFix() {
+    if (!draft || !validation || validation.status !== "failure" || !repository || busy) return;
+    const diagnosticTail = validation.logs.slice(-3000);
+    const correctionObjective = `Analyse les journaux de validation isolée ci-dessous. Identifie la cause réelle, corrige les fichiers concernés en conservant l'architecture et indique les tests à relancer. Ne prétends pas que les tests sont réussis.\\n\\nÉchec CI :\\n${diagnosticTail}`;
+    setBusy("repair");
+    setError(null);
+    try {
+      const result = await api.proposeGitHubBatch(orgId, repository.owner, repository.name, {
+        objective: correctionObjective.slice(0, 3900),
+        files: selectedFiles,
+      });
+      setProposal(result);
+      setSelectedFiles(result.files.map((file) => ({
+        path: file.path, sha: file.expected_sha, content: file.content,
+      })));
+      setObjective(correctionObjective.slice(0, 3900));
+      setDraft(null);
+      setValidation(null);
+      setBaseSha((await api.getGitHubBranchHead(orgId, repository.owner, repository.name, repository.default_branch)).sha);
+      setNotice("Codeur a préparé un correctif à partir des journaux. Enregistre ce nouveau brouillon puis relance les tests isolés.");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Codeur n'a pas pu analyser les journaux et préparer un correctif.");
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function commitDraft() {
     if (!draft || !validation || validation.status !== "success" || !canCommit || busy) return;
     if (!window.confirm(
@@ -335,6 +362,11 @@ export function DevelopmentStudioBatch({ orgId, canCommit }: { orgId: string; ca
             <div style={{ fontSize: 12 }}>État : <strong>{validation.status}</strong> {validation.run?.url && <>· <a href={validation.run.url} target="_blank" rel="noreferrer">Ouvrir le run GitHub ↗</a></>}</div>
             {validation.jobs.map((job,i)=><div key={i} style={{ fontSize: 11, display: "flex", justifyContent: "space-between", gap: 8 }}><span>{job.name}</span><span>{job.conclusion || job.status}</span></div>)}
             {!!validation.logs && <details><summary style={{ cursor: "pointer", fontSize: 12 }}>Journaux détaillés de Codeur</summary><pre style={{ maxHeight: 360, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 10, padding: 10, background: "var(--bg-sunken)", borderRadius: 8 }}>{validation.logs}</pre></details>}
+            {validation.status === "failure" && proposal && (
+              <button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => void askCodeurToFix()}>
+                {busy === "repair" ? "Codeur analyse les journaux…" : "Analyser les erreurs et proposer un correctif"}
+              </button>
+            )}
           </>}
           <label style={{ fontSize: 11, color: "var(--text-muted)" }}>Message du commit unique
             <input value={commitMessage} onChange={(e) => setCommitMessage(e.target.value)} maxLength={120} style={control} />
