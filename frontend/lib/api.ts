@@ -14,6 +14,7 @@ import type {
   Mission,
   MissionDetail,
   MissionResult,
+  ConversationMessageResult,
   MissionStatus,
   Organization,
   PendingApproval,
@@ -183,7 +184,7 @@ export const api = {
         });
       }
 
-      return await authedFetch<MissionResult>(`/organizations/${orgId}/conversations/${conversationId}/messages`, {
+      return await authedFetch<ConversationMessageResult>(`/organizations/${orgId}/conversations/${conversationId}/messages`, {
         method: "POST",
         body: JSON.stringify({ content, attachments }),
       });

@@ -201,21 +201,27 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
 
     try {
       const result = await api.postMessage(orgId, conversation.id, content, files);
-      setMissionView({
-        mission: result.mission,
-        tasks: result.tasks,
-        pendingApprovalIds: result.pending_approvals.map((a) => a.id),
-      });
-      onMissionChange?.({ status: result.mission.status });
+      if (result.mission) {
+        setMissionView({
+          mission: result.mission,
+          tasks: result.tasks,
+          pendingApprovalIds: result.pending_approvals.map((a) => a.id),
+        });
+        onMissionChange?.({ status: result.mission.status });
+      } else {
+        // Une conversation ordinaire n'a ni mission ni panneau de progression.
+        setMissionView(null);
+        onMissionChange?.(null);
+      }
       onApprovalsPending(result.pending_approvals.length);
 
-      // Affiche la synthèse renvoyée par ATLAS immédiatement, sans dépendre d'une
-      // seconde lecture de l'historique qui pourrait échouer ou être momentanément retardée.
+      // Affiche immédiatement la réponse d'Atlas, qu'elle vienne d'une conversation
+      // simple ou de la synthèse d'une mission.
       if (result.message?.trim()) {
         setMessages((previous) => [
           ...(previous || []).filter((message) => message.agent_key !== "atlas" || !message.id.startsWith("local-atlas-")),
           {
-            id: `local-atlas-${result.mission.id}`,
+            id: `local-atlas-${result.mission?.id || Date.now()}`,
             role: "assistant",
             agent_key: "atlas",
             content: result.message,
