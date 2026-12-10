@@ -119,7 +119,8 @@ export const api = {
       body: JSON.stringify(patch),
     }),
 
-  listConversations: (orgId: string) => authedFetch<Conversation[]>(`/organizations/${orgId}/conversations`),
+  listConversations: (orgId: string, archived = false) => authedFetch<Conversation[]>(`/organizations/${orgId}/conversations?archived=${archived}`),
+  restoreConversation: (orgId: string, conversationId: string) => authedFetch<{ conversation_id: string; archived: boolean }>(`/organizations/${orgId}/conversations/${conversationId}/restore`, { method: "POST" }),
   archiveConversation: (orgId: string, conversationId: string) => authedFetch<{ conversation_id: string; archived: boolean }>(`/organizations/${orgId}/conversations/${conversationId}/archive`, { method: "POST" }),
   deleteConversation: (orgId: string, conversationId: string) => authedFetch<{ conversation_id: string; deleted: boolean }>(`/organizations/${orgId}/conversations/${conversationId}`, { method: "DELETE" }),
   deleteMessage: (orgId: string, conversationId: string, messageId: string) => authedFetch<{ message_id: string; deleted: boolean; attachment_paths: string[] }>(`/organizations/${orgId}/conversations/${conversationId}/messages/${messageId}`, { method: "DELETE" }),
