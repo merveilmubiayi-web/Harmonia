@@ -355,7 +355,7 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
           messages.map((m) => <MessageBubble key={m.id} message={m} />)
         )}
 
-        {missionView && (
+        {missionView && missionView.mission.status !== "completed" && (
           <MissionCard
             view={missionView}
             decidingApprovalId={decidingApprovalId}
