@@ -54,6 +54,8 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
   const [cancellingMission, setCancellingMission] = useState(false);
   const [resumingMission, setResumingMission] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [messagePendingDelete, setMessagePendingDelete] = useState<DisplayMessage | null>(null);
+  const [deletingMessage, setDeletingMessage] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const initialMessageHandled = useRef(false);
   const callbacksRef = useRef({ onApprovalsPending, onMissionChange });
@@ -352,7 +354,7 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
             </p>
           </div>
         ) : (
-          messages.map((m) => <MessageBubble key={m.id} message={m} onDelete={async () => { if (!confirm("Supprimer ce message ?")) return; try { const deleted = await api.deleteMessage(orgId, conversation.id, m.id); if (deleted.attachment_paths.length) await supabase.storage.from("harmonia-attachments").remove(deleted.attachment_paths); setMessages((prev) => (prev || []).filter((item) => item.id !== m.id)); } catch (err) { setError(err instanceof ApiError ? err.message : "Suppression impossible."); } }} onRate={async (rating) => { try { await api.rateMessage(orgId, conversation.id, m.id, rating); } catch (err) { setError(err instanceof ApiError ? err.message : "Évaluation impossible."); } }} />)
+          messages.map((m) => <MessageBubble key={m.id} message={m} onDelete={() => setMessagePendingDelete(m)} onRate={async (rating) => { try { await api.rateMessage(orgId, conversation.id, m.id, rating); } catch (err) { setError(err instanceof ApiError ? err.message : "Évaluation impossible."); } }} />)
         )}
 
         {missionView && ["queued", "running", "waiting_approval", "paused"].includes(missionView.mission.status) && (
@@ -382,6 +384,38 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
         </div>
       )}
 
+
+      {messagePendingDelete && (
+        <div role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !deletingMessage) setMessagePendingDelete(null); }}
+          style={{ position: "fixed", inset: 0, zIndex: 1000, display: "grid", placeItems: "center", padding: 20, background: "rgba(0,0,0,.48)", backdropFilter: "blur(4px)" }}>
+          <section role="alertdialog" aria-modal="true" aria-labelledby="delete-message-title" aria-describedby="delete-message-description"
+            style={{ width: "min(100%, 390px)", padding: 22, borderRadius: 18, background: "var(--bg-raised)", border: "1px solid var(--border)", boxShadow: "0 22px 70px rgba(0,0,0,.28)" }}>
+            <h3 id="delete-message-title" style={{ margin: "0 0 9px", fontSize: 17 }}>Supprimer ce message ?</h3>
+            <p id="delete-message-description" style={{ margin: "0 0 20px", color: "var(--text-muted)", fontSize: 13.5, lineHeight: 1.55 }}>
+              Voulez-vous vraiment supprimer ce message ? Cette action est définitive.
+            </p>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 9 }}>
+              <button type="button" className="btn" disabled={deletingMessage} onClick={() => setMessagePendingDelete(null)}>Annuler</button>
+              <button type="button" className="btn" disabled={deletingMessage} onClick={async () => {
+                if (!messagePendingDelete) return;
+                setDeletingMessage(true);
+                try {
+                  const deleted = await api.deleteMessage(orgId, conversation.id, messagePendingDelete.id);
+                  if (deleted.attachment_paths.length) await supabase.storage.from("harmonia-attachments").remove(deleted.attachment_paths);
+                  setMessages((prev) => (prev || []).filter((item) => item.id !== messagePendingDelete.id));
+                  setMessagePendingDelete(null);
+                } catch (err) {
+                  setError(err instanceof ApiError ? err.message : "Suppression impossible.");
+                } finally {
+                  setDeletingMessage(false);
+                }
+              }} style={{ borderColor: "var(--danger)", background: "var(--danger)", color: "#fff" }}>
+                {deletingMessage ? "Suppression…" : "Supprimer"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
       <div style={{ padding: "0 20px 20px" }}>
         <MessageInputBar value={input} onChange={setInput} onSubmit={handleSend} disabled={sending} sending={sending} onStop={cancelCurrentMission} stopDisabled={cancellingMission} />
       </div>
@@ -421,9 +455,11 @@ function MessageBubble({ message, onDelete, onRate }: { message: DisplayMessage;
       <div style={{ fontSize: 14.5 }}><MarkdownContent content={message.content} /></div>
       <div style={{ display: "flex", alignItems: "center", gap: 9, marginTop: 7, opacity: 0.72 }}>
         {!isUser && !message.id.startsWith("local-") && <>
-          <button type="button" onClick={shareAnswer} aria-label="Partager la réponse" title="Partager" className="btn-ghost" style={{ border: 0, padding: "2px 4px", fontSize: 11 }}>↗</button>
-          <button type="button" onClick={() => { setRating(1); onRate(1); }} aria-label="Réponse utile" aria-pressed={rating === 1} title="Utile" className="btn-ghost" style={{ border: 0, padding: "2px 4px", fontSize: 11, opacity: rating === 1 ? 1 : 0.65 }}>👍</button>
-          <button type="button" onClick={() => { setRating(-1); onRate(-1); }} aria-label="Réponse à améliorer" aria-pressed={rating === -1} title="À améliorer" className="btn-ghost" style={{ border: 0, padding: "2px 4px", fontSize: 11, opacity: rating === -1 ? 1 : 0.65 }}>👎</button>
+          <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); void shareAnswer(); }} aria-label="Partager la réponse" title="Partager" className="btn-ghost" style={{ border: 0, padding: "3px 4px", display: "inline-flex", alignItems: "center" }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4"/></svg>
+          </button>
+          <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setRating(1); onRate(1); }} aria-label="Réponse utile" aria-pressed={rating === 1} title="Utile" className="btn-ghost" style={{ border: 0, padding: "2px 4px", fontSize: 11, opacity: rating === 1 ? 1 : 0.65 }}>👍</button>
+          <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setRating(-1); onRate(-1); }} aria-label="Réponse à améliorer" aria-pressed={rating === -1} title="À améliorer" className="btn-ghost" style={{ border: 0, padding: "2px 4px", fontSize: 11, opacity: rating === -1 ? 1 : 0.65 }}>👎</button>
           {shareState && <span style={{ fontSize: 10, color: "var(--text-faint)" }}>{shareState}</span>}
         </>}
         {!message.id.startsWith("local-") && <button type="button" onClick={onDelete} className="btn-ghost" title="Supprimer ce message" aria-label="Supprimer ce message" style={{ border: 0, padding: "2px 4px", fontSize: 10, color: "var(--text-faint)" }}>Supprimer</button>}
