@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { GitHubRepository, GitHubWorkspaceEntry, GitHubWorkspaceFile } from "@/lib/types";
 
@@ -202,7 +202,7 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
   );
 }
 
-const controlStyle: React.CSSProperties = {
+const controlStyle: CSSProperties = {
   width: "100%",
   minWidth: 0,
   border: "1px solid var(--border)",
