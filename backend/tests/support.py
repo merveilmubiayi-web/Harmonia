@@ -58,6 +58,9 @@ class FakeLLM:
         self.invalid_on: set[str] = set()
 
     def complete_json(self, *, system: str, user: str) -> dict:
+        if "[CONVERSATION ATLAS]" in system:
+            self.calls.append("conversation")
+            return {"message": "Bonjour !"}
         if "[PLANIFICATION]" in system:
             self.calls.append("plan")
             return self._plan(user)

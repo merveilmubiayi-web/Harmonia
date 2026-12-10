@@ -1,6 +1,7 @@
 """Conversations et messages. Un message utilisateur déclenche toujours ATLAS côté serveur."""
 
 from uuid import UUID
+import logging
 
 from fastapi import HTTPException
 from psycopg import Connection
@@ -14,6 +15,77 @@ from app.permissions import Capability
 from app.schemas import MessageAttachment
 from app.services.attachments import extract_attachment_text
 from app.services import missions as mission_db
+
+logger = logging.getLogger(__name__)
+
+
+
+MISSION_INTENT_MARKERS = (
+    "crée", "créer", "création", "construis", "construire", "développe", "développer",
+    "code", "programme", "implémente", "implémenter", "analyse", "analyser", "audite", "auditer",
+    "recherche", "rechercher", "cherche", "trouve", "trouver", "rédige", "rédiger",
+    "écris", "écrire", "génère", "générer", "prépare", "préparer", "compare", "comparer",
+    "extrais", "extraire", "résume", "résumer", "organise", "organiser", "planifie", "planifier",
+    "exécute", "exécuter", "postule", "candidater", "candidate",
+    "envoie", "envoyer", "publie", "publier", "supprime", "supprimer", "paie", "payer", "applique", "appliquer",
+)
+
+CONVERSATION_PROMPT = """[CONVERSATION ATLAS]
+Tu es Atlas, l'assistant conversationnel principal de Harmonia. Tu parles directement avec l'utilisateur, naturellement et simplement.
+Tu réponds aux salutations par une salutation courte. Tu réponds aux questions avec clarté, sans inventer. Tu peux expliquer, discuter, conseiller et poser une question si nécessaire.
+IMPORTANT : tu es seul dans ce mode. Ne déclenche, ne mentionne et ne simule aucun spécialiste, auditeur, contrôleur, planificateur ou mission. N'annonce jamais une délégation.
+Sois concis par défaut et adapte la longueur à la question. N'ajoute pas de rapport, de plan d'action ou de sections inutiles à une conversation ordinaire.
+Le contexte précédent est fourni pour conserver le fil. Réponds dans la langue de l'utilisateur.
+Réponds uniquement en JSON : {"message": "ta réponse"}."""
+
+
+def _is_mission_request(content: str) -> bool:
+    """Détecte une demande d'exécution explicite, pas une simple question ou salutation."""
+    normalized = " ".join(content.casefold().split())
+    # Les demandes d'explication restent conversationnelles, même si elles parlent d'une action.
+    question_starters = (
+        "comment ", "pourquoi ", "explique ", "explique-moi ", "explique moi ",
+        "peux-tu m'expliquer", "pourrais-tu m'expliquer", "dis-moi ", "dis moi ",
+        "que signifie ", "qu'est-ce que ", "qu est-ce que ", "quelle est ", "quel est ",
+        "qui est ", "parle-moi ", "parle moi ", "raconte-moi ", "je cherche à comprendre",
+    )
+    if normalized.startswith(question_starters):
+        return False
+    if normalized.strip(" .,!?:;") in {
+        "continue", "continuer", "continuez", "reprendre", "reprends", "reprenez", "poursuis", "poursuivre"
+    }:
+        return True
+    return any(marker in normalized for marker in MISSION_INTENT_MARKERS)
+
+
+def _conversation_reply(conn: Connection, organization_id: UUID, conversation_id: UUID,
+                        objective: str, llm: LLMClient | None) -> str:
+    """Répond directement comme Atlas, sans planificateur ni agent spécialisé."""
+    if llm is None:
+        return "Je suis là pour discuter avec vous, mais mon service de réponse IA est momentanément indisponible. Réessayez dans un instant."
+    rows = conn.execute(
+        """select role, content from public.messages
+           where organization_id=%s and conversation_id=%s
+           order by created_at desc, id desc limit 12""",
+        (organization_id, conversation_id),
+    ).fetchall()
+    history = list(reversed(rows))
+    transcript = "\n".join(
+        f"{'Utilisateur' if row['role'] == 'user' else 'Atlas'} : {row['content']}"
+        for row in history
+    )
+    try:
+        payload = llm.complete_json(
+            system=CONVERSATION_PROMPT,
+            user=f"Historique récent :\n{transcript}\n\nDernier message et contexte :\n{objective}",
+        )
+        answer = payload.get("message") if isinstance(payload, dict) else None
+        if not isinstance(answer, str) or not answer.strip():
+            raise ValueError("Réponse conversationnelle vide")
+        return answer.strip()
+    except Exception as exc:
+        logger.warning("Réponse conversationnelle Atlas indisponible (%s)", type(exc).__name__)
+        return "Je n'arrive pas à formuler une réponse pour le moment. Peux-tu réessayer ?"
 
 
 def _get_conversation(conn: Connection, organization_id: UUID, conversation_id: UUID) -> dict:
@@ -320,6 +392,16 @@ def post_message(
         clean_content
         + ("\n\n" + "\n\n".join(attachment_context) if attachment_context else "")
     )
+    if not paused_mission and not _is_mission_request(clean_content):
+        answer = _conversation_reply(conn, organization_id, conversation_id, objective, llm)
+        conn.execute(
+            """insert into public.messages (organization_id, conversation_id, role, agent_key, content)
+               values (%s, %s, 'assistant', 'atlas', %s)""",
+            (organization_id, conversation_id, answer),
+        )
+        conn.commit()
+        return {"mission": None, "message": answer, "tasks": [], "pending_approvals": [], "planner_mode": "conversation"}
+
     try:
         if paused_mission:
             result = resume_mission_graph(

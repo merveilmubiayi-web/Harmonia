@@ -330,3 +330,12 @@ export interface WorkspaceCodeValidation {
   jobs: Array<{ name: string; status: string; conclusion: string | null; url: string | null }>;
   logs: string;
 }
+
+
+export interface ConversationMessageResult {
+  mission: Mission | null;
+  message: string;
+  tasks: Task[];
+  pending_approvals: PendingApproval[];
+  planner_mode: string | null;
+}
