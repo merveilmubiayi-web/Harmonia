@@ -280,6 +280,27 @@ def test_one_agent_failure_does_not_abort_the_other_tasks(api, people):
     assert api.llm_holder["llm"].calls.count("analyst") == 1
 
 
+def test_malformed_agent_output_is_rejected_and_other_agents_continue(api, people):
+    org_id, conv_id = _org_setup(api, people)
+    member_id, member_email = people["member"]
+    api.llm_holder["llm"].invalid_on = {"analyst"}
+
+    body = api.as_user(member_id, member_email).post(
+        f"/api/v1/organizations/{org_id}/conversations/{conv_id}/messages",
+        json={"content": "Recherche la concurrence et analyse nos chiffres"},
+    ).json()
+
+    assert body["mission"]["status"] == "failed"
+    tasks = {task["agent_key"]: task for task in body["tasks"]}
+    assert tasks["research"]["status"] == "completed"
+    assert tasks["analyst"]["status"] == "failed"
+    assert tasks["analyst"]["output"]["error"] == "erreur_agent"
+    assert tasks["auditor"]["status"] == "completed"
+    assert api.llm_holder["llm"].calls.count("research") == 1
+    assert api.llm_holder["llm"].calls.count("analyst") == 1
+    assert api.llm_holder["llm"].calls.count("auditor") == 1
+
+
 def test_conversation_history_is_persisted_in_order(api, people):
     org_id, conv_id = _org_setup(api, people)
     member_id, member_email = people["member"]
