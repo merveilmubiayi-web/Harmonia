@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { Conversation, Organization } from "@/lib/types";
 import { useAuth } from "@/app/providers";
@@ -24,6 +24,8 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
   const [error, setError] = useState<string | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [conversationMenu, setConversationMenu] = useState<string | null>(null);
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   async function refreshConversations(selectAfter?: string) {
     try {
@@ -126,9 +128,9 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
               <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Chargement…</p>
             ) : (
               conversations.map((c) => (
+                <div key={c.id} style={{ position: "relative" }} onContextMenu={(event) => { event.preventDefault(); setConversationMenu(c.id); }} onTouchStart={() => { longPressTimer.current = setTimeout(() => setConversationMenu(c.id), 550); }} onTouchEnd={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }} onTouchMove={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }}>
                 <button
-                  key={c.id}
-                  onClick={() => setSelectedId(c.id)}
+                  onClick={() => { setSelectedId(c.id); setConversationMenu(null); }}
                   className="btn-ghost"
                   style={{
                     textAlign: "left",
@@ -142,6 +144,12 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
                 >
                   {c.title}
                 </button>
+                {conversationMenu === c.id && <div style={{ display: "flex", gap: 5, padding: "4px 6px" }}>
+                  <button type="button" className="btn-ghost" style={{ fontSize: 11, padding: "5px 7px" }} onClick={async () => { try { await api.archiveConversation(org.id, c.id); setConversations((prev) => (prev || []).filter((item) => item.id !== c.id)); if (selectedId === c.id) setSelectedId(null); setConversationMenu(null); } catch (err) { setError(err instanceof ApiError ? err.message : "Archivage impossible."); } }}>Archiver</button>
+                  <button type="button" className="btn-ghost" style={{ fontSize: 11, padding: "5px 7px", color: "var(--danger)" }} onClick={async () => { if (!confirm("Supprimer définitivement cette conversation et ses messages ?")) return; try { await api.deleteConversation(org.id, c.id); setConversations((prev) => (prev || []).filter((item) => item.id !== c.id)); if (selectedId === c.id) setSelectedId(null); setConversationMenu(null); } catch (err) { setError(err instanceof ApiError ? err.message : "Suppression impossible."); } }}>Supprimer</button>
+                  <button type="button" className="btn-ghost" style={{ fontSize: 11, padding: "5px 7px" }} onClick={() => setConversationMenu(null)}>Fermer</button>
+                </div>}
+                </div>
               ))
             )}
           </div>
