@@ -273,3 +273,12 @@ export interface GitHubCommitCheck {
   started_at: string | null;
   completed_at: string | null;
 }
+
+
+export interface GitHubCodeProposal {
+  summary: string;
+  updated_content: string;
+  changes: string[];
+  tests: string[];
+  risks: string[];
+}
