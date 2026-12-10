@@ -5,11 +5,12 @@ import { api, ApiError } from "@/lib/api";
 import type { Mission, MissionDetail, MissionStatus } from "@/lib/types";
 import { BackIcon } from "./icons/Icons";
 
-export function MissionsPanel({ orgId }: { orgId: string }) {
+export function MissionsPanel({ orgId, onMissionArchived }: { orgId: string; onMissionArchived?: () => void }) {
   const [missions, setMissions] = useState<Mission[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<MissionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [archiving, setArchiving] = useState(false);
 
   useEffect(() => {
     api
@@ -34,6 +35,22 @@ export function MissionsPanel({ orgId }: { orgId: string }) {
     };
   }, [orgId, selectedId]);
 
+  async function archiveSelected() {
+    if (!selectedId || archiving) return;
+    setArchiving(true);
+    setError(null);
+    try {
+      await api.archiveMission(orgId, selectedId);
+      setSelectedId(null);
+      setMissions(await api.listMissions(orgId));
+      onMissionArchived?.();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Archivage impossible.");
+    } finally {
+      setArchiving(false);
+    }
+  }
+
   if (selectedId) {
     return (
       <div className="scrollbar-thin" style={{ overflowY: "auto", height: "100%", padding: 20 }}>
@@ -51,8 +68,13 @@ export function MissionsPanel({ orgId }: { orgId: string }) {
           <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 640 }}>
             <div>
               <h2 style={{ fontSize: 19 }}>{detail.mission.title}</h2>
-              <div style={{ marginTop: 8 }}>
+              <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                 <StatusBadge status={detail.mission.status} />
+                {TERMINAL_OR_PAUSED.has(detail.mission.status) && (
+                  <button type="button" className="btn btn-ghost" disabled={archiving} onClick={archiveSelected} style={{ fontSize: 12, padding: "5px 9px" }}>
+                    {archiving ? "Archivage…" : "Archiver cette mission"}
+                  </button>
+                )}
               </div>
               {detail.mission.objective && (
                 <p style={{ color: "var(--text-muted)", marginTop: 10, fontSize: 14 }}>{detail.mission.objective}</p>
@@ -138,6 +160,8 @@ export function MissionsPanel({ orgId }: { orgId: string }) {
     </div>
   );
 }
+
+const TERMINAL_OR_PAUSED = new Set<MissionStatus>(["completed", "failed", "cancelled", "paused"]);
 
 const STATUS_LABELS: Record<MissionStatus, { label: string; color: string }> = {
   queued: { label: "En file", color: "var(--text-muted)" },
