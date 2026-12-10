@@ -86,15 +86,15 @@ def delete_conversation(conn: Connection, actor: AuthUser, organization_id: UUID
 
 def delete_message(conn: Connection, actor: AuthUser, organization_id: UUID, conversation_id: UUID, message_id: UUID) -> dict:
     membership = require_capability(conn, actor, organization_id, Capability.MISSION_CREATE)
-    _get_conversation(conn, organization_id, conversation_id)
+    conversation = _get_conversation(conn, organization_id, conversation_id)
     message = conn.execute(
         "select id, role, created_by from public.messages where id = %s and conversation_id = %s and organization_id = %s",
         (message_id, conversation_id, organization_id),
     ).fetchone()
     if message is None:
         raise HTTPException(status_code=404, detail="Message introuvable")
-    if membership.role.value not in ("owner", "admin") and message["created_by"] != actor.id:
-        raise HTTPException(status_code=403, detail="Vous ne pouvez supprimer que vos propres messages.")
+    if membership.role.value not in ("owner", "admin") and conversation["created_by"] != actor.id and message["created_by"] != actor.id:
+        raise HTTPException(status_code=403, detail="Seul le créateur de la conversation ou un administrateur peut supprimer ce message.")
     attachments = conn.execute("select object_path from public.message_attachments where message_id = %s", (message_id,)).fetchall()
     conn.execute("delete from public.messages where id = %s and conversation_id = %s", (message_id, conversation_id))
     record_event(conn, organization_id, actor.id, "message.deleted", {"conversation_id": str(conversation_id), "message_id": str(message_id)})
