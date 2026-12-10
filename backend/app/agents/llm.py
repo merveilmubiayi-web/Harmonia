@@ -9,9 +9,8 @@ from typing import Any
 from fastapi import Depends
 from openai import APIConnectionError, OpenAI
 
-from app.reliability.retry import retry_transient
-
 from app.agents.base import LLMClient
+from app.reliability.retry import retry_transient
 from app.config import Settings, get_settings
 
 
