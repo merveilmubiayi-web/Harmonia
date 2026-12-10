@@ -404,12 +404,12 @@ def _workspace_path_is_protected(path: str) -> bool:
     name = parts[-1] if parts else ""
     return (
         (parts and parts[0] == ".github" and len(parts) > 1 and parts[1] == "workflows")
-        or any(part in {"secrets", ".ssh", ".aws"} for part in parts[:-1])
+        or any(part in {"secrets", "private", ".ssh", ".aws"} for part in parts)
         or name == ".env" or name.startswith(".env.")
         or name.endswith((".pem", ".key", ".p12", ".pfx", ".secret", ".token"))
         or name in {
             "credentials.json", "service-account.json", "id_rsa", "id_ed25519",
-            ".netrc", ".npmrc", ".pypirc", "config.json"
+            ".netrc", ".npmrc", ".pypirc"
         }
     )
 
