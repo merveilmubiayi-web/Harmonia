@@ -44,6 +44,7 @@ export interface ChatMessage {
   agent_key: string | null;
   content: string;
   created_at: string;
+  my_rating?: 1 | -1 | null;
   attachments?: MessageAttachment[];
 }
 
