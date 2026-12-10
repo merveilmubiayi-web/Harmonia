@@ -150,7 +150,6 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
                 {conversationMenu === c.id && <div style={{ display: "flex", gap: 5, padding: "4px 6px" }}>
                   <button type="button" className="btn-ghost" style={{ fontSize: 11, padding: "5px 7px" }} onClick={async () => { try { if (showArchived) await api.restoreConversation(org.id, c.id); else await api.archiveConversation(org.id, c.id); setConversations((prev) => (prev || []).filter((item) => item.id !== c.id)); if (selectedId === c.id) setSelectedId(null); setConversationMenu(null); } catch (err) { setError(err instanceof ApiError ? err.message : "Archivage impossible."); } }}>{showArchived ? "Restaurer" : "Archiver"}</button>
                   <button type="button" className="btn-ghost" style={{ fontSize: 11, padding: "5px 7px", color: "var(--danger)" }} onClick={async () => { if (!confirm("Supprimer définitivement cette conversation et ses messages ?")) return; try { await api.deleteConversation(org.id, c.id); setConversations((prev) => (prev || []).filter((item) => item.id !== c.id)); if (selectedId === c.id) setSelectedId(null); setConversationMenu(null); } catch (err) { setError(err instanceof ApiError ? err.message : "Suppression impossible."); } }}>Supprimer</button>
-                  <button type="button" className="btn-ghost" style={{ fontSize: 11, padding: "5px 7px" }} onClick={() => setConversationMenu(null)}>Fermer</button>
                 </div>}
                 </div>
               ))
