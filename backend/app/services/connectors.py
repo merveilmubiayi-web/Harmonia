@@ -94,7 +94,7 @@ CONNECTORS = (
     {"provider": "slack", "name": "Slack", "category": "communication", "actions": ["search", "read"]},
     {"provider": "notion", "name": "Notion", "category": "knowledge", "actions": ["search", "read"]},
     {"provider": "hubspot", "name": "HubSpot", "category": "crm", "actions": ["search", "read"]},
-    {"provider": "github", "name": "GitHub", "category": "development", "actions": ["search", "read"]},
+    {"provider": "github", "name": "GitHub", "category": "development", "actions": ["search", "read", "write"]},
     {"provider": "linkedin", "name": "LinkedIn", "category": "professional_network", "actions": ["profile"]},
 )
 
@@ -109,7 +109,7 @@ def list_catalog() -> list[dict[str, Any]]:
         if item["provider"] == "linkedin":
             setup_note = f"Profil OpenID Connect uniquement. Callback : {_redirect_uri('linkedin')}. Configurez LINKEDIN_CLIENT_ID et LINKEDIN_CLIENT_SECRET dans Render ; les offres sont recherchées via le Web public."
         if item["provider"] == "github":
-            setup_note = (f"Accès dépôts et workflows GitHub. Callback : {_redirect_uri('github')}. "
+            setup_note = (f"Accès aux dépôts GitHub. Lecture, modification et commit sur la branche par défaut après confirmation humaine dans l’atelier ; workflows et fichiers secrets exclus. Callback : {_redirect_uri('github')}. "
                           "Configurez GITHUB_CLIENT_ID et GITHUB_CLIENT_SECRET dans Render. "
                           "Autorisations demandées : read:user, read:org, repo et workflow. "
                           "Le scope repo donne un accès étendu aux dépôts privés et publics du compte ; "
