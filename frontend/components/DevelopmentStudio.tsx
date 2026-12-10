@@ -260,7 +260,7 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
                     Demander à Codeur une modification
                     <textarea value={objective} onChange={(event) => setObjective(event.target.value)} rows={3} maxLength={4000} placeholder="Ex. Corrige la validation, conserve l'architecture existante et ajoute les tests nécessaires…" style={{ ...controlStyle, resize: "vertical" }} />
                   </label>
-                  <button type="button" className="btn btn-ghost" disabled={!objective.trim() || suggesting} onClick={askAtlasForChange} style={{ alignSelf: "flex-start", fontSize: 12 }}>
+                  <button type="button" className="btn btn-ghost" disabled={!objective.trim() || suggesting} onClick={() => { void askAtlasForChange(); }} style={{ alignSelf: "flex-start", fontSize: 12 }}>
                     {suggesting ? "Codeur prépare le correctif…" : "Demander une proposition à Codeur"}
                   </button>
                   {proposal && (
