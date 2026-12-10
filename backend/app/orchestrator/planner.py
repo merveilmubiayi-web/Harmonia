@@ -80,6 +80,8 @@ def _sensitive_action(text: str) -> str | None:
 def keyword_plan(message: str) -> list[PlannedTask]:
     lowered = message.lower()
     selected = [key for key, words in KEYWORD_AGENTS if any(word in lowered for word in words)]
+    if "coder" in selected and "code_auditor" not in selected:
+        selected.append("code_auditor")
     sensitive = _sensitive_action(message)
     if sensitive and "business" not in selected:
         selected.append("business")
@@ -96,6 +98,12 @@ def _clean(tasks: list[PlannedTask], message: str) -> list[PlannedTask]:
     cleaned = [t for t in tasks if t.agent_key in AGENT_SPECS and t.agent_key != "auditor"][:MAX_WORK_TASKS]
     if not cleaned:
         return []
+    if any(task.agent_key == "coder" for task in cleaned) and not any(task.agent_key == "code_auditor" for task in cleaned):
+        reviewer = PlannedTask(agent_key="code_auditor", title=TASK_TITLES["code_auditor"], instruction="Effectue une revue indépendante du code produit ou fourni. Signale les défauts confirmés et les tests manquants.", action="read")
+        if len(cleaned) < MAX_WORK_TASKS:
+            cleaned.append(reviewer)
+        else:
+            cleaned[-1] = reviewer
     sensitive = _sensitive_action(message)
     if sensitive and not any(requires_approval(t.action) for t in cleaned):
         cleaned.append(PlannedTask(agent_key="business", title=TASK_TITLES["business"], instruction=message, action=sensitive))
