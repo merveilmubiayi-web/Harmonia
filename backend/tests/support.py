@@ -55,6 +55,7 @@ class FakeLLM:
         self.entered = threading.Event()
         self.release = threading.Event()
         self.fail_on: set[str] = set()
+        self.invalid_on: set[str] = set()
 
     def complete_json(self, *, system: str, user: str) -> dict:
         if "[PLANIFICATION]" in system:
@@ -68,6 +69,14 @@ class FakeLLM:
                 self.calls.append(key)
                 if key in self.fail_on:
                     raise RuntimeError(f"Panne réseau simulée pour l'agent {key}")
+                if key in self.invalid_on:
+                    return {
+                        "summary": f"Réponse invalide {key}",
+                        "findings": "ce champ doit être une liste",
+                        "sources": [],
+                        "missing_data": [],
+                        "risks": [],
+                    }
                 if key == self.pause_on:
                     self.entered.set()
                     if not self.release.wait(timeout=5):
