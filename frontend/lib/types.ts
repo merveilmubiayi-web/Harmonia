@@ -132,6 +132,8 @@ export interface ConnectorCatalogItem {
   category: string;
   actions: string[];
   scopes: string[];
+  configured?: boolean;
+  setup_note?: string | null;
 }
 
 export interface ConnectorConnection {
