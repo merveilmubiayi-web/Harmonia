@@ -122,6 +122,7 @@ def list_messages(conn: Connection, actor: AuthUser, organization_id: UUID, conv
         """
         select
           m.id, m.role, m.agent_key, m.content, m.created_at,
+          (select f.rating from public.message_feedback f where f.message_id = m.id and f.user_id = %s) as my_rating,
           coalesce((
             select json_agg(json_build_object(
               'id', a.id,
@@ -137,7 +138,7 @@ def list_messages(conn: Connection, actor: AuthUser, organization_id: UUID, conv
         where m.conversation_id = %s
         order by m.created_at, m.id
         """,
-        (conversation_id,),
+        (actor.id, conversation_id),
     ).fetchall()
 
 
