@@ -13,6 +13,7 @@ from app.orchestrator.graph import resume_mission as resume_mission_graph, start
 from app.permissions import Capability
 from app.schemas import MessageAttachment
 from app.services.attachments import extract_attachment_text
+from app.services import missions as mission_db
 
 
 def _get_conversation(conn: Connection, organization_id: UUID, conversation_id: UUID) -> dict:
@@ -142,6 +143,84 @@ def list_messages(conn: Connection, actor: AuthUser, organization_id: UUID, conv
     ).fetchall()
 
 
+
+def _persist_execution_failure(
+    conn: Connection, actor: AuthUser, organization_id: UUID,
+    conversation_id: UUID | None, objective: str, error: Exception,
+    mission_id: UUID | None = None,
+) -> dict:
+    """Persiste un état terminal et une réponse visible après un crash du graphe."""
+    conn.rollback()
+    mission = None
+    if mission_id is not None:
+        mission = conn.execute(
+            "select id, status from public.missions where id=%s and organization_id=%s for update",
+            (mission_id, organization_id),
+        ).fetchone()
+    elif conversation_id is not None:
+        mission = conn.execute(
+            """select id, status from public.missions
+               where organization_id=%s and conversation_id=%s and created_by=%s and objective=%s
+               order by created_at desc limit 1 for update""",
+            (organization_id, conversation_id, actor.id, objective),
+        ).fetchone()
+
+    error_label = type(error).__name__
+    if mission is None:
+        message = (
+            "Harmonia a enregistré votre demande, mais n'a pas pu démarrer la mission "
+            f"(erreur technique : {error_label}). Réessayez dans un instant. "
+            "Si le problème persiste, vérifiez les journaux du backend."
+        )
+        details = None
+    else:
+        current = mission["status"]
+        if current in {"queued", "running"}:
+            conn.execute(
+                """update public.tasks
+                   set status='failed',
+                       output=coalesce(output, '{}'::jsonb) ||
+                         jsonb_build_object('error', 'mission_execution_failed', 'message', %s)
+                   where mission_id=%s and status in ('queued','running')""",
+                (f"Mission interrompue par une erreur technique ({error_label}).", mission["id"]),
+            )
+            conn.execute(
+                """update public.missions set status='failed'
+                   where id=%s and organization_id=%s and status in ('queued','running')""",
+                (mission["id"], organization_id),
+            )
+            current = "failed"
+        if current == "paused":
+            message = "La mission a été interrompue. Les résultats déjà enregistrés sont conservés et la reprise reste possible."
+        elif current == "waiting_approval":
+            message = "La mission attend toujours votre validation. Les étapes déjà terminées sont conservées."
+        else:
+            message = (
+                f"La mission s'est arrêtée sur un incident technique ({error_label}). "
+                "Les résultats déjà enregistrés sont conservés. Vous pouvez relancer la demande ; "
+                "si l'incident se répète, consultez les journaux du backend."
+            )
+        details = mission_db.get_mission_detail(conn, organization_id=organization_id, mission_id=mission["id"])
+
+    if conversation_id is not None:
+        conn.execute(
+            """insert into public.messages
+               (organization_id, conversation_id, role, agent_key, content)
+               values (%s, %s, 'assistant', 'atlas', %s)""",
+            (organization_id, conversation_id, message),
+        )
+    record_event(conn, organization_id, actor.id, "mission.execution_failed", {
+        "mission_id": str(mission["id"]) if mission else None, "error_type": error_label,
+    })
+    conn.commit()
+    if details is None:
+        return {"mission": None, "message": message, "tasks": [], "pending_approvals": [], "planner_mode": None}
+    return {
+        "mission": details["mission"], "message": message, "tasks": details["tasks"],
+        "pending_approvals": details["pending_approvals"], "planner_mode": None,
+    }
+
+
 def post_message(
     conn: Connection,
     actor: AuthUser,
@@ -237,27 +316,34 @@ def post_message(
             (organization_id, conversation_id),
         ).fetchone()
 
-    if paused_mission:
-        result = resume_mission_graph(
-            conn,
-            organization_id=organization_id,
-            actor=actor,
-            actor_role=membership.role,
-            mission_id=paused_mission["id"],
-            llm=llm,
+    objective = (
+        clean_content
+        + ("\n\n" + "\n\n".join(attachment_context) if attachment_context else "")
+    )
+    try:
+        if paused_mission:
+            result = resume_mission_graph(
+                conn, organization_id=organization_id, actor=actor,
+                actor_role=membership.role, mission_id=paused_mission["id"], llm=llm,
+            )
+        else:
+            result = start_mission(
+                conn, organization_id=organization_id, actor=actor,
+                actor_role=membership.role, conversation_id=conversation_id,
+                objective=objective, llm=llm,
+            )
+    except HTTPException as exc:
+        # Les conflits de concurrence (409) ne sont pas des pannes de mission.
+        if exc.status_code < 500:
+            raise
+        return _persist_execution_failure(
+            conn, actor, organization_id, conversation_id, objective, exc,
+            mission_id=paused_mission["id"] if paused_mission else None,
         )
-    else:
-        result = start_mission(
-            conn,
-            organization_id=organization_id,
-            actor=actor,
-            actor_role=membership.role,
-            conversation_id=conversation_id,
-            objective=(
-                clean_content
-                + ("\n\n" + "\n\n".join(attachment_context) if attachment_context else "")
-            ),
-            llm=llm,
+    except Exception as exc:
+        return _persist_execution_failure(
+            conn, actor, organization_id, conversation_id, objective, exc,
+            mission_id=paused_mission["id"] if paused_mission else None,
         )
     conn.execute(
         """
@@ -279,14 +365,33 @@ def resume_paused_mission(
 ) -> dict:
     """Reprend une mission interrompue depuis un contrôle explicite de l'interface."""
     membership = require_capability(conn, actor, organization_id, Capability.MISSION_CREATE)
-    result = resume_mission_graph(
-        conn,
-        organization_id=organization_id,
-        actor=actor,
-        actor_role=membership.role,
-        mission_id=mission_id,
-        llm=llm,
-    )
+    try:
+        result = resume_mission_graph(
+            conn, organization_id=organization_id, actor=actor,
+            actor_role=membership.role, mission_id=mission_id, llm=llm,
+        )
+    except HTTPException as exc:
+        if exc.status_code < 500:
+            raise
+        mission = conn.execute(
+            "select conversation_id, objective from public.missions where id=%s and organization_id=%s",
+            (mission_id, organization_id),
+        ).fetchone()
+        return _persist_execution_failure(
+            conn, actor, organization_id,
+            mission["conversation_id"] if mission else None,
+            mission["objective"] if mission else "", exc, mission_id=mission_id,
+        )
+    except Exception as exc:
+        mission = conn.execute(
+            "select conversation_id, objective from public.missions where id=%s and organization_id=%s",
+            (mission_id, organization_id),
+        ).fetchone()
+        return _persist_execution_failure(
+            conn, actor, organization_id,
+            mission["conversation_id"] if mission else None,
+            mission["objective"] if mission else "", exc, mission_id=mission_id,
+        )
     conversation_id = result["mission"]["conversation_id"]
     if conversation_id is not None:
         conn.execute(

@@ -56,8 +56,9 @@ SYNTHESIS_PROMPT = """[SYNTHÈSE FINALE — ATLAS]
 Tu es ATLAS, l'assistant principal. Tu dois fusionner et dédupliquer les résultats de toutes les tâches pour produire UNE réponse cohérente, directement destinée à l'utilisateur.
 LANGUE : réponds dans la même langue que la demande originale, fournie dans le champ "demande". Cette règle prime sur la langue des sources et des résultats intermédiaires.
 INTERDICTION : ne raconte jamais le déroulement interne. Ne cite jamais les noms des agents, leurs rôles, les étapes de délégation ou des phrases comme « l'agent Recherche a trouvé », « l'Auditeur indique » ou « l'Analyste a fait ». Présente les conclusions comme une seule analyse d'ATLAS.
+LONGUEUR PAR DÉFAUT : sois nettement plus concis. Pour une demande simple, réponds en 3 à 8 puces ou quelques paragraphes courts. Pour une analyse normale, vise 250 à 500 mots. Ne dépasse 700 mots que si l'utilisateur demande explicitement un rapport détaillé ou si des éléments importants seraient perdus. Ne répète pas les mêmes constats entre sections.
 STRUCTURE :
-1. Commence par un titre clair et un résumé exécutif de 2 à 4 phrases.
+1. Commence par un titre clair et un résumé exécutif de 1 à 2 phrases.
 2. Regroupe les constats par domaine pertinent (par exemple santé, éducation, sécurité, emploi, infrastructures), sans inventer de domaines inutiles.
 3. À l'intérieur de chaque domaine, classe les problèmes par priorité décroissante : PRIORITÉ 1 pour le plus urgent/important, puis PRIORITÉ 2, PRIORITÉ 3, etc. Ne classe pas artificiellement si les éléments ne sont pas comparables.
 4. Pour chaque problème, donne si possible : description précise, éléments factuels ou indicateurs disponibles, conséquences, personnes/populations concernées, niveau de confiance et pistes d'action concrètes.
@@ -717,7 +718,7 @@ def _synthesize(ctx: MissionContext, objective: str, tasks: list[dict], status: 
         text = data.get("message")
         if isinstance(text, str) and text.strip():
             trusted_urls = _trusted_source_urls([task.get("output") or {} for task in tasks])
-            return _sanitize_synthesis_links(text.strip(), trusted_urls)[:6000]
+            return _sanitize_synthesis_links(text.strip(), trusted_urls)[:4500]
     except Exception as exc:
         logger.error("Échec de la synthèse ATLAS (%s)", type(exc).__name__)
     return _plain_summary(tasks)
