@@ -29,17 +29,76 @@ def _get_conversation(conn: Connection, organization_id: UUID, conversation_id: 
     return row
 
 
-def list_conversations(conn: Connection, actor: AuthUser, organization_id: UUID) -> list[dict]:
+def list_conversations(conn: Connection, actor: AuthUser, organization_id: UUID, archived: bool = False) -> list[dict]:
     require_capability(conn, actor, organization_id, Capability.MISSION_READ)
     return conn.execute(
         """
         select id, title, created_by, created_at, updated_at
         from public.conversations
-        where organization_id = %s
+        where organization_id = %s and (archived_at is not null) = %s
         order by updated_at desc
         """,
-        (organization_id,),
+        (organization_id, archived),
     ).fetchall()
+
+
+def archive_conversation(conn: Connection, actor: AuthUser, organization_id: UUID, conversation_id: UUID, archived: bool = True) -> dict:
+    require_capability(conn, actor, organization_id, Capability.MISSION_CREATE)
+    _get_conversation(conn, organization_id, conversation_id)
+    row = conn.execute(
+        "update public.conversations set archived_at = %s where id = %s and organization_id = %s returning id, archived_at",
+        ("now()" if False else None, conversation_id, organization_id),
+    ).fetchone() if False else None
+    if archived:
+        row = conn.execute(
+            "update public.conversations set archived_at = now() where id = %s and organization_id = %s returning id, archived_at",
+            (conversation_id, organization_id),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            "update public.conversations set archived_at = null where id = %s and organization_id = %s returning id, archived_at",
+            (conversation_id, organization_id),
+        ).fetchone()
+    record_event(conn, organization_id, actor.id, "conversation.archived" if archived else "conversation.restored", {"conversation_id": str(conversation_id)})
+    return {"conversation_id": str(row["id"]), "archived": archived}
+
+
+def delete_conversation(conn: Connection, actor: AuthUser, organization_id: UUID, conversation_id: UUID) -> dict:
+    membership = require_capability(conn, actor, organization_id, Capability.MISSION_CREATE)
+    _get_conversation(conn, organization_id, conversation_id)
+    if membership.role.value not in ("owner", "admin"):
+        owner = conn.execute(
+            "select created_by from public.conversations where id = %s and organization_id = %s",
+            (conversation_id, organization_id),
+        ).fetchone()
+        if not owner or owner["created_by"] != actor.id:
+            raise HTTPException(status_code=403, detail="Seul le créateur ou un administrateur peut supprimer cette conversation.")
+    active = conn.execute(
+        "select 1 from public.missions where organization_id = %s and conversation_id = %s and status in ('queued','running','waiting_approval','paused') limit 1",
+        (organization_id, conversation_id),
+    ).fetchone()
+    if active:
+        raise HTTPException(status_code=409, detail="Cette conversation contient une mission active ou en attente. Terminez-la ou interrompez-la avant de supprimer la conversation.")
+    conn.execute("delete from public.conversations where id = %s and organization_id = %s", (conversation_id, organization_id))
+    record_event(conn, organization_id, actor.id, "conversation.deleted", {"conversation_id": str(conversation_id)})
+    return {"conversation_id": str(conversation_id), "deleted": True}
+
+
+def delete_message(conn: Connection, actor: AuthUser, organization_id: UUID, conversation_id: UUID, message_id: UUID) -> dict:
+    membership = require_capability(conn, actor, organization_id, Capability.MISSION_CREATE)
+    _get_conversation(conn, organization_id, conversation_id)
+    message = conn.execute(
+        "select id, role, created_by from public.messages where id = %s and conversation_id = %s and organization_id = %s",
+        (message_id, conversation_id, organization_id),
+    ).fetchone()
+    if message is None:
+        raise HTTPException(status_code=404, detail="Message introuvable")
+    if membership.role.value not in ("owner", "admin") and message["created_by"] != actor.id:
+        raise HTTPException(status_code=403, detail="Vous ne pouvez supprimer que vos propres messages.")
+    attachments = conn.execute("select object_path from public.message_attachments where message_id = %s", (message_id,)).fetchall()
+    conn.execute("delete from public.messages where id = %s and conversation_id = %s", (message_id, conversation_id))
+    record_event(conn, organization_id, actor.id, "message.deleted", {"conversation_id": str(conversation_id), "message_id": str(message_id)})
+    return {"message_id": str(message_id), "deleted": True, "attachment_paths": [item["object_path"] for item in attachments]}
 
 
 def create_conversation(conn: Connection, actor: AuthUser, organization_id: UUID, title: str) -> dict:
@@ -120,11 +179,11 @@ def post_message(
 
     user_message = conn.execute(
         """
-        insert into public.messages (organization_id, conversation_id, role, content)
-        values (%s, %s, 'user', %s)
+        insert into public.messages (organization_id, conversation_id, role, content, created_by)
+        values (%s, %s, 'user', %s, %s)
         returning id
         """,
-        (organization_id, conversation_id, display_content),
+        (organization_id, conversation_id, display_content, actor.id),
     ).fetchone()
     for attachment in attachments:
         conn.execute(
