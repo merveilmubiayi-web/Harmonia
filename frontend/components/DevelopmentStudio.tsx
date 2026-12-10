@@ -213,6 +213,18 @@ export function DevelopmentStudio({ orgId, canCommit }: { orgId: string; canComm
                     <span style={{ fontSize: 10, color: dirty ? "var(--accent-strong)" : "var(--text-muted)" }}>{dirty ? "Modifications non enregistrées" : "Synchronisé"}</span>
                   </div>
                   <textarea value={editedContent} onChange={(event) => setEditedContent(event.target.value)} spellCheck={false} style={{ ...controlStyle, minHeight: 320, resize: "vertical", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12, lineHeight: 1.55, whiteSpace: "pre", tabSize: 2 }} />
+                  {dirty && (
+                    <div className="studio-diff">
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 10, color: "var(--text-muted)", marginBottom: 5 }}>VERSION GITHUB</div>
+                        <pre style={diffStyle}>{file.content}</pre>
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 10, color: "var(--accent-strong)", marginBottom: 5 }}>VOTRE MODIFICATION</div>
+                        <pre style={diffStyle}>{editedContent}</pre>
+                      </div>
+                    </div>
+                  )}
                   <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 11, color: "var(--text-muted)" }}>
                     Message du commit
                     <input value={commitMessage} onChange={(event) => setCommitMessage(event.target.value)} maxLength={120} style={controlStyle} />
@@ -249,4 +261,20 @@ const controlStyle: CSSProperties = {
   background: "var(--bg-raised)",
   color: "var(--text)",
   fontSize: 12,
+};
+
+const diffStyle: CSSProperties = {
+  margin: 0,
+  padding: 9,
+  maxHeight: 220,
+  overflow: "auto",
+  whiteSpace: "pre-wrap",
+  overflowWrap: "anywhere",
+  border: "1px solid var(--border-soft)",
+  borderRadius: 7,
+  background: "var(--bg-sunken)",
+  color: "var(--text-muted)",
+  fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+  fontSize: 10,
+  lineHeight: 1.5,
 };
