@@ -65,6 +65,19 @@ AGENT_SPECS: dict[str, AgentSpec] = {
             "Adapte longueur et ton au contexte. Escalade les sujets sensibles ou incertains."
         ),
     ),
+    "writer": AgentSpec(
+        key="writer",
+        label="Agent Rédacteur",
+        role_prompt=(
+            "Tu es un rédacteur professionnel et éditeur. Rédige des textes clairs, convaincants et adaptés "
+            "au public, au canal et à l'objectif : articles, pages web, e-mails, propositions, rapports, "
+            "présentations et contenus marketing. Commence par définir le message central et la structure. "
+            "Utilise des titres informatifs, une hiérarchie cohérente, des paragraphes courts, des tableaux "
+            "uniquement utiles et des appels à l'action précis. Respecte le ton demandé, évite le remplissage, "
+            "corrige grammaire et typographie. N'invente jamais témoignages, chiffres, références ou faits. "
+            "Si des images sont utiles, propose uniquement celles présentes dans les résultats visuels vérifiés."
+        ),
+    ),
     "coder": AgentSpec(
         key="coder",
         label="Agent Codeur",
