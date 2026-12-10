@@ -108,3 +108,9 @@ h1,h2,h3{font-family:var(--font-display);font-weight:600;margin:0}button,textare
 .connector-toast button{margin-left:auto;flex:0 0 auto;border:0;background:transparent;color:var(--text-muted);font-size:20px;padding:0 4px}
 @media(max-width:760px){.harmonia-header-mark{width:32px;height:32px;flex-basis:32px}.auth-brand img{width:126px;height:38px}.auth-story-logo{display:none}}
 @media(prefers-reduced-motion:reduce){.harmonia-splash-content,.harmonia-loading-track span,.connector-toast{animation:none!important}}
+
+
+/* Integrated development studio */
+.studio-layout{display:grid;grid-template-columns:minmax(190px,.8fr) minmax(0,1.6fr);gap:12px;align-items:start}
+.studio-layout>div{min-width:0}
+@media(max-width:760px){.studio-layout{grid-template-columns:minmax(0,1fr)}.studio-layout>div:first-child{max-height:300px;overflow:auto}}
