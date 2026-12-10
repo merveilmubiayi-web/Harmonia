@@ -63,6 +63,8 @@ class Settings(BaseSettings):
     hubspot_client_secret: str | None = None
     github_client_id: str | None = None
     github_client_secret: str | None = None
+    linkedin_client_id: str | None = None
+    linkedin_client_secret: str | None = None
 
     # Origines autorisées pour le navigateur, séparées par des virgules.
     cors_origins: str = "http://localhost:3000"
