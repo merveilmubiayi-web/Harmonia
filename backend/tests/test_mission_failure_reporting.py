@@ -84,5 +84,5 @@ def test_paused_mission_is_not_overwritten_by_failure_handler(mock_detail, mock_
     sql = "\n".join(statement for statement, _ in conn.statements)
     assert "update public.tasks" not in sql
     assert "update public.missions set status='failed'" not in sql
-    assert "reprise possible" in result["message"]
+    assert "reprise reste possible" in result["message"]
     assert conn.commits == 1
