@@ -25,6 +25,7 @@ import type {
   GitHubWorkspaceEntry,
   GitHubWorkspaceFile,
   GitHubWorkspaceCommit,
+  GitHubCommitCheck,
   OpportunityStatus,
 } from "./types";
 
@@ -246,6 +247,10 @@ export const api = {
     `/organizations/${orgId}/workspace/github/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/file`,
     { method: "PUT", body: JSON.stringify(payload) }
   ),
+  listGitHubCommitChecks: (orgId: string, owner: string, repo: string, commitSha: string) =>
+    authedFetch<GitHubCommitCheck[]>(
+      `/organizations/${orgId}/workspace/github/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(commitSha)}/checks`
+    ),
   startConnectorOAuth: (orgId: string, provider: string, scope: "organization" | "personal") =>
     authedFetch<{ authorization_url: string; provider: string; scope: string }>(
       `/organizations/${orgId}/connectors/${provider}/oauth/start?scope=${scope}`,
