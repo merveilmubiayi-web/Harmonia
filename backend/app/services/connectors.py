@@ -106,7 +106,7 @@ def list_catalog() -> list[dict[str, Any]]:
         configured = bool(getattr(settings, client_attr) and getattr(settings, secret_attr))
         setup_note = None
         if item["provider"] == "linkedin":
-            setup_note = "Connexion du profil OpenID Connect ; recherche d'offres via le Web public."
+            setup_note = f"Profil OpenID Connect uniquement. Callback : {_redirect_uri('linkedin')}. Configurez LINKEDIN_CLIENT_ID et LINKEDIN_CLIENT_SECRET dans Render ; les offres sont recherchées via le Web public."
         catalog.append(dict(item, scopes=OAUTH[item["provider"]]["scopes"], configured=configured, setup_note=setup_note))
     return catalog
 
