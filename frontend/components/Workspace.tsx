@@ -66,7 +66,7 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
 
   return (
     <div className="workspace-shell">
-      <div className="workspace-mobilebar"><strong>✧ HARMONIA</strong><button type="button" className="btn btn-ghost" onClick={() => setMobileOpen(v => !v)} aria-label="Ouvrir le menu">☰</button></div>
+      <div className="workspace-mobilebar"><img src="/brand/harmonia-logo.webp" alt="Harmonia" className="workspace-menu-logo" /><button type="button" className="btn btn-ghost" onClick={() => setMobileOpen(v => !v)} aria-label="Ouvrir le menu">☰</button></div>
       <aside
         className={`workspace-sidebar scrollbar-thin ${mobileOpen ? "mobile-open" : ""}`}
         style={{
@@ -77,8 +77,8 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
           background: "var(--bg-sunken)",
         }}
       >
-        <div style={{ padding: "20px 20px 16px", borderBottom: "1px solid var(--border-soft)" }}>
-          <div style={{ fontSize: 11, color: "var(--accent-strong)", letterSpacing: 1 }}>HARMONIA</div>
+        <div style={{ padding: "18px 20px 16px", borderBottom: "1px solid var(--border-soft)" }}>
+          <img src="/brand/harmonia-logo.webp" alt="Harmonia" className="workspace-menu-logo" />
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 4 }}>
             <strong style={{ fontSize: 16 }}>{org.name}</strong>
           </div>
