@@ -547,6 +547,27 @@ def read_github_repository_file(
     }
 
 
+def list_github_commit_checks(
+    conn: Connection, actor: AuthUser, organization_id: UUID, owner: str, repo: str, commit_sha: str
+) -> list[dict]:
+    _validate_github_repo(owner, repo)
+    import re
+    if not re.fullmatch(r"[0-9a-fA-F]{7,40}", commit_sha):
+        raise HTTPException(status_code=422, detail="Identifiant de commit invalide.")
+    token = _github_workspace_token(conn, actor, organization_id)
+    data = _github_api_get(token, f"/repos/{owner}/{repo}/commits/{commit_sha}/check-runs", {"per_page": 50})
+    checks = data.get("check_runs", []) if isinstance(data, dict) else []
+    return [{
+        "id": item.get("id"),
+        "name": item.get("name"),
+        "status": item.get("status"),
+        "conclusion": item.get("conclusion"),
+        "html_url": item.get("html_url"),
+        "started_at": item.get("started_at"),
+        "completed_at": item.get("completed_at"),
+    } for item in checks[:50] if isinstance(item, dict)]
+
+
 def write_github_repository_file(
     conn: Connection,
     actor: AuthUser,
