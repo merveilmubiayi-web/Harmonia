@@ -26,6 +26,7 @@ from app.schemas import (
     OrganizationUpdate,
     ProfileUpdate,
     OpportunityStatusUpdate,
+    WorkspaceFileUpdate,
 )
 from app.services import approvals as approval_service
 from app.services import conversations as conversation_service
@@ -396,6 +397,24 @@ def workspace_github_file(
 ) -> dict:
     require_capability(conn, user, organization_id, Capability.MISSION_CREATE)
     return connector_service.read_github_repository_file(conn, user, organization_id, owner, repo, path, ref)
+
+
+@router.put("/organizations/{organization_id}/workspace/github/repositories/{owner}/{repo}/file")
+def workspace_commit_github_file(
+    organization_id: UUID,
+    owner: str,
+    repo: str,
+    payload: WorkspaceFileUpdate,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    # Un clic de confirmation explicite est requis côté interface ET côté serveur.
+    # Seuls les rôles autorisés à décider des actions sensibles peuvent écrire sur GitHub.
+    require_capability(conn, user, organization_id, Capability.APPROVAL_DECIDE)
+    return connector_service.write_github_repository_file(
+        conn, user, organization_id, owner, repo,
+        payload.path, payload.expected_sha, payload.content, payload.commit_message,
+    )
 
 
 @router.delete("/organizations/{organization_id}/connectors/{connection_id}", status_code=204)
