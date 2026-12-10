@@ -15,6 +15,7 @@ attendre une validation humaine, puis être reprise par une autre requête.
 
 import json
 import logging
+import re
 from datetime import datetime, timezone
 from dataclasses import dataclass
 from typing import Any, TypedDict
@@ -348,6 +349,22 @@ def _restrict_agent_sources(output: AgentOutput, trusted_urls: set[str]) -> tupl
     return output.model_copy(update={"sources": accepted}), rejected
 
 
+def _sanitize_synthesis_links(message: str, trusted_urls: set[str]) -> str:
+    """Retire des liens finaux toute URL absente des preuves réellement collectées."""
+    def replace_markdown(match: re.Match) -> str:
+        label, url = match.group(1), match.group(2)
+        return match.group(0) if url in trusted_urls else label.lstrip("!")
+
+    message = re.sub(r"(!?\[[^\]]*\])\((https?://[^)\s]+)\)", replace_markdown, message)
+
+    def replace_raw(match: re.Match) -> str:
+        url = match.group(0).rstrip(".,;:")
+        suffix = match.group(0)[len(url):]
+        return url + suffix if url in trusted_urls else suffix
+
+    return re.sub(r"https?://[^\s<>\]]+", replace_raw, message)
+
+
 # ---------- nœuds du graphe ----------
 
 def _plan_node(ctx: MissionContext, state: MissionState) -> dict:
@@ -667,7 +684,8 @@ def _synthesize(ctx: MissionContext, objective: str, tasks: list[dict], status: 
         )
         text = data.get("message")
         if isinstance(text, str) and text.strip():
-            return text.strip()[:6000]
+            trusted_urls = _trusted_source_urls([task.get("output") or {} for task in tasks])
+            return _sanitize_synthesis_links(text.strip(), trusted_urls)[:6000]
     except Exception as exc:
         logger.error("Échec de la synthèse ATLAS (%s)", type(exc).__name__)
     return _plain_summary(tasks)
