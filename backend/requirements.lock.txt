@@ -1,13 +1,13 @@
 # Versions pinnees pour l'environnement backend Python 3.12 / PostgreSQL 16.
 # Installer avec : pip install -r requirements.lock.txt
-# Les dependances LangGraph sont alignees sur la matrice H-00 verifiee.
+# Les versions LangGraph correspondent au runtime Render observe apres H-00.
 PyJWT==2.15.1
 cryptography==50.0.2
 fastapi==0.165.0
 httpx==0.28.1
 langchain-core==1.8.4
 langgraph-checkpoint==4.3.2
-langgraph-checkpoint-postgres==3.2.1
+langgraph-checkpoint-postgres==3.3.0
 langgraph==1.2.23
 openai==3.56.0
 psycopg-binary==3.3.9
