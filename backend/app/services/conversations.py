@@ -108,10 +108,14 @@ def _conversation_reply(conn: Connection, actor: AuthUser, organization_id: UUID
             raise ValueError("Réponse conversationnelle vide")
         candidates = payload.get("memories", []) if isinstance(payload, dict) else []
         if isinstance(candidates, list):
-            memory_service.save_memory_candidates(
-                conn, user_id=actor.id, organization_id=organization_id,
-                conversation_id=conversation_id, candidates=candidates,
-            )
+            try:
+                memory_service.save_memory_candidates(
+                    conn, user_id=actor.id, organization_id=organization_id,
+                    conversation_id=conversation_id, candidates=candidates,
+                )
+            except Exception as memory_error:
+                conn.rollback()
+                logger.warning("Mémoire Atlas non enregistrée (%s)", type(memory_error).__name__)
         return answer.strip()
     except Exception as exc:
         logger.warning("Réponse conversationnelle Atlas indisponible (%s)", type(exc).__name__)
