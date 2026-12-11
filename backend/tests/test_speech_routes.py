@@ -38,15 +38,22 @@ def test_transcription_returns_recognized_text(monkeypatch):
     monkeypatch.setattr(speech_routes, "get_settings", lambda: SimpleNamespace(openai_api_key="test-key"))
 
     class FakeTranscriptions:
-        def create(self, **kwargs):
+        async def create(self, **kwargs):
             assert kwargs["model"] == "whisper-1"
             assert kwargs["language"] == "fr"
+            assert kwargs["response_format"] == "json"
             return SimpleNamespace(text="Bonjour Harmonia")
 
     class FakeOpenAI:
         def __init__(self, **kwargs):
             self.audio = SimpleNamespace(transcriptions=FakeTranscriptions())
 
-    monkeypatch.setattr(speech_routes, "OpenAI", FakeOpenAI)
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+    monkeypatch.setattr(speech_routes, "AsyncOpenAI", FakeOpenAI)
     result = asyncio.run(speech_routes.transcribe_speech(upload(), user=object()))
     assert result == {"text": "Bonjour Harmonia"}
