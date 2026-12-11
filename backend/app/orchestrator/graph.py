@@ -554,6 +554,14 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
                 _set_task(ctx, mission_id, task, "queued", {"message": "Étape mise en attente après interruption ; elle sera reprise."})
                 ctx.conn.commit()
             return {"paused": True}
+        if task.get("blocked_at") and task["status"] not in TERMINAL_STATUSES:
+            mission_db.set_mission_status(ctx.conn, mission_id=mission_id, status="paused")
+            record_event(
+                ctx.conn, ctx.organization_id, ctx.actor.id, "mission.paused_for_task_blocker",
+                {"mission_id": str(mission_id), "task_id": str(task["id"])},
+            )
+            ctx.conn.commit()
+            return {"paused": True}
         if task["status"] in TERMINAL_STATUSES:
             continue
         if task["status"] == "waiting_approval":
