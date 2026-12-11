@@ -6,7 +6,7 @@ from pydantic import ValidationError
 from app.agents.base import AgentActionProposal, AgentOutput
 from app.orchestrator.planner import build_plan
 from app.permissions import requires_approval
-from app.services.connectors import agent_can_access_connector
+from app.services.connectors import agent_can_access_connector, agent_can_execute_connector_action
 
 
 def test_valid_gmail_send_proposal_is_structured():
@@ -95,3 +95,16 @@ def test_communication_specialists_can_use_gmail(agent_key):
 @pytest.mark.parametrize("agent_key", ["coder", "code_auditor", "security_auditor", "legal_advisor"])
 def test_unrelated_specialists_do_not_receive_gmail_access(agent_key):
     assert not agent_can_access_connector(agent_key, "gmail")
+
+
+
+@pytest.mark.parametrize("agent_key", ["business", "support", "writer"])
+def test_communication_agents_can_propose_gmail_writes(agent_key):
+    assert agent_can_execute_connector_action(agent_key, "gmail", "send_email")
+    assert agent_can_execute_connector_action(agent_key, "gmail", "create_draft")
+
+
+@pytest.mark.parametrize("agent_key", ["research", "analyst", "auditor", "coder", "legal_advisor"])
+def test_read_only_or_unrelated_agents_cannot_execute_gmail_writes(agent_key):
+    assert not agent_can_execute_connector_action(agent_key, "gmail", "send_email")
+    assert not agent_can_execute_connector_action(agent_key, "gmail", "create_draft")
