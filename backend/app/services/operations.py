@@ -33,7 +33,8 @@ def get_operations(conn: Connection, actor: AuthUser, organization_id: UUID) -> 
                count(t.id) filter (where t.status in ('queued','running','waiting_approval'))::integer as assigned_task_count,
                count(t.id) filter (where t.due_at < now()
                  and t.status not in ('completed','failed','cancelled'))::integer as overdue_task_count,
-               count(t.id) filter (where t.blocked_at is not null)::integer as blocked_task_count,
+               count(t.id) filter (where t.blocked_at is not null
+                 and t.status not in ('completed','failed','cancelled'))::integer as blocked_task_count,
                (select count(*)::integer from public.missions m
                 where m.organization_id=mb.organization_id
                   and m.responsible_user_id=mb.user_id
@@ -86,7 +87,7 @@ def get_operations(conn: Connection, actor: AuthUser, organization_id: UUID) -> 
         left join auth.users u on u.id=t.assigned_to
         left join public.profiles p on p.id=u.id
         where t.organization_id=%s
-          and (t.status not in ('completed','failed','cancelled') or t.blocked_at is not null)
+          and t.status not in ('completed','failed','cancelled')
         order by (t.blocked_at is not null) desc,
           t.due_at asc nulls last,
           case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end,
