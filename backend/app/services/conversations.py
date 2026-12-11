@@ -286,10 +286,13 @@ def _persist_execution_failure(
             # Une erreur avant la première persistance des tâches signifie que le
             # planificateur a été interrompu. Ne pas rendre la mission terminale :
             # « continuer » doit pouvoir relancer le plan sur la même mission.
-            task_count = conn.execute(
+            task_count_row = conn.execute(
                 "select count(*) as total from public.tasks where mission_id=%s",
                 (mission["id"],),
-            ).fetchone()["total"]
+            ).fetchone()
+            # Les curseurs PostgreSQL renvoient toujours une ligne ; le repli protège
+            # aussi les adaptateurs/mocks de connexion utilisés dans les tests unitaires.
+            task_count = int(task_count_row["total"]) if task_count_row is not None else 0
             if task_count == 0:
                 conn.execute(
                     """update public.missions set status='paused'
