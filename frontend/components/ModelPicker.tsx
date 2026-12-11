@@ -27,7 +27,7 @@ export function ModelPicker({ models, loading, selectedModel, effort, onSelectMo
           <button type="button" className="btn-ghost" onClick={onClose} aria-label="Fermer" style={{ fontSize: 24 }}>×</button>
         </div>
         <button type="button" onClick={() => onSelectModel("")} style={{ width: "100%", textAlign: "left", padding: 14, border: "1px solid var(--border)", borderRadius: 14, background: !selectedModel ? "var(--bg-sunken)" : "transparent", color: "var(--text)" }}>
-          <strong>Automatique — Harmonia</strong><div style={{ color: "var(--text-muted)", fontSize: 12, marginTop: 3 }}>L’orchestrateur choisit le modèle adapté à la tâche.</div>
+          <strong>Automatique — Harmonia</strong><div style={{ color: "var(--text-muted)", fontSize: 12, marginTop: 3 }}>Utilise le modèle configuré par Harmonia si tu ne fais pas de sélection.</div>
         </button>
         <div style={{ marginTop: 16, borderRadius: 16, background: "var(--bg-sunken)", padding: "4px 14px" }}>
           <div style={{ padding: "12px 0", fontWeight: 700, fontSize: 13 }}>Modèles recommandés</div>
