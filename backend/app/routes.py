@@ -1,9 +1,10 @@
 """Routes HTTP de l'API v1. Toutes les routes métier sont authentifiées et scopées par organisation."""
 
+import hmac
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
 from fastapi.responses import RedirectResponse
 
 from app.access import require_capability
@@ -12,6 +13,7 @@ from app.agents.llm import get_llm
 from app.audit import list_events
 from app.auth import AuthUser, get_current_user
 from app.db import get_conn
+from app.config import get_settings
 from app.permissions import Capability
 from app.schemas import (
     ApprovalDecision,
@@ -38,6 +40,7 @@ from app.services import organizations as organization_service
 from app.services import profiles as profile_service
 from app.services import cv as cv_service
 from app.services import opportunities as opportunity_service
+from app.services import recruitment_watch as recruitment_watch_service
 from app.services import workspace as workspace_service
 
 router = APIRouter()
@@ -92,6 +95,42 @@ def list_my_opportunities(
     conn=Depends(get_conn),
 ) -> list[dict]:
     return opportunity_service.list_opportunities(conn, user, status=status, limit=limit)
+
+
+@router.get("/me/recruitment-watch")
+def read_recruitment_watch(user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> dict:
+    return recruitment_watch_service.get_watch_settings(conn, user.id)
+
+
+@router.put("/me/recruitment-watch")
+def update_recruitment_watch(payload: dict, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> dict:
+    enabled = payload.get("enabled")
+    threshold = payload.get("min_fit_score", 90)
+    if not isinstance(enabled, bool) or not isinstance(threshold, int) or isinstance(threshold, bool):
+        raise HTTPException(status_code=422, detail="Paramètres de veille invalides.")
+    return recruitment_watch_service.update_watch_settings(conn, user.id, enabled=enabled, min_fit_score=threshold)
+
+
+@router.get("/me/notifications")
+def read_my_notifications(limit: int = Query(default=30, ge=1, le=100), user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> list[dict]:
+    return recruitment_watch_service.list_notifications(conn, user.id, limit)
+
+
+@router.post("/me/notifications/{notification_id}/read")
+def mark_my_notification_read(notification_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> dict:
+    return recruitment_watch_service.mark_notification_read(conn, user.id, notification_id)
+
+
+@router.post("/internal/recruitment-watch/run")
+def run_recruitment_watch(
+    authorization: str | None = Header(default=None),
+    conn=Depends(get_conn),
+    llm: LLMClient | None = Depends(get_llm),
+) -> dict:
+    expected = get_settings().recruitment_watch_token
+    if not expected or not hmac.compare_digest(authorization or "", f"Bearer {expected}"):
+        raise HTTPException(status_code=401, detail="Non autorisé.")
+    return recruitment_watch_service.run_scheduled_watch(conn, llm)
 
 
 @router.patch("/me/opportunities/{opportunity_id}")
