@@ -1,6 +1,7 @@
 """Décomposition des demandes en tâches spécialisées pour ATLAS."""
 
 import logging
+import re
 
 from pydantic import BaseModel, Field
 
@@ -43,7 +44,7 @@ KEYWORD_AGENTS: list[tuple[str, tuple[str, ...]]] = [
     ("support", ("réclamation", "plainte", "ticket", "assistance", "support", "répondre au client")),
     ("writer", ("rédige", "rédiger", "rédaction", "mise en page", "mise en forme", "contenu", "article", "lettre", "présentation", "reformule")),
     ("business", ("prospect", "commercial", "vente", "proposition", "stratégie", "e-mail", "email", "campagne", "devis", "prospection")),
-    ("coder", ("code", "coder", "développe", "program", "bug", "fonctionnalité", "implémente", "application", "site web", "api")),
+    ("coder", ("code", "coder", "développe ", "développer", "program", "bug", "fonctionnalité", "implémente", "application", "site web", "api")),
     ("code_auditor", ("revue de code", "audit de code", "code review", "qualité du code", "refactor")),
     ("legal_advisor", ("juridique", "contrat", "loi", "légal", "avocat", "réglementation", "clause")),
     ("security_auditor", ("audit de sécurité", "cybersécurité", "vulnérabilité", "sécurité informatique", "pentest", "rls", "authentification", "injection")),
@@ -117,10 +118,29 @@ def _llm_plan(llm: LLMClient, message: str) -> list[PlannedTask]:
     return _PlanEnvelope.model_validate(raw).tasks
 
 
+def _is_job_search_request(message: str) -> bool:
+    """Les recherches d'emploi sont toujours routées vers Recherche, jamais vers Codeur."""
+    normalized = " ".join(message.casefold().split())
+    return bool(re.search(
+        r"\\b(?:offres?\\s+(?:d['’ ]emploi|de travail)|emplois?|jobs?|postes?|recrutements?|candidatures?|freelances?|stages?)\\b",
+        normalized,
+    ))
+
+
 def build_plan(message: str, llm: LLMClient | None) -> tuple[list[PlannedTask], str]:
     planned: list[PlannedTask] = []
     mode = "mots-cles"
-    if llm is not None:
+    if _is_job_search_request(message):
+        # Route métier déterministe : un profil de développeur ne transforme pas
+        # une recherche d'emploi en demande de programmation.
+        planned = [PlannedTask(
+            agent_key="research",
+            title=TASK_TITLES["research"],
+            instruction=message,
+            action="read",
+        )]
+        mode = "regle:emploi"
+    elif llm is not None:
         try:
             planned = _clean(_llm_plan(llm, message), message)
             if planned:
