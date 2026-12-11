@@ -32,6 +32,7 @@ from app.schemas import (
     WorkspaceSuggestionRequest,
 )
 from app.services import approvals as approval_service
+from app.services import dashboard as dashboard_service
 from app.services import conversations as conversation_service
 from app.services import connectors as connector_service
 from app.services import integrations as integration_service
@@ -290,6 +291,13 @@ def post_message(
     return conversation_service.post_message(
         conn, user, organization_id, conversation_id, payload.content, payload.attachments, llm
     )
+
+
+# ----- tableau de bord management -----
+
+@router.get("/organizations/{organization_id}/dashboard")
+def get_dashboard(organization_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> dict:
+    return dashboard_service.get_dashboard(conn, user, organization_id)
 
 
 # ----- missions, approbations, audit -----
