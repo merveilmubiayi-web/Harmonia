@@ -969,6 +969,21 @@ def start_mission(
     # plusieurs appels IA successifs). La mission existe durablement même si la suite échoue.
     conn.commit()
     mission_id = mission["id"]
+    if settings := get_settings():
+        if settings.mission_queue_enabled:
+            from app.services.mission_queue import enqueue_mission
+
+            enqueue_mission(
+                conn,
+                mission_id=mission_id,
+                organization_id=organization_id,
+                created_by=actor.id,
+            )
+            return {
+                **mission_db.get_mission_detail(conn, organization_id=organization_id, mission_id=mission_id),
+                "message": "Mission enregistrée dans la file d'exécution. ATLAS la prendra en charge dès qu'un worker sera disponible.",
+                "planner_mode": "queued",
+            }
     if not _try_execution_lock(conn, mission_id):
         raise HTTPException(status_code=409, detail="Une exécution existe déjà pour cette mission.")
     try:
