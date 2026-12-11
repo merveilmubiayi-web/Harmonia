@@ -35,7 +35,7 @@ create policy agent_memories_read_owner_or_member
     or (scope='organization' and public.is_active_org_member(organization_id))
   );
 revoke all on public.agent_memories from anon, authenticated;
-grant select on public.agent_memories to authenticated;
+-- No direct Data API grant: memory access goes through authenticated FastAPI routes only.
 
 drop trigger if exists agent_memories_set_updated_at on public.agent_memories;
 create trigger agent_memories_set_updated_at
