@@ -12,6 +12,9 @@ def test_management_intent_detection_does_not_capture_unrelated_missions():
     assert is_management_question("Quelles validations sont encore en attente ?")
     assert not is_management_question("Crée une mission pour préparer un devis.")
     assert not is_management_question("Trouve les offres d'emploi disponibles.")
+    assert not is_management_question("Rédige un e-mail pour l'équipe commerciale.")
+    assert not is_management_question("Vérifie la validation du CV de ce candidat.")
+    assert not is_management_question("Améliore les performances du site web.")
 
 
 def test_management_questions_use_analyst_route_without_planner_guessing():
