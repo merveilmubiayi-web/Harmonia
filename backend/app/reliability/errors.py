@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from pydantic import ValidationError
@@ -32,7 +33,7 @@ def classify_agent_error(exc: BaseException) -> dict[str, Any]:
         category = "timeout"
         message = "Le service n'a pas répondu dans le délai prévu."
         retryable = True
-    elif isinstance(exc, ValidationError) or isinstance(exc, ValueError):
+    elif isinstance(exc, (ValidationError, json.JSONDecodeError)):
         category = "invalid_schema"
         message = "La réponse reçue ne respecte pas le format de données attendu."
         retryable = False
@@ -54,7 +55,7 @@ def classify_agent_error(exc: BaseException) -> dict[str, Any]:
         "error": "agent_error",
         "code": category,
         "category": category,
-        "source": "llm" if module.startswith("openai") or name == "LLMNotConfiguredError" else "agent",
+        "source": "llm" if module.startswith("openai") or name == "LLMNotConfiguredError" else ("tool" if module.startswith("httpx") else "agent"),
         "retryable": retryable,
         "message": message,
     }
