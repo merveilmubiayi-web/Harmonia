@@ -50,3 +50,27 @@ def test_breaker_recovers_after_reset_timeout():
 
     # Après le délai (0 dans ce test), l'appel suivant passe en half-open.
     assert breaker.call(lambda: "recovered") == "recovered"
+
+
+def test_http_5xx_counts_as_failure_but_4xx_does_not():
+    class Response:
+        def __init__(self, status_code):
+            self.status_code = status_code
+
+    class HTTPStatusError(Exception):
+        def __init__(self, status_code):
+            self.response = Response(status_code)
+
+    breaker = get_breaker("http-provider")
+    for _ in range(2):
+        with pytest.raises(HTTPStatusError):
+            breaker.call(lambda: (_ for _ in ()).throw(HTTPStatusError(503)))
+    with pytest.raises(pybreaker.CircuitBreakerError):
+        breaker.call(lambda: (_ for _ in ()).throw(HTTPStatusError(503)))
+
+    reset_breakers()
+    breaker = get_breaker("http-client-error")
+    for _ in range(5):
+        with pytest.raises(HTTPStatusError):
+            breaker.call(lambda: (_ for _ in ()).throw(HTTPStatusError(401)))
+    assert breaker.current_state == pybreaker.STATE_CLOSED
