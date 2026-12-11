@@ -14,6 +14,7 @@ from psycopg.types.json import Jsonb
 
 from app.agents.base import LLMClient
 from app.config import get_settings
+from app.services.web_push import send_to_user
 
 logger = logging.getLogger(__name__)
 WEIGHTS = {"skills": 0.30, "experience": 0.20, "education": 0.15, "location_mode": 0.15, "languages": 0.10, "other": 0.10}
@@ -225,6 +226,13 @@ def run_scheduled_watch(conn: Connection, llm: LLMClient | None) -> dict:
                         ).fetchone()
                         if notification:
                             stats["notifications"] += 1
+                            send_to_user(
+                                conn,
+                                user_id,
+                                title="Nouvelle offre compatible",
+                                body=f"{title} — {score}% de compatibilité",
+                                url="/?section=opportunities",
+                            )
             conn.execute(
                 "update public.recruitment_watches set last_run_at = %s, last_error = null, updated_at = clock_timestamp() where user_id = %s",
                 (datetime.now(timezone.utc), user_id),
