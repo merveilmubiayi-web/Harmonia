@@ -73,7 +73,7 @@ export function AuthScreen() {
         <button type="submit" className="auth-submit" disabled={busy}>{busy?t.wait:mode==="signin"?t.submitIn:mode==="signup"?t.submitUp:t.reset}</button>
         {mode==="reset"&&<button type="button" className="auth-back" onClick={()=>changeMode("signin")}>{t.back}</button>}
         {mode!=="reset"&&<><div className="auth-divider"><span>{t.or}</span></div><div className="auth-social"><button type="button" onClick={()=>oauth("google")} disabled={busy}><span className="auth-social-icon"><GoogleIcon/></span><span>Google</span></button><button type="button" onClick={()=>oauth("apple")} disabled={busy}><span className="auth-social-icon"><AppleIcon/></span><span>Apple</span></button></div></>}
-        <p className="auth-legal">{t.help}<br/><span>{t.terms}&nbsp; · &nbsp;{t.privacy}</span></p>
+        <p className="auth-legal">{t.help}<br/><span><a href="/conditions">{t.terms}</a> · <a href="/confidentialite">{t.privacy}</a> · <a href="/securite">{locale==="fr"?"Sécurité":"Security"}</a> · <a href="/mentions-legales">{locale==="fr"?"Mentions légales":"Legal notice"}</a></span></p>
       </form></div>
     </section>
   </main>;
