@@ -281,6 +281,7 @@ def _persist_execution_failure(
         details = None
     else:
         current = mission["status"]
+        task_count = None
         if current in {"queued", "running"}:
             # Une erreur avant la première persistance des tâches signifie que le
             # planificateur a été interrompu. Ne pas rendre la mission terminale :
