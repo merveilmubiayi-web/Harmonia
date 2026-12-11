@@ -19,6 +19,7 @@ from app.services.attachments import extract_attachment_text
 from app.services import missions as mission_db
 from app.services import profiles as profile_service
 from app.services import memory as memory_service
+from app.services import management_insights
 from app.services import mission_queue
 from app.config import get_settings
 
@@ -456,6 +457,7 @@ def post_message(
         os.getenv("ATLAS_CONVERSATION_MODE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
         and not paused_mission
         and not _is_mission_request(clean_content)
+        and not management_insights.is_management_question(clean_content)
     ):
         answer = _conversation_reply(conn, actor, organization_id, conversation_id, objective, llm)
         conn.execute(
