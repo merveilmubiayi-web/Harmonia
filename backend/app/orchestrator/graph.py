@@ -745,13 +745,17 @@ def _synthesize(ctx: MissionContext, objective: str, tasks: list[dict], status: 
         )
         candidates = data.get("memories", []) if isinstance(data, dict) else []
         if isinstance(candidates, list):
-            memory_service.save_memory_candidates(
-                ctx.conn,
-                user_id=ctx.actor.id,
-                organization_id=ctx.organization_id,
-                mission_id=mission_id,
-                candidates=candidates,
-            )
+            try:
+                memory_service.save_memory_candidates(
+                    ctx.conn,
+                    user_id=ctx.actor.id,
+                    organization_id=ctx.organization_id,
+                    mission_id=mission_id,
+                    candidates=candidates,
+                )
+            except Exception as memory_error:
+                ctx.conn.rollback()
+                logger.warning("Mémoire de mission non enregistrée (%s)", type(memory_error).__name__)
         text = data.get("message")
         if isinstance(text, str) and text.strip():
             trusted_urls = _trusted_source_urls([task.get("output") or {} for task in tasks])
