@@ -243,8 +243,11 @@ def start_oauth(conn: Connection, actor: AuthUser, organization_id: UUID, provid
         (organization_id, provider, scope, owner_id),
     ).fetchone()
     if existing and existing["status"] == "connected":
-        raise HTTPException(status_code=409, detail="Ce compte est déjà connecté. Révoquez-le avant de le remplacer.")
-    if existing:
+        # Réautorisation des scopes : conserver la connexion et ses jetons actuels
+        # jusqu'à la réussite du nouvel échange OAuth. Un échec ne coupe donc pas
+        # une intégration déjà fonctionnelle.
+        connection_id = existing["id"]
+    elif existing:
         connection_id = existing["id"]
         conn.execute("delete from public.connector_credentials where connection_id=%s", (connection_id,))
         conn.execute("update public.connector_connections set status='pending', connected_by=%s, revoked_at=null where id=%s", (actor.id, connection_id))
@@ -314,7 +317,10 @@ async def finish_oauth(conn: Connection, provider: str, code: str, state: str) -
         raise HTTPException(status_code=403, detail="L'accès à cette organisation a été révoqué")
     if row["scope"] == "organization":
         require_capability(conn, AuthUser(id=row["user_id"], email=None), row["organization_id"], Capability.INTEGRATIONS_MANAGE)
-    pending = conn.execute("select id from public.connector_connections where id=%s and status='pending'", (connection_id,)).fetchone()
+    pending = conn.execute(
+        "select id from public.connector_connections where id=%s and status in ('pending','connected')",
+        (connection_id,),
+    ).fetchone()
     if pending is None:
         raise HTTPException(status_code=409, detail="Cette connexion a été annulée")
     verifier = decrypt_token(bytes(row["code_verifier_ciphertext"]), associated_data=str(connection_id).encode()) if row["code_verifier_ciphertext"] else None
