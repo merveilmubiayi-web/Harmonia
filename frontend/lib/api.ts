@@ -18,6 +18,7 @@ import type {
   MissionStatus,
   Organization,
   OrganizationDashboard,
+  OrganizationOperations,
   PendingApproval,
   Role,
   UserProfile,
@@ -234,6 +235,19 @@ export const api = {
     authedFetch<AuditEvent[]>(`/organizations/${orgId}/audit-logs?limit=${limit}`),
 
   getDashboard: (orgId: string) => authedFetch<OrganizationDashboard>(`/organizations/${orgId}/dashboard`),
+  getOperations: (orgId: string) => authedFetch<OrganizationOperations>(`/organizations/${orgId}/operations`),
+  updateMissionResponsible: (orgId: string, missionId: string, responsible_user_id: string) =>
+    authedFetch(`/organizations/${orgId}/missions/${missionId}/management`, {
+      method: "PATCH", body: JSON.stringify({ responsible_user_id }),
+    }),
+  updateTaskManagement: (orgId: string, taskId: string, payload: {
+    assigned_to?: string | null;
+    priority?: "low" | "normal" | "high" | "urgent";
+    due_at?: string | null;
+    blocked_reason?: string | null;
+  }) => authedFetch(`/organizations/${orgId}/tasks/${taskId}/management`, {
+    method: "PATCH", body: JSON.stringify(payload),
+  }),
 
   listMissions: (orgId: string) => authedFetch<Mission[]>(`/organizations/${orgId}/missions`),
   getMission: (orgId: string, missionId: string) =>
