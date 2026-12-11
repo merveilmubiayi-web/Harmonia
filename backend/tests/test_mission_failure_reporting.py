@@ -32,6 +32,9 @@ class _Connection:
         self.statements.append((sql, params))
         if "select id, status from public.missions" in sql:
             return _Result({"id": mission_id, "status": self.status})
+        if "select count(*) as total from public.tasks" in sql:
+            # Ce test représente une mission dont le plan a déjà créé des tâches.
+            return _Result({"total": 1})
         return _Result()
 
 
