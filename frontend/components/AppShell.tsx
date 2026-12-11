@@ -207,7 +207,7 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
   })();
 
   return (
-    <div onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd} style={{ display: "flex", flexDirection: "column", height: "100dvh", minHeight: 0, overflow: "hidden", touchAction: "pan-y" }}>
+    <div onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd} style={{ position: "fixed", inset: 0, width: "100%", height: "100dvh", display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden", overscrollBehavior: "none", touchAction: "pan-y" }}>
       <TopBar {...topBarProps} />
 
       <main style={{ flex: 1, minHeight: 0, overflow: "hidden", position: "relative" }}>
