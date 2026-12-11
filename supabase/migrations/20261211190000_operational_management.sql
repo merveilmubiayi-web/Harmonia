@@ -32,3 +32,22 @@ comment on column public.tasks.blocked_reason is
   'Human-entered operational blocker reason; does not overwrite the agent execution status.';
 comment on column public.tasks.blocked_at is
   'Timestamp when the operational blocker was raised; null when unblocked.';
+
+
+-- New missions are initially owned by their creator unless an explicit
+-- responsible member is supplied by the management API.
+create or replace function public.set_default_mission_responsible()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  new.responsible_user_id := coalesce(new.responsible_user_id, new.created_by);
+  return new;
+end;
+$$;
+
+drop trigger if exists missions_default_responsible_before_insert on public.missions;
+create trigger missions_default_responsible_before_insert
+before insert on public.missions
+for each row execute function public.set_default_mission_responsible();
