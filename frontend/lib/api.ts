@@ -88,7 +88,10 @@ async function authedFetch<T>(path: string, init: RequestInit = {}): Promise<T> 
   return (await response.json()) as T;
 }
 
+export interface AIModelOption { id: string; name: string; provider: string; input_price_per_million: number | null; output_price_per_million: number | null; supports_reasoning: boolean; }
+
 export const api = {
+  listAIModels: () => authedFetch<AIModelOption[]>("/ai/models"),
   transcribeAudio: async (audio: Blob) => {
     const form = new FormData();
     const extension = audio.type.includes("mp4") ? "m4a" : audio.type.includes("ogg") ? "ogg" : "webm";
@@ -170,7 +173,7 @@ export const api = {
 
   listMessages: (orgId: string, conversationId: string) =>
     authedFetch<ChatMessage[]>(`/organizations/${orgId}/conversations/${conversationId}/messages`),
-  postMessage: async (orgId: string, conversationId: string, content: string, files: File[] = []) => {
+  postMessage: async (orgId: string, conversationId: string, content: string, files: File[] = [], model?: { modelId: string; reasoningEffort: string }) => {
     const attachments: Omit<MessageAttachment, "id">[] = [];
     const uploadedPaths: string[] = [];
     if (files.length > 5) throw new ApiError(400, "Vous pouvez joindre jusqu'à 5 fichiers par message.");
@@ -213,7 +216,7 @@ export const api = {
 
       return await authedFetch<ConversationMessageResult>(`/organizations/${orgId}/conversations/${conversationId}/messages`, {
         method: "POST",
-        body: JSON.stringify({ content, attachments }),
+        body: JSON.stringify({ content, attachments, model_id: model?.modelId || null, reasoning_effort: model?.reasoningEffort || null }),
       });
     } catch (error) {
       // Clean up only definite client/configuration failures. A network/5xx failure may
