@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
-from datetime import UTC, datetime
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -227,7 +226,7 @@ def process_webhook(conn: Connection, body: dict, settings: Settings) -> dict:
               expires_at = greatest(public.billing_subscriptions.expires_at, now()) + (excluded.expires_at - now()),
               updated_at = now()
             returning id
-            """
+            """,
             (payment_row["id"],),
         ).fetchone()
         subscription_id = subscription["id"]
