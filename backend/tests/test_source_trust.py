@@ -85,3 +85,22 @@ def test_final_synthesis_removes_unverified_markdown_and_plain_links():
     assert "[preuve]" in sanitized
     assert "https://fake.example/proof" not in sanitized
     assert "https://fake.example/raw" not in sanitized
+
+
+def test_verified_source_records_keep_titles_and_deduplicate_urls():
+    from app.orchestrator.graph import _verified_source_records
+
+    records = _verified_source_records(
+        [
+            {"url": "https://example.org/report", "title": "Rapport officiel"},
+            {"url": "https://example.org/report", "title": "Doublon"},
+            {"url": "https://example.net/data", "name": "Jeu de données"},
+            {"url": "javascript:alert(1)", "title": "Non fiable"},
+            {"url": "https://example.com/trailing.", "title": "Ponctuation invalide"},
+        ]
+    )
+
+    assert records == [
+        {"url": "https://example.org/report", "title": "Rapport officiel", "domain": "example.org"},
+        {"url": "https://example.net/data", "title": "Jeu de données", "domain": "example.net"},
+    ]
