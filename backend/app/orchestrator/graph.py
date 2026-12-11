@@ -568,8 +568,8 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
         mission_db.set_task_state(ctx.conn, task_id=task["id"], status="running", output=task["output"])
         ctx.conn.commit()
         label = AGENT_SPECS[task["agent_key"]].label
-        if task["agent_key"] == "research":
-            opening = "Recherche les informations pertinentes sur le Web, puis vérifie et organise les sources obtenues."
+        if task["agent_key"] in {"research", "recruiter"}:
+            opening = ("Analyse le profil et recherche des offres professionnelles compatibles." if task["agent_key"] == "recruiter" else "Recherche les informations pertinentes sur le Web, puis vérifie et organise les sources obtenues.")
         elif task["agent_key"] == "analyst":
             opening = "Examine les données disponibles et structure les axes d'analyse."
         elif task["agent_key"] == "auditor":
@@ -578,7 +578,7 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
             opening = "Prend en charge la tâche et examine les éléments transmis."
         _activity(ctx, mission_id, task, f"{label} : {opening}", "agent_started")
         web_sources: list[dict] = []
-        if task["agent_key"] == "research":
+        if task["agent_key"] in {"research", "recruiter"}:
             instruction, web_sources = _exa_research(ctx, mission_id, task, instruction, original_objective)
         # Les connecteurs fournissent uniquement des éléments en lecture ; les jetons
         # restent dans le hub serveur et les contenus externes sont traités comme données.
@@ -615,7 +615,7 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
             output, rejected_sources = _restrict_agent_sources(output, trusted_source_urls)
             if rejected_sources:
                 _activity(ctx, mission_id, task, f"{rejected_sources} source(s) non vérifiable(s) ont été écartée(s) du résultat.", "untrusted_sources_rejected")
-            if task["agent_key"] == "research":
+            if task["agent_key"] in {"research", "recruiter"}:
                 output = output.model_copy(update={"visuals": _trusted_visual_candidates(instruction)})
         # L'appel IA en cours n'est pas interruptible par le client HTTP synchrone ;
         # on vérifie immédiatement le drapeau d'annulation avant toute étape suivante.
@@ -629,7 +629,7 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
         else:
             _activity(ctx, mission_id, task, f"{label} a reçu une réponse structurée du modèle IA. Le résultat est en cours d'enregistrement.", "response_received")
             _set_task(ctx, mission_id, task, "completed", output.model_dump())
-            if task["agent_key"] == "research" and output.opportunities:
+            if task["agent_key"] in {"research", "recruiter"} and output.opportunities:
                 saved = opportunity_service.save_research_results(
                     ctx.conn,
                     user_id=ctx.actor.id,
