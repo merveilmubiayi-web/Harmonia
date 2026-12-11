@@ -35,6 +35,7 @@ create table public.billing_payments (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete cascade,
   plan_id text not null references public.billing_plans(id) on delete restrict,
+  billing_period text not null check (billing_period in ('month', 'year')),
   subscription_id uuid references public.billing_subscriptions(id) on delete set null,
   provider text not null default 'cinetpay' check (provider = 'cinetpay'),
   merchant_transaction_id varchar(30) not null unique,
