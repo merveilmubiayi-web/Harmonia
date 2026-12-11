@@ -108,3 +108,53 @@ def test_atlas_receives_live_tenant_scoped_management_snapshot(api, people, monk
     assert "SECRET OTHER TENANT TASK" not in instruction
     assert "[CONTEXTE PROFESSIONNEL PRIVÉ" not in instruction
     assert "N'invente jamais chiffre d'affaires" in instruction
+
+
+
+def test_resumed_management_mission_is_excluded_from_its_own_snapshot(api, people):
+    from app.services.management_insights import get_management_context
+
+    organization_id, _ = _org_setup(api, people)
+    owner_id, _ = people["owner"]
+    member_id, _ = people["member"]
+    mission_id = api.db.execute(
+        """
+        insert into public.missions
+          (organization_id, created_by, title, objective, status)
+        values (%s, %s, 'Mission bilan', 'Bilan opérationnel', 'running')
+        returning id
+        """,
+        (organization_id, owner_id),
+    ).fetchone()["id"]
+    task_id = api.db.execute(
+        """
+        insert into public.tasks
+          (organization_id, mission_id, position, agent_key, title, status,
+           priority, due_at, assigned_to)
+        values (%s, %s, 0, 'analyst', 'Analyse du bilan', 'queued',
+                'urgent', now() - interval '1 day', %s)
+        returning id
+        """,
+        (organization_id, mission_id, member_id),
+    ).fetchone()["id"]
+    api.db.execute(
+        """
+        insert into public.approvals (organization_id, task_id, requested_by, action_summary)
+        values (%s, %s, %s, 'Décision interne')
+        """,
+        (organization_id, task_id, owner_id),
+    )
+
+    snapshot = get_management_context(
+        api.db, api.user(owner_id, people["owner"][1]), organization_id,
+        exclude_mission_id=mission_id,
+    )
+    assert snapshot["metrics"]["active_missions"] == 0
+    assert snapshot["metrics"]["open_tasks"] == 0
+    assert snapshot["metrics"]["overdue_tasks"] == 0
+    assert snapshot["metrics"]["pending_approvals"] == 0
+    assert snapshot["metrics"]["tasks_created_30d"] == 0
+    assert snapshot["recent_missions"] == []
+    assert snapshot["upcoming_and_overdue_tasks"] == []
+    member = next(person for person in snapshot["team_workload"] if person["display_name"] != "Membre 1")
+    assert member["assigned_task_count"] == 0
