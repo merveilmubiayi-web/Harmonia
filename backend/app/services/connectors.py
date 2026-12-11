@@ -88,8 +88,8 @@ OAUTH = {
 }
 
 # Connectors are exposed by least privilege to the specialist that needs them.
-# This registry currently enables read/search context only; write actions require
-# a separate provider action handler and an explicit approval.
+# Read access is scoped by agent; write operations use the separate allowlist below
+# and are only executed after a persisted human approval.
 AGENT_CONNECTOR_ACCESS: dict[str, frozenset[str]] = {
     "recruiter": frozenset({"google_drive", "gmail", "google_calendar"}),
     "research": frozenset({"google_drive", "gmail", "google_calendar", "microsoft_365", "slack", "notion", "hubspot", "github"}),
