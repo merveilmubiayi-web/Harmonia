@@ -23,14 +23,16 @@ def insert_mission(
     created_by: UUID,
     title: str,
     objective: str,
+    model_id: str | None = None,
+    reasoning_effort: str | None = None,
 ) -> dict:
     return conn.execute(
         """
-        insert into public.missions (organization_id, conversation_id, created_by, responsible_user_id, title, objective, status)
-        values (%s, %s, %s, %s, %s, %s, 'running')
-        returning id, organization_id, conversation_id, title, objective, status, created_at
+        insert into public.missions (organization_id, conversation_id, created_by, responsible_user_id, title, objective, status, model_id, reasoning_effort)
+        values (%s, %s, %s, %s, %s, %s, 'running', %s, %s)
+        returning id, organization_id, conversation_id, title, objective, status, model_id, reasoning_effort, created_at
         """,
-        (organization_id, conversation_id, created_by, created_by, title, objective),
+        (organization_id, conversation_id, created_by, created_by, title, objective, model_id, reasoning_effort),
     ).fetchone()
 
 
