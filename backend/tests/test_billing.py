@@ -43,6 +43,9 @@ def test_checkout_rejects_unsupported_currency_before_provider_call():
         id = "00000000-0000-0000-0000-000000000001"
         email = "owner@example.test"
 
+    from types import SimpleNamespace
+
+    settings = SimpleNamespace(cinetpay_api_key="sk_test_example", cinetpay_api_password="test-secret")
     with pytest.raises(HTTPException) as error:
-        create_checkout(Conn(), User(), "00000000-0000-0000-0000-000000000002", "starter", "EUR", None)
+        create_checkout(Conn(), User(), "00000000-0000-0000-0000-000000000002", "starter", "EUR", settings)
     assert error.value.status_code == 422
