@@ -6,7 +6,7 @@ import hmac
 import pytest
 from fastapi import HTTPException
 
-from app.services.billing import SUPPORTED_CURRENCIES, _token_digest
+from app.services.billing import SUPPORTED_CURRENCIES, _provider_amount_matches, _token_digest
 
 
 class FakeResult(dict):
@@ -161,3 +161,31 @@ def test_expired_subscription_is_not_reported_as_active():
     conn = Conn()
     assert get_subscription(conn, User(), "00000000-0000-0000-0000-000000000002") is None
     assert "status = 'active'" in conn.subscription_query
+
+
+
+@pytest.mark.parametrize(
+    ("provider_amount", "provider_currency", "expected"),
+    [
+        (1200, "USD", True),
+        ("1200", "USD", True),
+        (1200, "CDF", False),
+        (1201, "USD", False),
+        (None, "USD", False),
+        (True, "USD", False),
+        ("1200.00", "USD", False),
+    ],
+)
+def test_provider_amount_and_currency_must_match_order(provider_amount, provider_currency, expected):
+    from types import SimpleNamespace
+
+    payment = {"amount": 1200, "currency": "USD"}
+    status = SimpleNamespace(amount=provider_amount, currency=provider_currency)
+    assert _provider_amount_matches(status, payment) is expected
+
+
+def test_provider_status_without_amount_or_currency_fails_closed():
+    from types import SimpleNamespace
+
+    payment = {"amount": 1200, "currency": "USD"}
+    assert not _provider_amount_matches(SimpleNamespace(status="SUCCESS"), payment)
