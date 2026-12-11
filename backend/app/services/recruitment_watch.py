@@ -1,6 +1,7 @@
 """Scheduled recruitment watch, private settings, and in-app notification persistence."""
 from __future__ import annotations
 
+import hashlib
 import logging
 from datetime import datetime, timezone
 from urllib.parse import urlparse
@@ -219,7 +220,7 @@ def run_scheduled_watch(conn: Connection, llm: LLMClient | None) -> dict:
                                 user_id, "Nouvelle offre très compatible",
                                 f"{title} — {score}% de compatibilité",
                                 Jsonb({"source_url": source["url"], "fit_score": score, "opportunity_id": str(row["id"])}),
-                                "recruitment:" + source["url"],
+                                "recruitment:" + hashlib.sha256(source["url"].encode("utf-8")).hexdigest(),
                             ),
                         ).fetchone()
                         if notification:
