@@ -1,0 +1,54 @@
+from types import SimpleNamespace
+
+from app.services import conversations
+
+
+class _Result:
+    def fetchall(self):
+        return []
+
+
+class _Connection:
+    def execute(self, query, params):
+        return _Result()
+
+
+class _CapturingLLM:
+    def __init__(self):
+        self.user = None
+
+    def complete_json(self, *, system, user):
+        self.user = user
+        return {"message": "Je peux utiliser les informations de votre profil."}
+
+
+def test_conversation_reply_includes_saved_professional_profile(monkeypatch):
+    profile = {
+        "display_name": "Merveil",
+        "headline": "Développeur Full-Stack",
+        "skills": ["React", "Python", "Supabase"],
+    }
+    monkeypatch.setattr(
+        conversations.profile_service,
+        "load_agent_context",
+        lambda conn, actor: profile,
+    )
+    llm = _CapturingLLM()
+
+    answer = conversations._conversation_reply(
+        _Connection(),
+        SimpleNamespace(id="user-1"),
+        "org-1",
+        "conversation-1",
+        "Bonjour, tu te souviens de mon profil ?",
+        llm,
+    )
+
+    assert answer == "Je peux utiliser les informations de votre profil."
+    assert '"headline": "Développeur Full-Stack"' in llm.user
+    assert '"skills": ["React", "Python", "Supabase"]' in llm.user
+
+
+def test_developer_job_title_is_not_an_execution_command():
+    assert conversations._is_mission_request("Je suis développeur") is False
+    assert conversations._is_mission_request("Trouve-moi des offres de travail") is True
