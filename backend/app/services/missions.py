@@ -26,11 +26,11 @@ def insert_mission(
 ) -> dict:
     return conn.execute(
         """
-        insert into public.missions (organization_id, conversation_id, created_by, title, objective, status)
-        values (%s, %s, %s, %s, %s, 'running')
+        insert into public.missions (organization_id, conversation_id, created_by, responsible_user_id, title, objective, status)
+        values (%s, %s, %s, %s, %s, %s, 'running')
         returning id, organization_id, conversation_id, title, objective, status, created_at
         """,
-        (organization_id, conversation_id, created_by, title, objective),
+        (organization_id, conversation_id, created_by, created_by, title, objective),
     ).fetchone()
 
 
@@ -201,7 +201,7 @@ def merge_task_output(conn: Connection, *, task_id: UUID, output: dict) -> None:
 def list_tasks(conn: Connection, mission_id: UUID) -> list[dict]:
     return conn.execute(
         """
-        select id, agent_key, title, status, input, output, position, created_at
+        select id, agent_key, title, status, input, output, position, created_at, blocked_at
         from public.tasks
         where mission_id = %s
         order by position, created_at

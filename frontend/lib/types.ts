@@ -79,6 +79,178 @@ export interface Task {
   output?: (Record<string, unknown> & { activity?: AgentActivity[] }) | null;
 }
 
+export interface DashboardMetrics {
+  active_missions: number;
+  waiting_approval_missions: number;
+  blocked_missions: number;
+  blocked_tasks: number;
+  completed_missions_30d: number;
+  open_tasks: number;
+  overdue_tasks: number;
+  due_soon_tasks: number;
+  pending_approvals: number;
+}
+
+export interface DashboardMission {
+  id: string;
+  title: string;
+  status: MissionStatus;
+  created_at: string;
+  updated_at: string;
+  task_count: number;
+  completed_task_count: number;
+}
+
+export interface DashboardAttentionMission {
+  id: string;
+  title: string;
+  status: MissionStatus;
+  updated_at: string;
+  pending_approval_count: number;
+}
+
+export interface DashboardUpcomingTask {
+  id: string;
+  mission_id: string;
+  mission_title: string;
+  title: string;
+  agent_key: string;
+  status: TaskStatus;
+  priority: "low" | "normal" | "high" | "urgent";
+  due_at: string;
+}
+
+export interface DashboardActivity {
+  id: string;
+  kind: "audit" | "task";
+  event_type?: string;
+  payload?: Record<string, unknown>;
+  title?: string;
+  agent_key?: string;
+  status?: string;
+  mission_id?: string;
+  mission_title?: string;
+  created_at: string;
+}
+
+export interface OperationsTeamMember {
+  user_id: string;
+  display_name: string;
+  email: string;
+  role: Role;
+  assigned_task_count: number;
+  overdue_task_count: number;
+  blocked_task_count: number;
+  responsible_mission_count: number;
+}
+
+export interface OperationsMission {
+  id: string;
+  title: string;
+  status: MissionStatus;
+  responsible_user_id: string;
+  responsible_name: string;
+  task_count: number;
+}
+
+export interface OperationsTask {
+  id: string;
+  mission_id: string;
+  mission_title: string;
+  title: string;
+  agent_key: string;
+  status: TaskStatus;
+  priority: "low" | "normal" | "high" | "urgent";
+  due_at: string | null;
+  assigned_to: string | null;
+  assigned_name: string | null;
+  blocked_reason: string | null;
+  blocked_at: string | null;
+  updated_at: string;
+}
+
+export interface ManagementReportMetrics {
+  missions_created: number;
+  missions_completed: number;
+  missions_failed: number;
+  tasks_created: number;
+  tasks_completed: number;
+  tasks_failed: number;
+  open_tasks: number;
+  overdue_tasks: number;
+  blocked_tasks: number;
+  pending_approvals: number;
+  task_resolution_rate_pct: number | null;
+}
+
+export interface ManagementReport {
+  period: {
+    type: "week" | "month";
+    label: string;
+    from: string;
+    to: string;
+    generated_at: string;
+  };
+  metrics: ManagementReportMetrics;
+  by_agent: Array<{
+    agent_key: string;
+    created: number;
+    completed: number;
+    failed: number;
+    active: number;
+    overdue: number;
+    blocked: number;
+  }>;
+  by_member: Array<{
+    display_name: string;
+    role: Role;
+    active_tasks: number;
+    completed_tasks: number;
+    overdue_tasks: number;
+    blocked_tasks: number;
+  }>;
+  recent_missions: Array<{
+    id: string;
+    title: string;
+    status: MissionStatus;
+    task_count: number;
+    completed_task_count: number;
+    updated_at: string;
+  }>;
+  overdue_tasks: Array<{
+    title: string;
+    mission_title: string;
+    priority: string;
+    due_at: string;
+  }>;
+  blocked_tasks: Array<{
+    title: string;
+    mission_title: string;
+    blocked_reason: string | null;
+  }>;
+  activity: Array<{ type: string; created_at: string }>;
+  recommendations: Array<{
+    priority: "high" | "medium" | "low";
+    title: string;
+    description: string;
+    evidence: string[];
+  }>;
+}
+
+export interface OrganizationOperations {
+  team: OperationsTeamMember[];
+  missions: OperationsMission[];
+  tasks: OperationsTask[];
+}
+
+export interface OrganizationDashboard {
+  metrics: DashboardMetrics;
+  recent_missions: DashboardMission[];
+  attention_missions: DashboardAttentionMission[];
+  upcoming_tasks: DashboardUpcomingTask[];
+  recent_activity: DashboardActivity[];
+}
+
 export interface MissionDetail {
   mission: Mission;
   tasks: Task[];
@@ -92,7 +264,26 @@ export interface PendingApproval {
   agent_key?: string;
   task_title?: string;
   action_summary: string;
-  action_payload?: Array<{ provider: string; operation: string; to: string[]; cc?: string[]; bcc?: string[]; subject: string; body: string }>; 
+  action_payload?: Array<{
+    provider: string;
+    operation: string;
+    to?: string[];
+    cc?: string[];
+    bcc?: string[];
+    subject?: string;
+    body?: string;
+    name?: string;
+    mime_type?: string;
+    content?: string;
+    file_id?: string;
+    summary?: string;
+    description?: string;
+    start?: string;
+    end?: string;
+    time_zone?: string;
+    attendees?: string[];
+    event_id?: string;
+  }>;
   status: "pending" | "approved" | "rejected" | "expired";
   requested_by?: string;
   decided_by?: string | null;
@@ -137,6 +328,12 @@ export interface ConnectorCatalogItem {
   scopes: string[];
   configured?: boolean;
   setup_note?: string | null;
+}
+
+export interface ConnectorAgentAccess {
+  agent_key: string;
+  read_providers: string[];
+  write_actions: Array<{ provider: string; operation: string; approval_required: boolean }>;
 }
 
 export interface ConnectorConnection {

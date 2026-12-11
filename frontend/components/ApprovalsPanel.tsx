@@ -69,13 +69,35 @@ export function ApprovalsPanel({ orgId, onCountChange }: ApprovalsPanelProps) {
               {a.action_payload?.map((action, index) => (
                 <div key={index} style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 12, marginBottom: 14 }}>
                   <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 8 }}>
-                    Gmail · {action.operation === "send_email" ? "Envoi d'e-mail" : "Création d'un brouillon"}
+                    {connectorLabel(action.provider)} · {operationLabel(action.operation)}
                   </div>
-                  <div style={{ fontSize: 13, marginBottom: 5 }}><strong>À :</strong> {action.to.join(", ")}</div>
-                  {action.cc?.length ? <div style={{ fontSize: 13, marginBottom: 5 }}><strong>Cc :</strong> {action.cc.join(", ")}</div> : null}
-                  {action.bcc?.length ? <div style={{ fontSize: 13, marginBottom: 5 }}><strong>Cci :</strong> {action.bcc.join(", ")}</div> : null}
-                  <div style={{ fontSize: 13, marginBottom: 8 }}><strong>Objet :</strong> {action.subject}</div>
-                  <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", font: "inherit", fontSize: 13, margin: 0 }}>{action.body}</pre>
+                  {action.provider === "gmail" ? (
+                    <>
+                      <div style={{ fontSize: 13, marginBottom: 5 }}><strong>À :</strong> {(action.to || []).join(", ")}</div>
+                      {action.cc?.length ? <div style={{ fontSize: 13, marginBottom: 5 }}><strong>Cc :</strong> {action.cc.join(", ")}</div> : null}
+                      {action.bcc?.length ? <div style={{ fontSize: 13, marginBottom: 5 }}><strong>Cci :</strong> {action.bcc.join(", ")}</div> : null}
+                      <div style={{ fontSize: 13, marginBottom: 8 }}><strong>Objet :</strong> {action.subject}</div>
+                      <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", font: "inherit", fontSize: 13, margin: 0 }}>{action.body}</pre>
+                    </>
+                  ) : action.provider === "google_drive" ? (
+                    <>
+                      <div style={{ fontSize: 13, marginBottom: 5 }}><strong>Fichier :</strong> {action.name || action.file_id || "Fichier sélectionné"}</div>
+                      {action.mime_type && <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 8 }}>{action.mime_type}</div>}
+                      {action.content !== undefined && (
+                        <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", font: "inherit", fontSize: 12, maxHeight: 220, overflowY: "auto", margin: 0 }}>{action.content}</pre>
+                      )}
+                    </>
+                  ) : action.provider === "google_calendar" ? (
+                    <>
+                      <div style={{ fontSize: 13, marginBottom: 5 }}><strong>Événement :</strong> {action.summary || action.event_id || "Événement sélectionné"}</div>
+                      {action.description && <p style={{ fontSize: 13, whiteSpace: "pre-wrap" }}>{action.description}</p>}
+                      {action.start && <div style={{ fontSize: 13, marginBottom: 4 }}><strong>Début :</strong> {action.start} ({action.time_zone || "fuseau fourni"})</div>}
+                      {action.end && <div style={{ fontSize: 13, marginBottom: 4 }}><strong>Fin :</strong> {action.end}</div>}
+                      {action.attendees?.length ? <div style={{ fontSize: 13 }}><strong>Participants :</strong> {action.attendees.join(", ")}</div> : null}
+                    </>
+                  ) : (
+                    <p style={{ fontSize: 13, margin: 0 }}>Action externe non reconnue. Ne la validez pas.</p>
+                  )}
                 </div>
               ))}
               <div style={{ display: "flex", gap: 10 }}>
@@ -121,4 +143,28 @@ function statusLabel(status: string): string {
     cancelled: "annulée",
   };
   return labels[status] || status;
+}
+
+
+function connectorLabel(provider: string): string {
+  const labels: Record<string, string> = {
+    gmail: "Gmail",
+    google_drive: "Google Drive",
+    google_calendar: "Google Calendar",
+  };
+  return labels[provider] || provider;
+}
+
+function operationLabel(operation: string): string {
+  const labels: Record<string, string> = {
+    create_draft: "Création d'un brouillon",
+    send_email: "Envoi d'un e-mail",
+    create_file: "Création d'un fichier",
+    update_file: "Modification d'un fichier",
+    delete_file: "Suppression d'un fichier",
+    create_event: "Création d'un événement",
+    update_event: "Modification d'un événement",
+    delete_event: "Suppression d'un événement",
+  };
+  return labels[operation] || operation;
 }

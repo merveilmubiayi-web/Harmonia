@@ -152,6 +152,35 @@ def update_member(
 
     new_role = data.role or current_role
     new_status = data.status or current["status"]
+
+    # Ne pas laisser de travail actif attribué à un membre qui perd son accès.
+    # Les éléments terminés conservent leur attribution historique.
+    if current["status"] == "active" and new_status != "active":
+        workload = conn.execute(
+            """
+            select
+              exists(
+                select 1 from public.missions
+                where organization_id = %s and responsible_user_id = %s
+                  and status not in ('completed', 'failed', 'cancelled')
+              ) as responsible_for_active_missions,
+              exists(
+                select 1 from public.tasks
+                where organization_id = %s and assigned_to = %s
+                  and status not in ('completed', 'failed', 'cancelled')
+              ) as assigned_active_tasks
+            """,
+            (organization_id, target_user_id, organization_id, target_user_id),
+        ).fetchone()
+        if workload["responsible_for_active_missions"] or workload["assigned_active_tasks"]:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Réaffectez d'abord les missions et tâches encore actives de ce membre "
+                    "à une personne active avant de le suspendre ou désactiver."
+                ),
+            )
+
     try:
         row = conn.execute(
             """

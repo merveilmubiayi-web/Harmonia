@@ -1,6 +1,7 @@
 """OAuth 2.0 Authorization Code + PKCE and provider API access for Harmonia."""
 import base64
 import hashlib
+import json
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -24,7 +25,7 @@ OAUTH = {
         "client": ("google_client_id", "google_client_secret"),
         "authorize": "https://accounts.google.com/o/oauth2/v2/auth",
         "token": "https://oauth2.googleapis.com/token",
-        "scopes": ["https://www.googleapis.com/auth/drive.readonly"],
+        "scopes": ["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.file"],
         "pkce": True,
     },
     "gmail": {
@@ -38,7 +39,7 @@ OAUTH = {
         "client": ("google_client_id", "google_client_secret"),
         "authorize": "https://accounts.google.com/o/oauth2/v2/auth",
         "token": "https://oauth2.googleapis.com/token",
-        "scopes": ["https://www.googleapis.com/auth/calendar.events.readonly"],
+        "scopes": ["https://www.googleapis.com/auth/calendar.events.readonly", "https://www.googleapis.com/auth/calendar.events"],
         "pkce": True,
     },
     "microsoft_365": {
@@ -87,14 +88,14 @@ OAUTH = {
 }
 
 # Connectors are exposed by least privilege to the specialist that needs them.
-# This registry currently enables read/search context only; write actions require
-# a separate provider action handler and an explicit approval.
+# Read access is scoped by agent; write operations use the separate allowlist below
+# and are only executed after a persisted human approval.
 AGENT_CONNECTOR_ACCESS: dict[str, frozenset[str]] = {
     "recruiter": frozenset({"google_drive", "gmail", "google_calendar"}),
     "research": frozenset({"google_drive", "gmail", "google_calendar", "microsoft_365", "slack", "notion", "hubspot", "github"}),
-    "business": frozenset({"gmail", "google_drive", "microsoft_365", "slack", "notion", "hubspot"}),
+    "business": frozenset({"gmail", "google_drive", "google_calendar", "microsoft_365", "slack", "notion", "hubspot"}),
     "analyst": frozenset({"google_drive", "google_calendar", "microsoft_365", "notion"}),
-    "support": frozenset({"gmail", "microsoft_365", "slack", "hubspot", "google_drive"}),
+    "support": frozenset({"gmail", "google_calendar", "microsoft_365", "slack", "hubspot", "google_drive"}),
     "writer": frozenset({"gmail", "google_drive", "notion"}),
     "coder": frozenset({"github", "google_drive"}),
     "code_auditor": frozenset({"github", "google_drive"}),
@@ -110,9 +111,23 @@ def agent_can_access_connector(agent_key: str, provider: str) -> bool:
 
 # Écritures externes : liste plus restrictive que les droits de lecture.
 AGENT_CONNECTOR_ACTIONS: dict[str, frozenset[str]] = {
-    "business": frozenset({"gmail.create_draft", "gmail.send_email"}),
-    "support": frozenset({"gmail.create_draft", "gmail.send_email"}),
-    "writer": frozenset({"gmail.create_draft", "gmail.send_email"}),
+    "business": frozenset({
+        "gmail.create_draft", "gmail.send_email",
+        "google_drive.create_file", "google_drive.update_file", "google_drive.delete_file",
+        "google_calendar.create_event", "google_calendar.update_event", "google_calendar.delete_event",
+    }),
+    "support": frozenset({
+        "gmail.create_draft", "gmail.send_email",
+        "google_calendar.create_event", "google_calendar.update_event",
+    }),
+    "writer": frozenset({
+        "gmail.create_draft", "gmail.send_email",
+        "google_drive.create_file", "google_drive.update_file",
+    }),
+    "recruiter": frozenset({
+        "gmail.create_draft", "gmail.send_email",
+        "google_calendar.create_event", "google_calendar.update_event",
+    }),
 }
 
 
@@ -121,9 +136,9 @@ def agent_can_execute_connector_action(agent_key: str, provider: str, operation:
 
 
 CONNECTORS = (
-    {"provider": "google_drive", "name": "Google Drive", "category": "knowledge", "actions": ["search", "read"]},
+    {"provider": "google_drive", "name": "Google Drive", "category": "knowledge", "actions": ["search", "read", "create_file", "update_file", "delete_file"]},
     {"provider": "gmail", "name": "Gmail", "category": "communication", "actions": ["search", "read", "create_draft", "send_email"]},
-    {"provider": "google_calendar", "name": "Google Calendar", "category": "planning", "actions": ["search", "read"]},
+    {"provider": "google_calendar", "name": "Google Calendar", "category": "planning", "actions": ["search", "read", "create_event", "update_event", "delete_event"]},
     {"provider": "microsoft_365", "name": "Microsoft 365", "category": "productivity", "actions": ["search", "read"]},
     {"provider": "slack", "name": "Slack", "category": "communication", "actions": ["search", "read"]},
     {"provider": "notion", "name": "Notion", "category": "knowledge", "actions": ["search", "read"]},
@@ -131,6 +146,25 @@ CONNECTORS = (
     {"provider": "github", "name": "GitHub", "category": "development", "actions": ["search", "read", "write"]},
     {"provider": "linkedin", "name": "LinkedIn", "category": "professional_network", "actions": ["profile"]},
 )
+
+
+def list_agent_access(conn: Connection, actor: AuthUser, organization_id: UUID) -> list[dict[str, Any]]:
+    require_capability(conn, actor, organization_id, Capability.INTEGRATIONS_READ)
+    return [
+        {
+            "agent_key": agent_key,
+            "read_providers": sorted(providers),
+            "write_actions": [
+                {
+                    "provider": action.split(".", 1)[0],
+                    "operation": action.split(".", 1)[1],
+                    "approval_required": True,
+                }
+                for action in sorted(AGENT_CONNECTOR_ACTIONS.get(agent_key, frozenset()))
+            ],
+        }
+        for agent_key, providers in sorted(AGENT_CONNECTOR_ACCESS.items())
+    ]
 
 
 def list_catalog() -> list[dict[str, Any]]:
@@ -173,6 +207,25 @@ def decrypt_token(ciphertext: bytes, *, associated_data: bytes) -> str:
     return _cipher().decrypt(ciphertext[:12], ciphertext[12:], associated_data).decode()
 
 
+def _extract_granted_scopes(provider: str, payload: dict[str, Any]) -> list[str]:
+    """Extract scopes actually reported by OAuth; never infer Google write grants."""
+    granted: list[str] = []
+    for raw_scopes in (
+        payload.get("scope"),
+        payload.get("scopes"),
+        (payload.get("authed_user") or {}).get("scope"),
+    ):
+        if isinstance(raw_scopes, str):
+            granted.extend(raw_scopes.replace(",", " ").split())
+        elif isinstance(raw_scopes, list):
+            granted.extend(raw_scopes)
+    if not granted and provider not in {"google_drive", "gmail", "google_calendar"}:
+        # Some read-only providers do not return scope metadata in token responses.
+        # Google write actions require an explicit grant from the provider.
+        granted = list(OAUTH[provider]["scopes"])
+    return sorted(set(granted))
+
+
 def hash_oauth_state(state: str) -> str:
     return hashlib.sha256(state.encode()).hexdigest()
 
@@ -209,8 +262,11 @@ def start_oauth(conn: Connection, actor: AuthUser, organization_id: UUID, provid
         (organization_id, provider, scope, owner_id),
     ).fetchone()
     if existing and existing["status"] == "connected":
-        raise HTTPException(status_code=409, detail="Ce compte est déjà connecté. Révoquez-le avant de le remplacer.")
-    if existing:
+        # Réautorisation des scopes : conserver la connexion et ses jetons actuels
+        # jusqu'à la réussite du nouvel échange OAuth. Un échec ne coupe donc pas
+        # une intégration déjà fonctionnelle.
+        connection_id = existing["id"]
+    elif existing:
         connection_id = existing["id"]
         conn.execute("delete from public.connector_credentials where connection_id=%s", (connection_id,))
         conn.execute("update public.connector_connections set status='pending', connected_by=%s, revoked_at=null where id=%s", (actor.id, connection_id))
@@ -280,10 +336,19 @@ async def finish_oauth(conn: Connection, provider: str, code: str, state: str) -
         raise HTTPException(status_code=403, detail="L'accès à cette organisation a été révoqué")
     if row["scope"] == "organization":
         require_capability(conn, AuthUser(id=row["user_id"], email=None), row["organization_id"], Capability.INTEGRATIONS_MANAGE)
-    pending = conn.execute("select id from public.connector_connections where id=%s and status='pending'", (connection_id,)).fetchone()
+    pending = conn.execute(
+        "select id from public.connector_connections where id=%s and status in ('pending','connected')",
+        (connection_id,),
+    ).fetchone()
     if pending is None:
         raise HTTPException(status_code=409, detail="Cette connexion a été annulée")
     verifier = decrypt_token(bytes(row["code_verifier_ciphertext"]), associated_data=str(connection_id).encode()) if row["code_verifier_ciphertext"] else None
+
+    # Persist one-time state consumption before the outbound token exchange.
+    # Otherwise two concurrent callbacks can both observe the uncommitted update
+    # and race to redeem the same authorization code.
+    conn.commit()
+
     settings = get_settings()
     client_attr, secret_attr = OAUTH[provider]["client"]
     client_id, client_secret = getattr(settings, client_attr), getattr(settings, secret_attr)
@@ -319,15 +384,7 @@ async def finish_oauth(conn: Connection, provider: str, code: str, state: str) -
         access = payload["authed_user"].get("access_token") or access
     expires = payload.get("expires_in")
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=int(expires)) if expires else None
-    granted_scopes: list[str] = []
-    for raw_scopes in (payload.get("scope"), payload.get("scopes"), (payload.get("authed_user") or {}).get("scope")):
-        if isinstance(raw_scopes, str):
-            granted_scopes.extend(raw_scopes.replace(",", " ").split())
-        elif isinstance(raw_scopes, list):
-            granted_scopes.extend(raw_scopes)
-    if not granted_scopes:
-        granted_scopes = list(OAUTH[provider]["scopes"])
-    granted_scopes = sorted(set(granted_scopes))
+    granted_scopes = _extract_granted_scopes(provider, payload)
     label = payload.get("workspace_name") or payload.get("team", {}).get("name") if isinstance(payload.get("team"), dict) else payload.get("workspace_name")
     # Retrieve a non-secret account label for providers exposing a profile endpoint.
     try:
@@ -679,18 +736,18 @@ def _provider_search(provider: str, token: str, query: str) -> list[dict]:
                 "pageSize": 5, "orderBy": "modifiedTime desc",
                 "fields": "files(id,name,mimeType,webViewLink,modifiedTime)",
             }).json()
-            return [{"title": x.get("name"), "url": x.get("webViewLink"), "excerpt": x.get("mimeType", "")} for x in data.get("files", [])]
+            return [{"id": x.get("id"), "title": x.get("name"), "url": x.get("webViewLink"), "excerpt": x.get("mimeType", "")} for x in data.get("files", [])]
         if provider == "gmail":
             listing = client.get("https://gmail.googleapis.com/gmail/v1/users/me/messages", params={"q": q, "maxResults": 5}).json()
             found = []
             for item in listing.get("messages", [])[:5]:
                 detail = client.get(f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{item['id']}", params={"format": "metadata", "metadataHeaders": ["Subject", "From", "Date"]}).json()
                 headers_meta = {h.get("name"): h.get("value") for h in detail.get("payload", {}).get("headers", [])}
-                found.append({"title": headers_meta.get("Subject", "E-mail"), "url": f"https://mail.google.com/mail/u/0/#all/{item['id']}", "excerpt": f"{headers_meta.get('From','')} — {detail.get('snippet','')}"[:1200]})
+                found.append({"id": item["id"], "title": headers_meta.get("Subject", "E-mail"), "url": f"https://mail.google.com/mail/u/0/#all/{item['id']}", "excerpt": f"{headers_meta.get('From','')} — {detail.get('snippet','')}"[:1200]})
             return found
         if provider == "google_calendar":
             data = client.get("https://www.googleapis.com/calendar/v3/calendars/primary/events", params={"q": q, "maxResults": 5, "orderBy": "startTime", "singleEvents": "true"}).json()
-            return [{"title": x.get("summary", "Événement"), "url": x.get("htmlLink"), "excerpt": f"{x.get('start',{}).get('dateTime') or x.get('start',{}).get('date','')} — {x.get('description','')}"[:1200]} for x in data.get("items", [])]
+            return [{"id": x.get("id"), "title": x.get("summary", "Événement"), "url": x.get("htmlLink"), "excerpt": f"{x.get('start',{}).get('dateTime') or x.get('start',{}).get('date','')} — {x.get('description','')}"[:1200]} for x in data.get("items", [])]
         if provider == "microsoft_365":
             data = client.get("https://graph.microsoft.com/v1.0/me/messages", params={"$search": f'"{q}"', "$top": 5, "$select": "id,subject,from,receivedDateTime,bodyPreview,webLink"}).json()
             return [{"title": x.get("subject", "E-mail"), "url": x.get("webLink"), "excerpt": f"{x.get('from',{}).get('emailAddress',{}).get('address','')} — {x.get('bodyPreview','')}"[:1200]} for x in data.get("value", [])]
@@ -779,11 +836,11 @@ def search_available_sources(
     if get_active_membership(conn, actor.id, organization_id) is None:
         return []
     rows = conn.execute(
-        """select distinct on (provider) id,provider,scope,owner_user_id,granted_scopes
+        """select id,provider,scope,owner_user_id,granted_scopes
            from public.connector_connections
            where organization_id=%s and status='connected'
              and (scope='organization' or owner_user_id=%s)
-           order by provider, case when scope='personal' then 0 else 1 end""",
+           order by provider, case when scope='personal' then 0 else 1 end, updated_at desc""",
         (organization_id, actor.id),
     ).fetchall()
     results: list[dict] = []
@@ -821,68 +878,91 @@ def search_available_sources(
                 token = decrypt_token(bytes(cred["access_token_ciphertext"]), associated_data=str(row["id"]).encode())
             found = _provider_search(provider, token, query)
             for item in found[:5]:
-                results.append({"provider": provider, "title": item.get("title"), "url": item.get("url"), "excerpt": item.get("excerpt", "")[:1200]})
+                results.append({"provider": provider, "connection_scope": row["scope"], "provider_id": item.get("id"), "title": item.get("title"), "url": item.get("url"), "excerpt": item.get("excerpt", "")[:1200]})
         except Exception:
             # Un provider défaillant ne bloque jamais la mission et aucun secret n'est logué.
             continue
     return results[:20]
 
 
-def execute_agent_action(
+def _action_access_token(
     conn: Connection,
     actor: AuthUser,
     organization_id: UUID,
-    agent_key: str,
-    action: dict[str, Any],
     connection_owner_user_id: UUID,
-) -> dict[str, Any]:
-    """Exécute une action Gmail déjà approuvée, avec contrôle d'accès et scopes côté serveur."""
-    from email.message import EmailMessage
-    import base64
-    import re
-
-    if not isinstance(action, dict) or action.get("provider") != "gmail":
-        raise HTTPException(status_code=422, detail="Action externe non prise en charge.")
-    operation = action.get("operation")
-    if operation not in {"create_draft", "send_email"}:
-        raise HTTPException(status_code=422, detail="Opération Gmail non autorisée.")
-    if not agent_can_execute_connector_action(agent_key, "gmail", operation):
-        raise HTTPException(status_code=403, detail="Cet agent n'est pas autorisé à utiliser Gmail.")
+    provider: str,
+    required_scope: str,
+) -> tuple[str, UUID]:
     if get_active_membership(conn, actor.id, organization_id) is None:
         raise HTTPException(status_code=404, detail="Organisation introuvable.")
     if get_active_membership(conn, connection_owner_user_id, organization_id) is None:
         raise HTTPException(status_code=403, detail="Le demandeur n'est plus membre de cette organisation.")
 
     row = conn.execute(
-        """select c.id, c.granted_scopes, cr.access_token_ciphertext,
-                  cr.refresh_token_ciphertext, cr.expires_at
-           from public.connector_connections c
-           join public.connector_credentials cr on cr.connection_id=c.id
-           where c.organization_id=%s and c.provider='gmail' and c.status='connected'
-             and (c.scope='organization' or c.owner_user_id=%s)
-           order by case when c.scope='personal' then 0 else 1 end
-           limit 1""",
-        (organization_id, connection_owner_user_id),
+        """
+        select c.id, c.granted_scopes, cr.access_token_ciphertext,
+               cr.refresh_token_ciphertext, cr.expires_at
+        from public.connector_connections c
+        join public.connector_credentials cr on cr.connection_id=c.id
+        where c.organization_id=%s and c.provider=%s and c.status='connected'
+          and (c.scope='organization' or c.owner_user_id=%s)
+          and c.granted_scopes @> ARRAY[%s]::text[]
+        order by case when c.scope='personal' then 0 else 1 end, c.updated_at desc
+        limit 1
+        """,
+        (organization_id, provider, connection_owner_user_id, required_scope),
     ).fetchone()
     if row is None:
-        raise HTTPException(status_code=409, detail="Connectez Gmail avant de demander cette action.")
-    required_scope = "https://www.googleapis.com/auth/gmail.compose"
-    if required_scope not in (row["granted_scopes"] or []):
-        raise HTTPException(status_code=403, detail="Reconnectez Gmail pour accorder l'autorisation de création et d'envoi de brouillons.")
+        existing = conn.execute(
+            """
+            select 1 from public.connector_connections
+            where organization_id=%s and provider=%s and status='connected'
+              and (scope='organization' or owner_user_id=%s)
+            limit 1
+            """,
+            (organization_id, provider, connection_owner_user_id),
+        ).fetchone()
+        if existing:
+            raise HTTPException(status_code=403, detail=f"Reconnectez {provider} pour accorder l'autorisation d'écriture requise.")
+        raise HTTPException(status_code=409, detail=f"Connectez {provider} avant de demander cette action.")
 
     connection_id = row["id"]
     if row["expires_at"] and row["expires_at"] <= datetime.now(timezone.utc):
         if not row["refresh_token_ciphertext"]:
-            raise HTTPException(status_code=403, detail="La session Gmail a expiré. Reconnectez le compte.")
-        refreshed = _refresh_access_token(conn, connection_id, "gmail", bytes(row["refresh_token_ciphertext"]))
+            raise HTTPException(status_code=403, detail=f"La session {provider} a expiré. Reconnectez le compte.")
+        refreshed = _refresh_access_token(conn, connection_id, provider, bytes(row["refresh_token_ciphertext"]))
         if not refreshed:
-            raise HTTPException(status_code=503, detail="Impossible de renouveler l'accès Gmail. Reconnectez le compte.")
+            raise HTTPException(status_code=503, detail=f"Impossible de renouveler l'accès {provider}.")
         token = refreshed[0]
     else:
         try:
             token = decrypt_token(bytes(row["access_token_ciphertext"]), associated_data=str(connection_id).encode())
         except Exception:
-            raise HTTPException(status_code=503, detail="Impossible de déchiffrer la connexion Gmail.") from None
+            raise HTTPException(status_code=503, detail=f"Impossible de déchiffrer la connexion {provider}.") from None
+    return token, connection_id
+
+
+def _check_provider_response(response: httpx.Response, provider: str) -> dict:
+    if response.status_code in {401, 403}:
+        raise HTTPException(status_code=403, detail=f"{provider} a refusé l'action. Reconnectez le compte et vérifiez les autorisations.")
+    if response.status_code == 404:
+        raise HTTPException(status_code=404, detail=f"La ressource demandée n'existe plus dans {provider}.")
+    if response.status_code >= 500 or response.status_code == 429:
+        raise HTTPException(status_code=502, detail=f"{provider} n'a pas confirmé le résultat. Vérifiez le compte avant toute nouvelle tentative.")
+    if not 200 <= response.status_code < 300:
+        raise HTTPException(status_code=422, detail=f"{provider} a refusé les données de l'action.")
+    if response.status_code == 204 or not response.content:
+        return {}
+    try:
+        return response.json()
+    except ValueError:
+        return {}
+
+
+def _execute_gmail_action(token: str, connection_id: UUID, action: dict[str, Any]) -> dict[str, Any]:
+    from email.message import EmailMessage
+    import base64
+    import re
 
     recipients, cc, bcc = action.get("to"), action.get("cc") or [], action.get("bcc") or []
     subject, body = action.get("subject"), action.get("body")
@@ -907,6 +987,7 @@ def execute_agent_action(
     message["Subject"] = subject.strip()
     message.set_content(body)
     raw = base64.urlsafe_b64encode(message.as_bytes()).decode().rstrip("=")
+    operation = action["operation"]
     endpoint = (
         "https://gmail.googleapis.com/gmail/v1/users/me/drafts"
         if operation == "create_draft"
@@ -920,19 +1001,218 @@ def execute_agent_action(
             json=payload,
             timeout=httpx.Timeout(25.0, connect=5.0),
         )
-        if response.status_code in {401, 403}:
-            raise HTTPException(status_code=403, detail="Gmail a refusé l'action. Reconnectez le compte et vérifiez les autorisations.")
-        response.raise_for_status()
-        result = response.json()
-    except HTTPException:
-        raise
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="Gmail n'a pas confirmé le résultat. Vérifiez la boîte d'envoi avant toute nouvelle tentative.") from None
-
+    result = _check_provider_response(response, "Gmail")
     return {
-        "executed": True,
-        "provider": "gmail",
-        "operation": operation,
+        "executed": True, "provider": "gmail", "operation": operation,
         "provider_id": result.get("id") or result.get("message", {}).get("id"),
         "thread_id": result.get("threadId") or result.get("message", {}).get("threadId"),
+        "connection_id": str(connection_id),
     }
+
+
+def _drive_multipart_body(metadata: dict[str, Any], mime_type: str, content: str) -> tuple[str, bytes]:
+    boundary = f"harmonia_{secrets.token_hex(16)}"
+    body = (
+        f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"
+        f"{json.dumps(metadata, ensure_ascii=False)}\r\n"
+        f"--{boundary}\r\nContent-Type: {mime_type}\r\n\r\n"
+    ).encode("utf-8") + content.encode("utf-8") + f"\r\n--{boundary}--".encode("ascii")
+    return boundary, body
+
+
+def _drive_file_created_by_harmonia(conn: Connection, connection_id: UUID, file_id: str) -> bool:
+    row = conn.execute(
+        """
+        select 1 from public.connector_action_executions
+        where status='succeeded'
+          and result->>'provider'='google_drive'
+          and result->>'operation'='create_file'
+          and result->>'provider_id'=%s
+          and result->>'connection_id'=%s
+        limit 1
+        """,
+        (file_id, str(connection_id)),
+    ).fetchone()
+    return row is not None
+
+
+def _execute_drive_action(conn: Connection, token: str, connection_id: UUID, action: dict[str, Any]) -> dict[str, Any]:
+    operation = action["operation"]
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+    if operation == "create_file":
+        name, content = action.get("name"), action.get("content")
+        mime_type = action.get("mime_type") or "text/plain"
+        if not isinstance(name, str) or not name.strip() or len(name) > 255 or not isinstance(content, str) or len(content) > 500000:
+            raise HTTPException(status_code=422, detail="Le nom ou le contenu du fichier est invalide.")
+        if mime_type not in {"text/plain", "text/markdown", "text/csv", "application/json"}:
+            raise HTTPException(status_code=422, detail="Type de fichier non autorisé.")
+        boundary, body = _drive_multipart_body({"name": name.strip()}, mime_type, content)
+        url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,webViewLink"
+        try:
+            response = httpx.post(
+                url, headers={**headers, "Content-Type": f"multipart/related; boundary={boundary}"},
+                content=body, timeout=httpx.Timeout(25.0, connect=5.0),
+            )
+        except httpx.HTTPError:
+            raise HTTPException(status_code=502, detail="Google Drive n'a pas confirmé la création. Vérifiez Drive avant toute nouvelle tentative.") from None
+        result = _check_provider_response(response, "Google Drive")
+    elif operation == "update_file":
+        file_id, content = action.get("file_id"), action.get("content")
+        mime_type = action.get("mime_type") or "text/plain"
+        if not isinstance(file_id, str) or not file_id.strip() or not isinstance(content, str) or len(content) > 500000:
+            raise HTTPException(status_code=422, detail="L'identifiant ou le contenu du fichier est invalide.")
+        if not _drive_file_created_by_harmonia(conn, connection_id, file_id):
+            raise HTTPException(status_code=403, detail="Pour limiter l'accès Drive, Harmonia ne peut modifier que les fichiers qu'il a lui-même créés.")
+        if mime_type not in {"text/plain", "text/markdown", "text/csv", "application/json"}:
+            raise HTTPException(status_code=422, detail="Type de fichier non autorisé.")
+        metadata = {"name": action["name"].strip()} if isinstance(action.get("name"), str) and action["name"].strip() else {}
+        boundary, body = _drive_multipart_body(metadata, mime_type, content)
+        url = f"https://www.googleapis.com/upload/drive/v3/files/{quote(file_id, safe='')}?uploadType=multipart&fields=id,name,mimeType,webViewLink"
+        try:
+            response = httpx.patch(
+                url, headers={**headers, "Content-Type": f"multipart/related; boundary={boundary}"},
+                content=body, timeout=httpx.Timeout(25.0, connect=5.0),
+            )
+        except httpx.HTTPError:
+            raise HTTPException(status_code=502, detail="Google Drive n'a pas confirmé la modification. Vérifiez le fichier avant toute nouvelle tentative.") from None
+        result = _check_provider_response(response, "Google Drive")
+    elif operation == "delete_file":
+        file_id = action.get("file_id")
+        if not isinstance(file_id, str) or not file_id.strip():
+            raise HTTPException(status_code=422, detail="L'identifiant du fichier est invalide.")
+        if not _drive_file_created_by_harmonia(conn, connection_id, file_id):
+            raise HTTPException(status_code=403, detail="Pour limiter l'accès Drive, Harmonia ne peut supprimer que les fichiers qu'il a lui-même créés.")
+        try:
+            response = httpx.delete(
+                f"https://www.googleapis.com/drive/v3/files/{quote(file_id, safe='')}",
+                headers=headers, timeout=httpx.Timeout(25.0, connect=5.0),
+            )
+        except httpx.HTTPError:
+            raise HTTPException(status_code=502, detail="Google Drive n'a pas confirmé la suppression. Vérifiez Drive avant toute nouvelle tentative.") from None
+        result = _check_provider_response(response, "Google Drive")
+        result = {**result, "id": file_id}
+    else:
+        raise HTTPException(status_code=422, detail="Opération Google Drive non autorisée.")
+
+    return {
+        "executed": True, "provider": "google_drive", "operation": operation,
+        "provider_id": result.get("id"), "name": result.get("name"),
+        "url": result.get("webViewLink"), "connection_id": str(connection_id),
+    }
+
+
+def _validate_calendar_range(start: str, end: str) -> None:
+    try:
+        start_at = datetime.fromisoformat(start.replace("Z", "+00:00"))
+        end_at = datetime.fromisoformat(end.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Les dates de l'événement doivent être au format ISO.") from None
+    if start_at.tzinfo is None or end_at.tzinfo is None or start_at >= end_at:
+        raise HTTPException(status_code=422, detail="L'événement doit avoir un début et une fin avec fuseau horaire.")
+
+
+def _execute_calendar_action(token: str, connection_id: UUID, action: dict[str, Any]) -> dict[str, Any]:
+    operation = action["operation"]
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+    base = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
+    if operation == "create_event":
+        summary, start, end, time_zone = action.get("summary"), action.get("start"), action.get("end"), action.get("time_zone")
+        if not all(isinstance(value, str) and value.strip() for value in (summary, start, end, time_zone)):
+            raise HTTPException(status_code=422, detail="Titre, dates et fuseau horaire sont obligatoires.")
+        _validate_calendar_range(start, end)
+        payload: dict[str, Any] = {
+            "summary": summary.strip(),
+            "start": {"dateTime": start, "timeZone": time_zone},
+            "end": {"dateTime": end, "timeZone": time_zone},
+        }
+        if action.get("description"):
+            payload["description"] = action["description"][:8000]
+        if action.get("attendees"):
+            payload["attendees"] = [{"email": email} for email in action["attendees"]]
+        url, method = base, httpx.post
+    elif operation == "update_event":
+        event_id = action.get("event_id")
+        if not isinstance(event_id, str) or not event_id.strip():
+            raise HTTPException(status_code=422, detail="L'identifiant de l'événement est obligatoire.")
+        payload = {}
+        if action.get("summary") is not None:
+            payload["summary"] = action["summary"]
+        if action.get("description") is not None:
+            payload["description"] = action["description"][:8000]
+        if action.get("start") is not None:
+            start = action["start"]
+            _validate_calendar_range(start, action["end"]) if action.get("end") else None
+            payload["start"] = {"dateTime": start, **({"timeZone": action["time_zone"]} if action.get("time_zone") else {})}
+        if action.get("end") is not None:
+            end = action["end"]
+            _validate_calendar_range(action["start"], end) if action.get("start") else None
+            payload["end"] = {"dateTime": end, **({"timeZone": action["time_zone"]} if action.get("time_zone") else {})}
+        # AgentActionProposal fournit une liste vide par défaut. Ne pas interpréter
+        # cette valeur par défaut comme une demande de supprimer les participants.
+        if action.get("attendees"):
+            payload["attendees"] = [{"email": email} for email in action["attendees"]]
+        if not payload:
+            raise HTTPException(status_code=422, detail="Aucun champ de l'événement à modifier.")
+        url, method = f"{base}/{quote(event_id, safe='')}", httpx.patch
+    elif operation == "delete_event":
+        event_id = action.get("event_id")
+        if not isinstance(event_id, str) or not event_id.strip():
+            raise HTTPException(status_code=422, detail="L'identifiant de l'événement est obligatoire.")
+        url, method, payload = f"{base}/{quote(event_id, safe='')}", httpx.delete, None
+    else:
+        raise HTTPException(status_code=422, detail="Opération Google Calendar non autorisée.")
+
+    try:
+        response = method(
+            url, headers={**headers, "Content-Type": "application/json"},
+            json=payload, timeout=httpx.Timeout(25.0, connect=5.0),
+        )
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Google Calendar n'a pas confirmé le résultat. Vérifiez le calendrier avant toute nouvelle tentative.") from None
+    result = _check_provider_response(response, "Google Calendar")
+    return {
+        "executed": True, "provider": "google_calendar", "operation": operation,
+        "provider_id": result.get("id") or action.get("event_id"),
+        "url": result.get("htmlLink"), "connection_id": str(connection_id),
+    }
+
+
+def execute_agent_action(
+    conn: Connection,
+    actor: AuthUser,
+    organization_id: UUID,
+    agent_key: str,
+    action: dict[str, Any],
+    connection_owner_user_id: UUID,
+) -> dict[str, Any]:
+    """Exécute une action externe déjà approuvée, avec contrôle d'accès et idempotence."""
+    from pydantic import ValidationError
+    from app.agents.base import AgentActionProposal
+
+    try:
+        proposal = AgentActionProposal.model_validate(action)
+    except (ValidationError, TypeError):
+        raise HTTPException(status_code=422, detail="Action externe invalide ou incomplète.") from None
+    action = proposal.model_dump(exclude_none=True)
+    provider, operation = proposal.provider, proposal.operation
+    if not agent_can_execute_connector_action(agent_key, provider, operation):
+        raise HTTPException(status_code=403, detail=f"L'agent {agent_key} n'est pas autorisé à exécuter {provider}.{operation}.")
+
+    required_scopes = {
+        "gmail": "https://www.googleapis.com/auth/gmail.compose",
+        "google_drive": "https://www.googleapis.com/auth/drive.file",
+        "google_calendar": "https://www.googleapis.com/auth/calendar.events",
+    }
+    token, connection_id = _action_access_token(
+        conn, actor, organization_id, connection_owner_user_id, provider, required_scopes[provider]
+    )
+    if provider == "gmail":
+        return _execute_gmail_action(token, connection_id, action)
+    if provider == "google_drive":
+        return _execute_drive_action(conn, token, connection_id, action)
+    if provider == "google_calendar":
+        return _execute_calendar_action(token, connection_id, action)
+    raise HTTPException(status_code=422, detail="Fournisseur externe non pris en charge.")
+

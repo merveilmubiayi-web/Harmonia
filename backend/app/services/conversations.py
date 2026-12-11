@@ -19,6 +19,9 @@ from app.services.attachments import extract_attachment_text
 from app.services import missions as mission_db
 from app.services import profiles as profile_service
 from app.services import memory as memory_service
+from app.services import management_insights
+from app.services import mission_queue
+from app.config import get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -281,23 +284,47 @@ def _persist_execution_failure(
         details = None
     else:
         current = mission["status"]
+        task_count = None
         if current in {"queued", "running"}:
-            conn.execute(
-                """update public.tasks
-                   set status='failed',
-                       output=coalesce(output, '{}'::jsonb) ||
-                         jsonb_build_object('error', 'mission_execution_failed', 'message', %s)
-                   where mission_id=%s and status in ('queued','running')""",
-                (f"Mission interrompue par une erreur technique ({error_label}).", mission["id"]),
-            )
-            conn.execute(
-                """update public.missions set status='failed'
-                   where id=%s and organization_id=%s and status in ('queued','running')""",
-                (mission["id"], organization_id),
-            )
-            current = "failed"
+            # Une erreur avant la première persistance des tâches signifie que le
+            # planificateur a été interrompu. Ne pas rendre la mission terminale :
+            # « continuer » doit pouvoir relancer le plan sur la même mission.
+            task_count_row = conn.execute(
+                "select count(*) as total from public.tasks where mission_id=%s",
+                (mission["id"],),
+            ).fetchone()
+            # Les curseurs PostgreSQL renvoient toujours une ligne ; le repli protège
+            # aussi les adaptateurs/mocks de connexion utilisés dans les tests unitaires.
+            task_count = int(task_count_row["total"]) if task_count_row is not None else 0
+            if task_count == 0:
+                conn.execute(
+                    """update public.missions set status='paused'
+                       where id=%s and organization_id=%s and status in ('queued','running')""",
+                    (mission["id"], organization_id),
+                )
+                current = "paused"
+            else:
+                conn.execute(
+                    """update public.tasks
+                       set status='failed',
+                           output=coalesce(output, '{}'::jsonb) ||
+                             jsonb_build_object('error', 'mission_execution_failed', 'message', %s)
+                       where mission_id=%s and status in ('queued','running')""",
+                    (f"Mission interrompue par une erreur technique ({error_label}).", mission["id"]),
+                )
+                conn.execute(
+                    """update public.missions set status='failed'
+                       where id=%s and organization_id=%s and status in ('queued','running')""",
+                    (mission["id"], organization_id),
+                )
+                current = "failed"
         if current == "paused":
-            message = "La mission a été interrompue. Les résultats déjà enregistrés sont conservés et la reprise reste possible."
+            message = (
+                "La planification a été interrompue avant l'enregistrement des tâches. "
+                "Votre demande est conservée : écrivez « continue » pour reprendre cette même mission."
+                if task_count == 0 and mission["status"] in {"queued", "running"}
+                else "La mission a été interrompue. Les résultats déjà enregistrés sont conservés et la reprise reste possible."
+            )
         elif current == "waiting_approval":
             message = "La mission attend toujours votre validation. Les étapes déjà terminées sont conservées."
         else:
@@ -430,6 +457,7 @@ def post_message(
         os.getenv("ATLAS_CONVERSATION_MODE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
         and not paused_mission
         and not _is_mission_request(clean_content)
+        and not management_insights.is_management_question(clean_content)
     ):
         answer = _conversation_reply(conn, actor, organization_id, conversation_id, objective, llm)
         conn.execute(
@@ -441,7 +469,19 @@ def post_message(
         return {"mission": None, "message": answer, "tasks": [], "pending_approvals": [], "planner_mode": "conversation"}
 
     try:
-        if paused_mission:
+        if paused_mission and get_settings().mission_queue_enabled:
+            mission_queue.enqueue_mission(
+                conn, mission_id=paused_mission["id"],
+                organization_id=organization_id, created_by=actor.id,
+            )
+            result = {
+                **mission_db.get_mission_detail(
+                    conn, organization_id=organization_id, mission_id=paused_mission["id"]
+                ),
+                "message": "Reprise enregistrée dans la file d'exécution. ATLAS continuera dès qu'un worker sera disponible.",
+                "planner_mode": "queued",
+            }
+        elif paused_mission:
             result = resume_mission_graph(
                 conn, organization_id=organization_id, actor=actor,
                 actor_role=membership.role, mission_id=paused_mission["id"], llm=llm,
@@ -485,6 +525,21 @@ def resume_paused_mission(
 ) -> dict:
     """Reprend une mission interrompue depuis un contrôle explicite de l'interface."""
     membership = require_capability(conn, actor, organization_id, Capability.MISSION_CREATE)
+    if get_settings().mission_queue_enabled:
+        mission = conn.execute(
+            "select id from public.missions where id=%s and organization_id=%s",
+            (mission_id, organization_id),
+        ).fetchone()
+        if mission is None:
+            raise HTTPException(status_code=404, detail="Mission introuvable")
+        mission_queue.enqueue_mission(
+            conn, mission_id=mission_id, organization_id=organization_id, created_by=actor.id
+        )
+        return {
+            **mission_db.get_mission_detail(conn, organization_id=organization_id, mission_id=mission_id),
+            "message": "Reprise enregistrée dans la file d'exécution. ATLAS continuera dès qu'un worker sera disponible.",
+            "planner_mode": "queued",
+        }
     try:
         result = resume_mission_graph(
             conn, organization_id=organization_id, actor=actor,

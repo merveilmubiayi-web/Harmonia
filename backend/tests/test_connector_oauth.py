@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from app.services import connectors
@@ -245,3 +247,152 @@ def test_workspace_rejects_invalid_commit_sha_for_checks(monkeypatch):
             SimpleNamespace(), SimpleNamespace(id=uuid4()), uuid4(), "owner", "repo", "not-a-sha!"
         )
     assert error.value.status_code == 422
+
+
+def test_scope_upgrade_keeps_existing_connected_credentials_until_callback(monkeypatch):
+    from types import SimpleNamespace
+    from urllib.parse import parse_qs, urlparse
+    from uuid import uuid4
+
+    connection_id = uuid4()
+    calls = []
+
+    class Result:
+        def __init__(self, row=None):
+            self.row = row
+
+        def fetchone(self):
+            return self.row
+
+    class FakeConnection:
+        def execute(self, query, params=None):
+            normalized = " ".join(query.split()).lower()
+            calls.append(normalized)
+            if normalized.startswith("select id, status from public.connector_connections"):
+                return Result({"id": connection_id, "status": "connected"})
+            return Result()
+
+        def commit(self):
+            calls.append("commit")
+
+    actor = SimpleNamespace(id=uuid4())
+    monkeypatch.setattr(connectors, "get_active_membership", lambda *args: {"role": "owner"})
+    monkeypatch.setattr(connectors, "get_settings", lambda: SimpleNamespace(
+        google_client_id="google-client-id",
+        google_client_secret="google-client-secret",
+        connector_oauth_redirect_base_url="https://api.example.test",
+        connector_encryption_key="eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg",
+    ))
+
+    result = connectors.start_oauth(
+        FakeConnection(), actor, uuid4(), "gmail", "personal"
+    )
+
+    assert result["provider"] == "gmail"
+    assert "delete from public.connector_credentials" not in " ".join(calls)
+    assert not any(
+        query.startswith("update public.connector_connections set status='pending'")
+        for query in calls
+    )
+    params = parse_qs(urlparse(result["authorization_url"]).query)
+    assert params["prompt"] == ["consent"]
+    assert "https://www.googleapis.com/auth/gmail.compose" in params["scope"][0]
+
+
+@pytest.mark.parametrize("provider", ["google_drive", "gmail", "google_calendar"])
+def test_google_oauth_missing_scope_metadata_grants_no_assumed_permissions(provider):
+    assert connectors._extract_granted_scopes(provider, {"access_token": "opaque"}) == []
+
+
+@pytest.mark.parametrize("provider,scope", [
+    ("gmail", "https://www.googleapis.com/auth/gmail.readonly"),
+    ("google_drive", "https://www.googleapis.com/auth/drive.file"),
+    ("google_calendar", "https://www.googleapis.com/auth/calendar.events"),
+])
+def test_google_oauth_persists_only_explicitly_reported_scopes(provider, scope):
+    granted = connectors._extract_granted_scopes(provider, {"scope": scope})
+    assert granted == [scope]
+    assert len(granted) == 1
+
+
+def test_non_google_provider_without_scope_metadata_keeps_read_only_compatibility():
+    assert connectors._extract_granted_scopes("notion", {"access_token": "opaque"}) == ["read_content"]
+
+def test_oauth_callback_commits_state_consumption_before_token_exchange(monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    connection_id, organization_id, user_id = uuid4(), uuid4(), uuid4()
+    events = []
+
+    class Cursor:
+        def __init__(self, row=None):
+            self.row = row
+
+        def fetchone(self):
+            return self.row
+
+    class FakeConnection:
+        def execute(self, query, params=None):
+            normalized = " ".join(query.split()).lower()
+            if normalized.startswith("update public.connector_oauth_states"):
+                return Cursor({
+                    "organization_id": organization_id,
+                    "user_id": user_id,
+                    "scope": "personal",
+                    "connection_id": connection_id,
+                    "code_verifier_ciphertext": None,
+                    "redirect_uri": "https://api.example.test/callback",
+                })
+            if normalized.startswith("select id from public.connector_connections"):
+                return Cursor({"id": connection_id})
+            return Cursor()
+
+        def commit(self):
+            events.append("commit")
+
+    class Response:
+        status_code = 200
+        is_success = True
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "access_token": "access-token",
+                "refresh_token": "refresh-token",
+                "scope": "https://www.googleapis.com/auth/gmail.compose",
+                "expires_in": 3600,
+            }
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def post(self, *args, **kwargs):
+            assert "commit" in events
+            events.append("token_exchange")
+            return Response()
+
+        async def get(self, *args, **kwargs):
+            return SimpleNamespace(is_success=False)
+
+    monkeypatch.setattr(connectors.httpx, "AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr(connectors, "get_active_membership", lambda *args: {"role": "member"})
+    monkeypatch.setattr(connectors, "get_settings", lambda: SimpleNamespace(
+        google_client_id="client-id", google_client_secret="client-secret"
+    ))
+    monkeypatch.setattr(connectors, "encrypt_token", lambda *args, **kwargs: b"encrypted")
+    monkeypatch.setattr(connectors, "record_event", lambda *args, **kwargs: None)
+
+    asyncio.run(connectors.finish_oauth(FakeConnection(), "gmail", "authorization-code", "one-time-state"))
+
+    assert events.index("commit") < events.index("token_exchange")
+

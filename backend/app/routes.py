@@ -24,6 +24,8 @@ from app.schemas import (
     MemberUpdate,
     MessageCreate,
     MessageFeedback,
+    MissionManagementUpdate,
+    TaskManagementUpdate,
     OrganizationCreate,
     OrganizationUpdate,
     ProfileUpdate,
@@ -32,10 +34,13 @@ from app.schemas import (
     WorkspaceSuggestionRequest,
 )
 from app.services import approvals as approval_service
+from app.services import dashboard as dashboard_service
 from app.services import conversations as conversation_service
 from app.services import connectors as connector_service
 from app.services import integrations as integration_service
 from app.services import missions as mission_service
+from app.services import operations as operations_service
+from app.services import reports as reports_service
 from app.services import organizations as organization_service
 from app.services import profiles as profile_service
 from app.services import cv as cv_service
@@ -292,6 +297,52 @@ def post_message(
     )
 
 
+# ----- tableau de bord management -----
+
+@router.get("/organizations/{organization_id}/dashboard")
+def get_dashboard(organization_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> dict:
+    return dashboard_service.get_dashboard(conn, user, organization_id)
+
+@router.get("/organizations/{organization_id}/operations")
+def get_operations(organization_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> dict:
+    return operations_service.get_operations(conn, user, organization_id)
+
+@router.get("/organizations/{organization_id}/reports")
+def get_management_report(
+    organization_id: UUID,
+    period: Literal["week", "month"] = Query(default="week"),
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    return reports_service.get_management_report(conn, user, organization_id, period)
+
+
+@router.patch("/organizations/{organization_id}/missions/{mission_id}/management")
+def update_mission_management(
+    organization_id: UUID,
+    mission_id: UUID,
+    payload: MissionManagementUpdate,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    return operations_service.update_mission_responsible(
+        conn, user, organization_id, mission_id, payload.responsible_user_id
+    )
+
+
+@router.patch("/organizations/{organization_id}/tasks/{task_id}/management")
+def update_task_management(
+    organization_id: UUID,
+    task_id: UUID,
+    payload: TaskManagementUpdate,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    return operations_service.update_task_management(conn, user, organization_id, task_id, payload)
+
+
+
+
 # ----- missions, approbations, audit -----
 
 @router.get("/organizations/{organization_id}/missions")
@@ -429,6 +480,12 @@ def list_connector_connections(
     organization_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)
 ) -> list[dict]:
     return connector_service.list_connections(conn, user, organization_id)
+
+@router.get("/organizations/{organization_id}/connectors/agent-access")
+def list_connector_agent_access(
+    organization_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)
+) -> list[dict]:
+    return connector_service.list_agent_access(conn, user, organization_id)
 
 
 # ----- atelier de développement GitHub (lecture seule à ce stade) -----

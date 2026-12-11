@@ -26,7 +26,9 @@ def get_active_membership(conn: Connection, user_id: UUID, organization_id: UUID
         """,
         (organization_id, user_id),
     ).fetchone()
-    if row is None or row["status"] == "suspended":
+    if row is None or row["status"] not in {"active", "invited"}:
+        # Fail closed: an unknown, removed, or otherwise non-active state must
+        # never be treated as an organization membership.
         return None
     if row["status"] == "invited":
         # Importé ici, pas en tête de fichier : audit.py importe déjà require_capability

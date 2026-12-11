@@ -7,6 +7,7 @@ import type {
   Conversation,
   ConnectorCatalogItem,
   ConnectorConnection,
+  ConnectorAgentAccess,
   Integration,
   IntegrationStatus,
   Member,
@@ -17,6 +18,9 @@ import type {
   ConversationMessageResult,
   MissionStatus,
   Organization,
+  OrganizationDashboard,
+  OrganizationOperations,
+  ManagementReport,
   PendingApproval,
   Role,
   UserProfile,
@@ -232,6 +236,23 @@ export const api = {
   auditLogs: (orgId: string, limit = 50) =>
     authedFetch<AuditEvent[]>(`/organizations/${orgId}/audit-logs?limit=${limit}`),
 
+  getDashboard: (orgId: string) => authedFetch<OrganizationDashboard>(`/organizations/${orgId}/dashboard`),
+  getOperations: (orgId: string) => authedFetch<OrganizationOperations>(`/organizations/${orgId}/operations`),
+  getManagementReport: (orgId: string, period: "week" | "month") =>
+    authedFetch<ManagementReport>(`/organizations/${orgId}/reports?period=${period}`),
+  updateMissionResponsible: (orgId: string, missionId: string, responsible_user_id: string) =>
+    authedFetch(`/organizations/${orgId}/missions/${missionId}/management`, {
+      method: "PATCH", body: JSON.stringify({ responsible_user_id }),
+    }),
+  updateTaskManagement: (orgId: string, taskId: string, payload: {
+    assigned_to?: string | null;
+    priority?: "low" | "normal" | "high" | "urgent";
+    due_at?: string | null;
+    blocked_reason?: string | null;
+  }) => authedFetch(`/organizations/${orgId}/tasks/${taskId}/management`, {
+    method: "PATCH", body: JSON.stringify(payload),
+  }),
+
   listMissions: (orgId: string) => authedFetch<Mission[]>(`/organizations/${orgId}/missions`),
   getMission: (orgId: string, missionId: string) =>
     authedFetch<MissionDetail>(`/organizations/${orgId}/missions/${missionId}`),
@@ -253,6 +274,8 @@ export const api = {
 
   listConnectorCatalog: () => authedFetch<ConnectorCatalogItem[]>("/connectors/catalog"),
   listConnectorConnections: (orgId: string) => authedFetch<ConnectorConnection[]>(`/organizations/${orgId}/connectors`),
+  listConnectorAgentAccess: (orgId: string) =>
+    authedFetch<ConnectorAgentAccess[]>(`/organizations/${orgId}/connectors/agent-access`),
   listGitHubRepositories: (orgId: string) =>
     authedFetch<GitHubRepository[]>(`/organizations/${orgId}/workspace/github/repositories`),
   listGitHubFiles: (orgId: string, owner: string, repo: string, path = "", ref?: string) => {
