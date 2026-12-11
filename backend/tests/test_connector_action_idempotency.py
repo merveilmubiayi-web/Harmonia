@@ -44,7 +44,7 @@ def test_crash_after_provider_success_never_replays_external_action(api, people,
         }
 
     def simulate_process_crash(*args, **kwargs):
-        raise RuntimeError("Crash simulé après succès du fournisseur")
+        raise SystemExit("Crash simulé après succès du fournisseur")
 
     monkeypatch.setattr(connectors, "execute_agent_action", provider_success)
     monkeypatch.setattr(connector_action_ledger, "finish_action", simulate_process_crash)
@@ -52,7 +52,7 @@ def test_crash_after_provider_success_never_replays_external_action(api, people,
 
     # Le fournisseur a confirmé l'envoi, puis le processus s'arrête avant d'enregistrer
     # le résultat. La réservation « executing » est déjà durablement validée.
-    with pytest.raises(RuntimeError, match="Crash simulé"):
+    with pytest.raises(SystemExit, match="Crash simulé"):
         api.as_user(approver_id, approver_email).post(
             decision_url, json={"decision": "approve"}
         )
