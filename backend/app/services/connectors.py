@@ -107,6 +107,17 @@ def agent_can_access_connector(agent_key: str, provider: str) -> bool:
     """Return whether a specialist is allowed to receive read/search results from a provider."""
     return provider in AGENT_CONNECTOR_ACCESS.get(agent_key, frozenset())
 
+# Écritures externes : liste plus restrictive que les droits de lecture.
+AGENT_CONNECTOR_ACTIONS: dict[str, frozenset[str]] = {
+    "business": frozenset({"gmail.create_draft", "gmail.send_email"}),
+    "support": frozenset({"gmail.create_draft", "gmail.send_email"}),
+    "writer": frozenset({"gmail.create_draft", "gmail.send_email"}),
+}
+
+
+def agent_can_execute_connector_action(agent_key: str, provider: str, operation: str) -> bool:
+    return f"{provider}.{operation}" in AGENT_CONNECTOR_ACTIONS.get(agent_key, frozenset())
+
 
 CONNECTORS = (
     {"provider": "google_drive", "name": "Google Drive", "category": "knowledge", "actions": ["search", "read"]},
@@ -834,10 +845,12 @@ def execute_agent_action(
     operation = action.get("operation")
     if operation not in {"create_draft", "send_email"}:
         raise HTTPException(status_code=422, detail="Opération Gmail non autorisée.")
-    if not agent_can_access_connector(agent_key, "gmail"):
+    if not agent_can_execute_connector_action(agent_key, "gmail", operation):
         raise HTTPException(status_code=403, detail="Cet agent n'est pas autorisé à utiliser Gmail.")
     if get_active_membership(conn, actor.id, organization_id) is None:
         raise HTTPException(status_code=404, detail="Organisation introuvable.")
+    if get_active_membership(conn, connection_owner_user_id, organization_id) is None:
+        raise HTTPException(status_code=403, detail="Le demandeur n'est plus membre de cette organisation.")
 
     row = conn.execute(
         """select c.id, c.granted_scopes, cr.access_token_ciphertext,
