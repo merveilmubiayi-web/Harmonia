@@ -984,7 +984,7 @@ def start_mission(
         created_by=actor.id,
         title=objective[:80],
         objective=objective,
-        model_id=getattr(llm, "_model", None) if settings.llm_provider.strip().lower() == "openrouter" else None,
+        model_id=getattr(llm, "_model", None) if getattr(llm, "_base_url", None) else None,
         reasoning_effort=getattr(llm, "_reasoning_effort", None),
     )
     record_event(
