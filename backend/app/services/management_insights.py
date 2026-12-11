@@ -20,7 +20,7 @@ MANAGEMENT_PHRASES = (
     "performance de l entreprise", "performance de l equipe", "kpi", "indicateur", "indicateurs", "chiffre d affaires",
     "rentabilite", "budget", "depenses", "couts", "marge", "revenus",
     "charge de travail", "charge de l equipe", "blocage", "bloque",
-    "validation en attente", "validations en attente",
+    "validation en attente", "validations en attente", "validations sont encore en attente",
     "avancement", "rapport d activite", "synthese de l entreprise",
     "synthese de l activite", "progression", "pilotage", "tableau de bord",
     "comment se porte l entreprise",
