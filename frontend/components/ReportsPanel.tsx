@@ -69,6 +69,8 @@ function exportReport(report: ManagementReport) {
 const metricCards = (report: ManagementReport) => [
   { label: "Missions créées", value: report.metrics.missions_created, note: "Sur la période" },
   { label: "Missions terminées", value: report.metrics.missions_completed, note: "Clôturées sur la période" },
+  { label: "Missions en échec", value: report.metrics.missions_failed, note: "Sur la période" },
+  { label: "Tâches créées", value: report.metrics.tasks_created, note: "Sur la période" },
   { label: "Tâches terminées", value: report.metrics.tasks_completed, note: "Sur la période" },
   { label: "Tâches en échec", value: report.metrics.tasks_failed, note: "Sur la période" },
   { label: "Tâches ouvertes", value: report.metrics.open_tasks, note: "Actuellement" },
