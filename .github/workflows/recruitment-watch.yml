@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: recruitment-watch
@@ -21,14 +22,17 @@ jobs:
       - name: Trigger Harmonia recruitment scan
         env:
           HARMONIA_API_URL: https://harmonia-api-r502.onrender.com
-          RECRUITMENT_WATCH_TOKEN: ${{ secrets.RECRUITMENT_WATCH_TOKEN }}
         run: |
-          if [ -z "$RECRUITMENT_WATCH_TOKEN" ]; then
-            echo "::error::Repository secret RECRUITMENT_WATCH_TOKEN is not configured."
+          OIDC_RESPONSE=$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=harmonia-recruitment-watch")
+          GITHUB_OIDC_TOKEN=$(printf '%s' "$OIDC_RESPONSE" | jq -r '.value')
+          if [ -z "$GITHUB_OIDC_TOKEN" ] || [ "$GITHUB_OIDC_TOKEN" = "null" ]; then
+            echo "::error::Unable to obtain the GitHub Actions OIDC token."
             exit 1
           fi
           curl --fail-with-body --silent --show-error \
             --retry 2 --retry-delay 15 --connect-timeout 20 --max-time 360 \
             -X POST "$HARMONIA_API_URL/api/v1/internal/recruitment-watch/run" \
-            -H "Authorization: Bearer $RECRUITMENT_WATCH_TOKEN" \
+            -H "Authorization: Bearer $GITHUB_OIDC_TOKEN" \
             -H "Accept: application/json"
