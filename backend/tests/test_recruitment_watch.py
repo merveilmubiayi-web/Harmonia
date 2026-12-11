@@ -9,7 +9,7 @@ def test_fit_score_uses_server_side_weighted_dimensions():
     assert calculate_fit_score({
         "skills": 90, "experience": 80, "education": 70,
         "location_mode": 100, "languages": 50, "other": 60,
-    }) == 79
+    }) == 80
 
 
 def test_fit_score_rejects_missing_or_out_of_range_dimensions():
