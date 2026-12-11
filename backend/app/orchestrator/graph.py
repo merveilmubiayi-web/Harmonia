@@ -674,6 +674,15 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
             _set_task(ctx, mission_id, task, "failed", error)
         else:
             _activity(ctx, mission_id, task, f"{label} a reçu une réponse structurée du modèle IA. Le résultat est en cours d'enregistrement.", "response_received")
+            if task["agent_key"] == "recruiter" and output.opportunities:
+                # Le score est calculé côté serveur depuis les données réellement présentes.
+                # Les critères inconnus sont exclus et ne deviennent jamais une probabilité d'embauche.
+                from app.services.recruitment import score_opportunity
+                scored_opportunities = [
+                    {**item, **score_opportunity(ctx.profile_context or {}, item)}
+                    for item in output.opportunities
+                ]
+                output = output.model_copy(update={"opportunities": scored_opportunities})
             persisted_output = output.model_dump()
             # Conserver les références sources brutes réellement consultées ; la synthèse
             # finale pourra les afficher même si le modèle oublie de les citer dans son texte.
