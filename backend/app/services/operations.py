@@ -178,6 +178,20 @@ def update_task_management(
     ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Tâche introuvable.")
+    if "blocked_reason" in fields and row["blocked_at"] is not None and row["status"] not in {"completed", "failed", "cancelled"}:
+        conn.execute(
+            """
+            update public.missions
+            set status='paused', updated_at=clock_timestamp()
+            where id=%s and organization_id=%s and status in ('queued','running','waiting_approval')
+            """,
+            (row["mission_id"], organization_id),
+        )
+        record_event(
+            conn, organization_id, actor.id, "mission.paused_for_task_blocker",
+            {"mission_id": str(row["mission_id"]), "task_id": str(task_id)},
+        )
+
     payload_audit = {"task_id": str(task_id), "changed_fields": sorted(fields)}
     if "assigned_to" in fields:
         payload_audit["assigned_to"] = str(payload.assigned_to) if payload.assigned_to else None
