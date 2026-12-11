@@ -177,7 +177,7 @@ def _call_agent(
 ) -> tuple[AgentOutput | None, dict | None]:
     try:
         with traced_span("agent.run", **{"agent": agent_key, "operation": "agent"}):
-            return run_agent(agent_key, instruction, previous, ctx.llm, original_request)
+            return run_agent(agent_key, instruction, previous, ctx.llm, original_request), None
     except Exception as exc:
         # H-03 : conserver une erreur typée, sans exposer les détails techniques ou secrets.
         failure = classify_agent_error(exc)
