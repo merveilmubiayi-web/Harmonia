@@ -136,7 +136,6 @@ def traced_span(name: str, **attributes) -> Iterator[Span]:
         except Exception as exc:
             current.set_attribute("error.type", type(exc).__name__)
             current.set_status(Status(StatusCode.ERROR))
-            current.record_exception(exc)
             raise
 
 
