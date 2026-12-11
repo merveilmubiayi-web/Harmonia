@@ -303,7 +303,8 @@ def post_message(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return conversation_service.post_message(
-        conn, user, organization_id, conversation_id, payload.content, payload.attachments, selected_llm
+        conn, user, organization_id, conversation_id, payload.content, payload.attachments,
+        selected_llm, model_id=payload.model_id, reasoning_effort=payload.reasoning_effort,
     )
 
 
