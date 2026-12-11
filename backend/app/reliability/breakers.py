@@ -46,12 +46,14 @@ def get_breaker(dependency: str) -> pybreaker.CircuitBreaker:
 def call_with_breaker(dependency: str, operation: Callable[[], T]) -> T:
     """Exécute une opération protégée ; l'ouverture est propagée au classifieur H-03."""
     breaker = get_breaker(dependency)
-    with traced_span("dependency.call", **{"operation": "external_dependency", "dependency": dependency}):
+    with traced_span("dependency.call", **{"operation": "external_dependency", "dependency": dependency}) as span:
         try:
             result = breaker.call(operation)
-        except Exception:
-            # Le statut est ajouté sans exposer le contenu de l'exception.
+        except Exception as exc:
+            span.set_attribute("breaker.state", str(breaker.current_state))
+            span.set_attribute("error.type", type(exc).__name__)
             raise
+        span.set_attribute("breaker.state", str(breaker.current_state))
         return result
 
 
