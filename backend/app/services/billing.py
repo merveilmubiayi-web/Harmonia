@@ -101,7 +101,7 @@ def create_checkout(
     if not isinstance(amount, int) or amount < 100 or amount > 2_500_000:
         raise HTTPException(status_code=409, detail="Le tarif de cette offre n'est pas encore configuré pour cette devise.")
 
-    transaction_id = f"HM{uuid4().hex}"  # 30 characters, unique per checkout
+    transaction_id = f"HM{uuid4().hex[:28]}"  # CinetPay limit: 30 characters
     inserted = conn.execute(
         """
         insert into public.billing_payments (
