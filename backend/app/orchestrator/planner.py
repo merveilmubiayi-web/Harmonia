@@ -42,7 +42,7 @@ SENSITIVE_KEYWORDS: dict[str, str] = {
 
 KEYWORD_AGENTS: list[tuple[str, tuple[str, ...]]] = [
     ("recruiter", ("emploi", "job", "poste", "recrut", "offre", "candidature", "stage", "freelance", "opportunit", "carrière", "carriere")),
-    ("research", ("recherch", "veille", "concurren", "marché", "actualit", "source", "emploi", "job", "poste", "recrut", "offre", "candidature", "stage", "freelance", "opportunit", "linkedin", "upwork", "fiverr")),
+    ("research", ("recherch", "veille", "concurren", "marché", "actualit", "source", "linkedin", "upwork", "fiverr")),
     ("analyst", ("analys", "rapport", "chiffre", "donnée", "kpi", "bilan", "statistique", "compar", "classement")),
     ("support", ("réclamation", "plainte", "ticket", "assistance", "support", "répondre au client")),
     ("writer", ("rédige", "rédiger", "rédaction", "mise en page", "mise en forme", "contenu", "article", "lettre", "présentation", "reformule")),
@@ -87,6 +87,10 @@ def _sensitive_action(text: str) -> str | None:
 def keyword_plan(message: str) -> list[PlannedTask]:
     lowered = message.lower()
     selected = [key for key, words in KEYWORD_AGENTS if any(word in lowered for word in words)]
+    # Une intention de recrutement relève du spécialiste dédié ; évite le doublon
+    # avec Recherche, sauf si une autre tâche métier est explicitement nécessaire.
+    if "recruiter" in selected and "research" in selected:
+        selected.remove("research")
     if "coder" in selected and "code_auditor" not in selected:
         selected.append("code_auditor")
     sensitive = _sensitive_action(message)
@@ -127,7 +131,7 @@ def _llm_plan(llm: LLMClient, message: str) -> list[PlannedTask]:
 
 
 def _is_job_search_request(message: str) -> bool:
-    """Les recherches d'emploi sont toujours routées vers Recherche, jamais vers Codeur."""
+    """Les recherches d'emploi sont toujours routées vers Recruteur, jamais vers Codeur."""
     normalized = " ".join(message.casefold().split())
     return bool(re.search(
         r"\b(?:offres?\s+(?:d['’ ]emploi|de travail)|emplois?|jobs?|postes?|recrutements?|candidatures?|freelances?|stages?)\b",
