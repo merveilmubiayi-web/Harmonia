@@ -1,4 +1,5 @@
 """Contexte de management vérifié à injecter dans les analyses d'ATLAS."""
+import re
 import unicodedata
 from datetime import datetime, timezone
 from uuid import UUID
@@ -17,8 +18,9 @@ MANAGEMENT_PHRASES = (
     "en retard", "retard",
     "echeance", "echeances", "activite de l entreprise", "activite de l equipe",
     "activites recentes", "performance", "kpi", "indicateur", "indicateurs",
+    "chiffre d affaires", "rentabilite", "budget", "depenses", "couts", "marge", "revenus",
     "charge de travail", "charge de l equipe", "equipe", "blocage", "bloque",
-    "validation en attente", "validations en attente", "avancement",
+    "validation", "validations", "validation en attente", "validations en attente", "avancement",
     "rapport d activite", "synthese de l entreprise", "synthese de l activite", "progression",
     "pilotage", "tableau de bord", "comment se porte",
 )
@@ -26,7 +28,8 @@ MANAGEMENT_PHRASES = (
 
 def _normalize(value: str) -> str:
     decomposed = unicodedata.normalize("NFKD", value.casefold())
-    return " ".join("".join(ch for ch in decomposed if not unicodedata.combining(ch)).split())
+    ascii_text = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9]+", " ", ascii_text).strip()
 
 
 def is_management_question(message: str) -> bool:
