@@ -13,7 +13,6 @@ from psycopg.types.json import Jsonb
 
 from app.agents.base import LLMClient
 from app.config import get_settings
-from app.services.marketplaces import search_domains_for_query
 
 logger = logging.getLogger(__name__)
 WEIGHTS = {"skills": 0.30, "experience": 0.20, "education": 0.15, "location_mode": 0.15, "languages": 0.10, "other": 0.10}
@@ -149,7 +148,7 @@ def run_scheduled_watch(conn: Connection, llm: LLMClient | None) -> dict:
     watches = conn.execute(
         """select w.user_id, w.min_fit_score, p.location, pp.headline, pp.summary,
                   pp.current_role, pp.industry, pp.skills, pp.experience, pp.education,
-                  pp.job_preferences, pp.availability
+                  pp.job_preferences, pp.availability, w.last_run_at
            from public.recruitment_watches w
            left join public.profiles p on p.id = w.user_id
            left join public.professional_profiles pp on pp.user_id = w.user_id
@@ -159,11 +158,16 @@ def run_scheduled_watch(conn: Connection, llm: LLMClient | None) -> dict:
     stats = {"watches": len(watches), "searched": 0, "new_opportunities": 0, "notifications": 0, "errors": 0}
     for watch in watches:
         user_id = watch["user_id"]
+        last_run = watch.get("last_run_at")
+        if last_run is not None and (datetime.now(timezone.utc) - last_run).total_seconds() < 10 * 60 * 60:
+            continue
         profile = {key: watch.get(key) for key in (
             "location", "headline", "summary", "current_role", "industry", "skills",
             "experience", "education", "job_preferences", "availability"
         ) if watch.get(key) not in (None, "", [], {})}
         try:
+            if not any(profile.get(key) for key in ("headline", "current_role", "skills", "experience", "education")):
+                raise ValueError("Profil professionnel incomplet : renseignez compétences, expérience ou poste recherché.")
             query = _profile_query(profile)
             results = _search(query)
             stats["searched"] += len(results)
@@ -180,7 +184,11 @@ def run_scheduled_watch(conn: Connection, llm: LLMClient | None) -> dict:
                        (user_id, title, company, location, contract_type, salary, published_at, deadline,
                         description, requirements, source_url, source_name, fit_score, fit_summary)
                        values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                       on conflict (user_id, source_url) do nothing returning id""",
+                       on conflict (user_id, source_url) do update set
+                         fit_score = coalesce(excluded.fit_score, job_opportunities.fit_score),
+                         fit_summary = coalesce(excluded.fit_summary, job_opportunities.fit_summary),
+                         updated_at = clock_timestamp()
+                       returning id""",
                     (
                         user_id, title, evaluation.get("company"), evaluation.get("location") or profile.get("location"),
                         evaluation.get("contract_type"), evaluation.get("salary"),
