@@ -147,7 +147,7 @@ export function MessageInputBar({ value, onChange, onSubmit, placeholder, disabl
       {fileError && <p role="alert" style={{ margin: "0 8px 8px", color: "var(--danger)", fontSize: 12 }}>{fileError}</p>}
       {dragging && <p style={{ margin: "0 8px 8px", color: "var(--accent-strong)", fontSize: 12 }}>Déposez vos fichiers pour les joindre à ATLAS</p>}
       <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 6, background: "var(--bg-raised)", border: "1px solid var(--border)", borderRadius: 26, padding: "12px 12px 9px" }}>
-        <input ref={fileInput} type="file" accept={ACCEPTED_FILES + ",.jpg,.jpeg,.png,.webp"} multiple hidden onChange={(e) => { addFiles(e.currentTarget.files); e.currentTarget.value = ""; }} />
+        <input ref={fileInput} type="file" accept={ACCEPTED_FILES} multiple hidden onChange={(e) => { addFiles(e.currentTarget.files); e.currentTarget.value = ""; }} />
         <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { addFiles(e.currentTarget.files); e.currentTarget.value = ""; }} />
         <textarea value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); submit(); } }} placeholder={placeholder || "Demander à Harmonia…"} rows={1} aria-label="Message à ATLAS" style={{ width: "100%", minWidth: 0, resize: "none", background: "transparent", border: 0, outline: 0, padding: "5px 2px 12px", maxHeight: 120, fontSize: 16 }} />
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
