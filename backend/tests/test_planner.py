@@ -66,3 +66,19 @@ def test_empty_llm_plan_falls_back_to_keyword_plan():
     plan, mode = build_plan("Bonjour", _ScriptedLLM({"tasks": []}))
     assert mode == "mots-cles"
     assert _keys(plan) == ["research"]
+
+
+def test_job_search_is_always_routed_to_research_even_if_llm_suggests_coder():
+    llm = _ScriptedLLM({"tasks": [
+        {"agent_key": "coder", "title": "Développement", "instruction": "x", "action": "read"}
+    ]})
+    plan, mode = build_plan(
+        "Trouve-moi des offres de travail qui correspondent à mon profil de développeur",
+        llm,
+    )
+    assert mode == "regle:emploi"
+    assert _keys(plan) == ["research"]
+
+
+def test_developer_job_title_does_not_trigger_coder_keyword():
+    assert "coder" not in _keys(keyword_plan("Je suis développeur full-stack à Kinshasa"))
