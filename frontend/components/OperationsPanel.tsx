@@ -264,15 +264,38 @@ function TaskManagementCard({
           maxLength={1000}
           style={{ ...controlStyle, flex: "1 1 220px" }}
         />
-        <button
-          type="button"
-          className={task.blocked_at ? "btn btn-ghost" : "btn"}
-          disabled={!canManage || saving || (!task.blocked_at && !blockedReason.trim())}
-          onClick={() => void save({ blocked_reason: task.blocked_at ? null : blockedReason.trim() || null })}
-          style={{ fontSize: 11.5 }}
-        >
-          {saving ? "Enregistrement…" : task.blocked_at ? "Lever le blocage" : "Signaler un blocage"}
-        </button>
+        {!task.blocked_at ? (
+          <button
+            type="button"
+            className="btn"
+            disabled={!canManage || saving || !blockedReason.trim()}
+            onClick={() => void save({ blocked_reason: blockedReason.trim() })}
+            style={{ fontSize: 11.5 }}
+          >
+            {saving ? "Enregistrement…" : "Signaler un blocage"}
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={!canManage || saving || !blockedReason.trim()}
+              onClick={() => void save({ blocked_reason: blockedReason.trim() })}
+              style={{ fontSize: 11.5 }}
+            >
+              Mettre à jour le motif
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={!canManage || saving}
+              onClick={() => void save({ blocked_reason: null })}
+              style={{ fontSize: 11.5 }}
+            >
+              Lever le blocage
+            </button>
+          </>
+        )}
       </div>
       {task.blocked_reason && <p style={{ color: "var(--danger)", fontSize: 12, margin: 0 }}>Motif : {task.blocked_reason}</p>}
     </article>
