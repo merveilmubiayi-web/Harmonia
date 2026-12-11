@@ -11,6 +11,11 @@ from app.permissions import Role
 EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
 
 
+class BillingCheckoutRequest(BaseModel):
+    plan_id: str = Field(min_length=2, max_length=40, pattern=r"^[a-z0-9_-]+$")
+    currency: Literal["USD", "CDF"]
+
+
 class OrganizationCreate(BaseModel):
     name: str = Field(min_length=1, max_length=160)
 
