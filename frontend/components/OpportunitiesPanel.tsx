@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
-import type { JobOpportunity, OpportunityStatus } from "@/lib/types";
+import type { JobOpportunity, OpportunityStatus, RecruitmentWatchSettings, UserNotification } from "@/lib/types";
 
 const STATUS_LABELS: Record<OpportunityStatus, string> = {
   saved: "À examiner",
@@ -14,7 +14,10 @@ const STATUS_LABELS: Record<OpportunityStatus, string> = {
 
 export function OpportunitiesPanel() {
   const [items, setItems] = useState<JobOpportunity[]>([]);
+  const [watch, setWatch] = useState<RecruitmentWatchSettings | null>(null);
+  const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [savingWatch, setSavingWatch] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [updating, setUpdating] = useState<string | null>(null);
   const [filter, setFilter] = useState<OpportunityStatus | "all">("all");
@@ -23,7 +26,14 @@ export function OpportunitiesPanel() {
     setLoading(true);
     setError(null);
     try {
-      setItems(await api.listOpportunities(filter === "all" ? undefined : filter));
+      const [opportunities, settings, inbox] = await Promise.all([
+        api.listOpportunities(filter === "all" ? undefined : filter),
+        api.getRecruitmentWatch(),
+        api.listNotifications(),
+      ]);
+      setItems(opportunities);
+      setWatch(settings);
+      setNotifications(inbox);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Impossible de charger les opportunités.");
     } finally {
@@ -32,6 +42,46 @@ export function OpportunitiesPanel() {
   }, [filter]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void api.listNotifications().then(setNotifications).catch(() => undefined);
+    }, 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  async function toggleWatch() {
+    if (!watch) return;
+    setSavingWatch(true);
+    setError(null);
+    try {
+      setWatch(await api.updateRecruitmentWatch({ enabled: !watch.enabled, min_fit_score: watch.min_fit_score }));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Impossible de modifier la veille.");
+    } finally {
+      setSavingWatch(false);
+    }
+  }
+
+  async function changeThreshold(value: number) {
+    if (!watch) return;
+    setSavingWatch(true);
+    try {
+      setWatch(await api.updateRecruitmentWatch({ enabled: watch.enabled, min_fit_score: value }));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Impossible de modifier le seuil.");
+    } finally {
+      setSavingWatch(false);
+    }
+  }
+
+  async function markRead(id: string) {
+    try {
+      await api.markNotificationRead(id);
+      setNotifications((previous) => previous.map((item) => item.id === id ? { ...item, read_at: new Date().toISOString() } : item));
+    } catch {
+      setError("Impossible de marquer cette notification comme lue.");
+    }
+  }
 
   async function changeStatus(id: string, status: OpportunityStatus) {
     setUpdating(id);
@@ -46,6 +96,8 @@ export function OpportunitiesPanel() {
     }
   }
 
+  const unread = notifications.filter((item) => !item.read_at).length;
+
   return (
     <section className="scrollbar-thin" style={{ height: "100%", overflowY: "auto", padding: 20, maxWidth: 1000, margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap", marginBottom: 18 }}>
@@ -55,6 +107,57 @@ export function OpportunitiesPanel() {
         </div>
         <button className="btn btn-secondary" onClick={() => void refresh()} disabled={loading}>Actualiser</button>
       </div>
+
+      {watch && (
+        <div className="card" style={{ padding: 16, marginBottom: 18, display: "grid", gap: 12 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <div>
+              <h3 style={{ fontSize: 15, marginBottom: 4 }}>Veille automatique de recrutement</h3>
+              <p style={{ color: "var(--text-muted)", fontSize: 12.5 }}>Deux recherches par jour · fuseau Africa/Kinshasa</p>
+            </div>
+            <span className="pill">{watch.enabled ? "Veille activée" : "Veille désactivée"}</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <label style={{ fontSize: 13, color: "var(--text-muted)" }}>
+              Alerte immédiate à partir de
+              <select value={watch.min_fit_score} disabled={savingWatch} onChange={(event) => void changeThreshold(Number(event.target.value))} style={{ display: "block", marginTop: 5, background: "var(--bg-sunken)", border: "1px solid var(--border)", color: "var(--text)", padding: "8px 10px", borderRadius: 8 }}>
+                {[80, 85, 90, 95, 100].map((value) => <option key={value} value={value}>{value}%</option>)}
+              </select>
+            </label>
+            <button className="btn btn-primary" disabled={savingWatch} onClick={() => void toggleWatch()}>
+              {savingWatch ? "Enregistrement…" : watch.enabled ? "Désactiver la veille" : "Activer la veille"}
+            </button>
+          </div>
+          <p style={{ color: "var(--text-faint)", fontSize: 12 }}>
+            {watch.last_run_at ? `Dernière recherche : ${new Date(watch.last_run_at).toLocaleString()}` : "Aucune recherche automatique effectuée pour le moment."}
+            {watch.last_error ? ` · Dernière erreur : ${watch.last_error}` : ""}
+          </p>
+        </div>
+      )}
+
+      <div style={{ marginBottom: 20 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+          <h3 style={{ fontSize: 15 }}>Notifications</h3>
+          {unread > 0 && <span className="pill">{unread} non lue(s)</span>}
+        </div>
+        {notifications.length === 0 ? (
+          <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Aucune nouvelle alerte. Les offres atteignant le seuil choisi apparaîtront ici.</p>
+        ) : (
+          <div style={{ display: "grid", gap: 8 }}>
+            {notifications.slice(0, 8).map((item) => (
+              <article key={item.id} className="card" style={{ padding: 12, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, opacity: item.read_at ? 0.72 : 1 }}>
+                <div style={{ minWidth: 0 }}>
+                  <strong style={{ fontSize: 13 }}>{item.title}</strong>
+                  <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 3 }}>{item.body}</p>
+                  {item.data.source_url && <a href={item.data.source_url} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-strong)", fontSize: 12 }}>Voir l’offre ↗</a>}
+                </div>
+                {!item.read_at && <button className="btn btn-secondary" onClick={() => void markRead(item.id)}>Lu</button>}
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
       <label style={{ display: "flex", alignItems: "center", gap: 10, color: "var(--text-muted)", fontSize: 13, marginBottom: 16 }}>
         Filtrer
         <select value={filter} onChange={(event) => setFilter(event.target.value as OpportunityStatus | "all")} style={{ background: "var(--bg-sunken)", border: "1px solid var(--border)", color: "var(--text)", padding: "8px 10px", borderRadius: 8 }}>
@@ -66,7 +169,7 @@ export function OpportunitiesPanel() {
       {loading ? <p style={{ color: "var(--text-muted)" }}>Chargement des opportunités…</p> : items.length === 0 ? (
         <div className="card" style={{ padding: 28, textAlign: "center" }}>
           <h3 style={{ fontSize: 16, marginBottom: 8 }}>Aucune opportunité enregistrée</h3>
-          <p style={{ color: "var(--text-muted)", fontSize: 13, lineHeight: 1.6 }}>Demandez à ATLAS de rechercher des offres correspondant à votre profil. Les offres avec une source et un lien direct vérifiables apparaîtront ici.</p>
+          <p style={{ color: "var(--text-muted)", fontSize: 13, lineHeight: 1.6 }}>Activez la veille ou demandez à ATLAS de rechercher des offres correspondant à votre profil.</p>
         </div>
       ) : (
         <div style={{ display: "grid", gap: 12 }}>

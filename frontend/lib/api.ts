@@ -32,6 +32,8 @@ import type {
   WorkspaceCodeDraft,
   WorkspaceCodeValidation,
   OpportunityStatus,
+  RecruitmentWatchSettings,
+  UserNotification,
 } from "./types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
@@ -104,6 +106,12 @@ export const api = {
   },
   listOpportunities: (status?: OpportunityStatus) => authedFetch<JobOpportunity[]>(`/me/opportunities${status ? `?status=${status}` : ""}`),
   updateOpportunityStatus: (id: string, status: OpportunityStatus) => authedFetch<JobOpportunity>(`/me/opportunities/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  getRecruitmentWatch: () => authedFetch<RecruitmentWatchSettings>("/me/recruitment-watch"),
+  updateRecruitmentWatch: (payload: { enabled: boolean; min_fit_score: number }) =>
+    authedFetch<RecruitmentWatchSettings>("/me/recruitment-watch", { method: "PUT", body: JSON.stringify(payload) }),
+  listNotifications: () => authedFetch<UserNotification[]>("/me/notifications?limit=30"),
+  markNotificationRead: (id: string) =>
+    authedFetch<{ id: string; read_at: string }>(`/me/notifications/${id}/read`, { method: "POST" }),
 
   listOrganizations: () => authedFetch<Organization[]>("/organizations"),
   createOrganization: (name: string) =>
