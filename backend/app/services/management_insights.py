@@ -1,0 +1,102 @@
+"""Contexte de management vérifié à injecter dans les analyses d'ATLAS."""
+import unicodedata
+from datetime import datetime, timezone
+from uuid import UUID
+
+from psycopg import Connection
+
+from app.auth import AuthUser
+from app.services.dashboard import get_dashboard
+from app.services.operations import get_operations
+
+
+MANAGEMENT_PHRASES = (
+    "bilan de l entreprise", "etat de l entreprise", "etat des missions",
+    "missions en retard", "taches en retard", "en retard", "retard",
+    "echeance", "echeances", "activite de l entreprise", "activite de l equipe",
+    "activites recentes", "performance", "kpi", "indicateur", "indicateurs",
+    "charge de travail", "charge de l equipe", "equipe", "blocage", "bloque",
+    "validation en attente", "validations en attente", "avancement",
+    "rapport d activite", "synthese de l entreprise", "synthese de l activite",
+    "pilotage", "tableau de bord", "comment se porte",
+)
+
+
+def _normalize(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value.casefold())
+    return " ".join("".join(ch for ch in decomposed if not unicodedata.combining(ch)).split())
+
+
+def is_management_question(message: str) -> bool:
+    normalized = _normalize(message)
+    return any(phrase in normalized for phrase in MANAGEMENT_PHRASES)
+
+
+def get_management_context(conn: Connection, actor: AuthUser, organization_id: UUID) -> dict:
+    """Construit un instantané compact et tenant-scoped, sans données de conversation."""
+    dashboard = get_dashboard(conn, actor, organization_id)
+    operations = get_operations(conn, actor, organization_id)
+
+    return {
+        "source": "base de données opérationnelle de l'organisation",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "metrics": dashboard["metrics"],
+        "recent_missions": [
+            {
+                "title": row["title"],
+                "status": row["status"],
+                "task_count": row["task_count"],
+                "completed_task_count": row["completed_task_count"],
+            }
+            for row in dashboard["recent_missions"][:8]
+        ],
+        "attention_missions": [
+            {
+                "title": row["title"],
+                "status": row["status"],
+                "pending_approval_count": row["pending_approval_count"],
+            }
+            for row in dashboard["attention_missions"][:8]
+        ],
+        "upcoming_and_overdue_tasks": [
+            {
+                "title": row["title"],
+                "mission_title": row["mission_title"],
+                "status": row["status"],
+                "priority": row["priority"],
+                "due_at": row["due_at"],
+            }
+            for row in dashboard["upcoming_tasks"][:10]
+        ],
+        "team_workload": [
+            {
+                "display_name": row["display_name"],
+                "role": row["role"],
+                "assigned_task_count": row["assigned_task_count"],
+                "overdue_task_count": row["overdue_task_count"],
+                "blocked_task_count": row["blocked_task_count"],
+                "responsible_mission_count": row["responsible_mission_count"],
+            }
+            for row in operations["team"][:20]
+        ],
+        "active_tasks": [
+            {
+                "title": row["title"],
+                "mission_title": row["mission_title"],
+                "status": row["status"],
+                "priority": row["priority"],
+                "due_at": row["due_at"],
+                "assigned_name": row["assigned_name"],
+                "blocked_reason": row["blocked_reason"],
+            }
+            for row in operations["tasks"][:12]
+        ],
+        "recent_activity": [
+            {
+                "type": row.get("event_type") or row.get("title") or "activité de tâche",
+                "created_at": row["created_at"],
+                "mission": row.get("mission_title"),
+            }
+            for row in dashboard["recent_activity"][:8]
+        ],
+    }
