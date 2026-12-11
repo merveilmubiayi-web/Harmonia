@@ -74,6 +74,7 @@ def test_dashboard_aggregates_work_deadlines_and_approvals_without_cross_tenant_
         "active_missions": 1,
         "waiting_approval_missions": 1,
         "blocked_missions": 2,
+        "blocked_tasks": 0,
         "completed_missions_30d": 1,
         "open_tasks": 2,
         "overdue_tasks": 1,
