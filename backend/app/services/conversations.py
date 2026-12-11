@@ -19,6 +19,8 @@ from app.services.attachments import extract_attachment_text
 from app.services import missions as mission_db
 from app.services import profiles as profile_service
 from app.services import memory as memory_service
+from app.services import mission_queue
+from app.config import get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -465,7 +467,19 @@ def post_message(
         return {"mission": None, "message": answer, "tasks": [], "pending_approvals": [], "planner_mode": "conversation"}
 
     try:
-        if paused_mission:
+        if paused_mission and get_settings().mission_queue_enabled:
+            mission_queue.enqueue_mission(
+                conn, mission_id=paused_mission["id"],
+                organization_id=organization_id, created_by=actor.id,
+            )
+            result = {
+                **mission_db.get_mission_detail(
+                    conn, organization_id=organization_id, mission_id=paused_mission["id"]
+                ),
+                "message": "Reprise enregistrée dans la file d'exécution. ATLAS continuera dès qu'un worker sera disponible.",
+                "planner_mode": "queued",
+            }
+        elif paused_mission:
             result = resume_mission_graph(
                 conn, organization_id=organization_id, actor=actor,
                 actor_role=membership.role, mission_id=paused_mission["id"], llm=llm,
@@ -509,6 +523,21 @@ def resume_paused_mission(
 ) -> dict:
     """Reprend une mission interrompue depuis un contrôle explicite de l'interface."""
     membership = require_capability(conn, actor, organization_id, Capability.MISSION_CREATE)
+    if get_settings().mission_queue_enabled:
+        mission = conn.execute(
+            "select id from public.missions where id=%s and organization_id=%s",
+            (mission_id, organization_id),
+        ).fetchone()
+        if mission is None:
+            raise HTTPException(status_code=404, detail="Mission introuvable")
+        mission_queue.enqueue_mission(
+            conn, mission_id=mission_id, organization_id=organization_id, created_by=actor.id
+        )
+        return {
+            **mission_db.get_mission_detail(conn, organization_id=organization_id, mission_id=mission_id),
+            "message": "Reprise enregistrée dans la file d'exécution. ATLAS continuera dès qu'un worker sera disponible.",
+            "planner_mode": "queued",
+        }
     try:
         result = resume_mission_graph(
             conn, organization_id=organization_id, actor=actor,
