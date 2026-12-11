@@ -1,6 +1,10 @@
 """Tests d'intégration de la file PostgreSQL durable des missions."""
 from app.services import mission_queue
 from tests.test_api import _org_setup
+import threading
+
+import psycopg
+from psycopg.rows import dict_row
 
 
 def test_mission_queue_claim_heartbeat_and_fencing(api, people):
@@ -95,3 +99,90 @@ def test_worker_executes_queued_mission_and_acknowledges_job(api, people):
         "select count(*) as total from public.messages where conversation_id=%s and role='assistant'",
         (conversation_id,),
     ).fetchone()["total"] == 1
+
+
+
+def test_two_workers_cannot_claim_the_same_queued_job(api, people, migrated_db_url):
+    """Deux connexions concurrentes ne doivent jamais recevoir le même job."""
+    organization_id, conversation_id = _org_setup(api, people)
+    owner_id, _ = people["owner"]
+    mission_id = api.db.execute(
+        """
+        insert into public.missions
+          (organization_id, conversation_id, created_by, title, objective, status)
+        values (%s, %s, %s, 'Mission concurrence', 'Un seul worker', 'running')
+        returning id
+        """,
+        (organization_id, conversation_id, owner_id),
+    ).fetchone()["id"]
+    mission_queue.enqueue_mission(
+        api.db, mission_id=mission_id, organization_id=organization_id, created_by=owner_id
+    )
+
+    barrier = threading.Barrier(2, timeout=5)
+    claimed = []
+    errors = []
+
+    def claim(worker_id):
+        try:
+            with psycopg.connect(migrated_db_url, row_factory=dict_row, autocommit=True) as conn:
+                barrier.wait()
+                job = mission_queue.claim_next_job(conn, worker_id, lease_seconds=60)
+                claimed.append((worker_id, job))
+        except Exception as exc:
+            errors.append(exc)
+
+    workers = [
+        threading.Thread(target=claim, args=("worker-a",)),
+        threading.Thread(target=claim, args=("worker-b",)),
+    ]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=10)
+        assert not worker.is_alive(), "un worker est resté bloqué pendant la réclamation"
+
+    assert errors == []
+    winners = [(worker_id, job) for worker_id, job in claimed if job is not None]
+    assert len(winners) == 1
+    assert winners[0][1]["mission_id"] == mission_id
+    assert sum(job is None for _, job in claimed) == 1
+
+
+def test_reclaimed_job_fences_off_previous_worker(api, people):
+    """Après expiration du bail, l'ancien worker ne peut plus battre ni acquitter."""
+    organization_id, conversation_id = _org_setup(api, people)
+    owner_id, _ = people["owner"]
+    mission_id = api.db.execute(
+        """
+        insert into public.missions
+          (organization_id, conversation_id, created_by, title, objective, status)
+        values (%s, %s, %s, 'Mission fencing', 'Ancien worker obsolète', 'running')
+        returning id
+        """,
+        (organization_id, conversation_id, owner_id),
+    ).fetchone()["id"]
+    mission_queue.enqueue_mission(
+        api.db, mission_id=mission_id, organization_id=organization_id, created_by=owner_id
+    )
+
+    old_job = mission_queue.claim_next_job(api.db, "worker-old", lease_seconds=60)
+    assert old_job is not None
+    api.db.execute(
+        "update public.mission_jobs set lease_expires_at = clock_timestamp() - interval '1 second' where id=%s",
+        (old_job["id"],),
+    )
+    new_job = mission_queue.claim_next_job(api.db, "worker-new", lease_seconds=60)
+    assert new_job is not None
+    assert new_job["id"] == old_job["id"]
+    assert new_job["lease_generation"] > old_job["lease_generation"]
+
+    assert not mission_queue.heartbeat(
+        api.db, old_job["id"], "worker-old", old_job["lease_generation"], 60
+    )
+    assert not mission_queue.complete_job(
+        api.db, old_job["id"], "worker-old", old_job["lease_generation"]
+    )
+    assert mission_queue.complete_job(
+        api.db, new_job["id"], "worker-new", new_job["lease_generation"]
+    )
