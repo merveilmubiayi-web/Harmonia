@@ -9,6 +9,11 @@ from fastapi import HTTPException
 from app.services.billing import SUPPORTED_CURRENCIES, _token_digest
 
 
+class FakeResult(dict):
+    def fetchone(self):
+        return self
+
+
 def test_supported_currency_set_is_usd_and_cdf_only():
     assert SUPPORTED_CURRENCIES == {"USD", "CDF"}
 
@@ -36,7 +41,7 @@ def test_checkout_rejects_unsupported_currency_before_provider_call():
                 return FakeRow({"role": "owner"})
             raise AssertionError("An unsupported currency must be rejected before plan lookup.")
 
-    class FakeRow(dict):
+    class FakeRow(FakeResult):
         pass
 
     class User:
@@ -60,7 +65,7 @@ def test_duplicate_success_webhook_is_idempotent_without_provider_call():
     class Conn:
         def execute(self, query, params=()):
             assert "for update" in query.lower()
-            return {
+            return FakeResult({
                 "id": "payment-id",
                 "organization_id": "org-id",
                 "plan_id": "starter",
@@ -69,7 +74,7 @@ def test_duplicate_success_webhook_is_idempotent_without_provider_call():
                 "notify_token_sha256": _token_digest("valid-notify-token"),
                 "billing_period": "month",
                 "status": "succeeded",
-            }
+            })
 
     result = process_webhook(
         Conn(),
@@ -90,7 +95,7 @@ def test_webhook_rejects_invalid_notification_token():
 
     class Conn:
         def execute(self, query, params=()):
-            return {
+            return FakeResult({
                 "id": "payment-id",
                 "organization_id": "org-id",
                 "plan_id": "starter",
@@ -99,7 +104,7 @@ def test_webhook_rejects_invalid_notification_token():
                 "notify_token_sha256": _token_digest("real-secret"),
                 "billing_period": "month",
                 "status": "pending",
-            }
+            })
 
     with pytest.raises(HTTPException) as error:
         process_webhook(
@@ -119,7 +124,7 @@ def test_only_organization_owner_can_manage_billing():
 
     class Conn:
         def execute(self, query, params=()):
-            return {"role": "admin"}
+            return FakeResult({"role": "admin"})
 
     class User:
         id = "00000000-0000-0000-0000-000000000001"
