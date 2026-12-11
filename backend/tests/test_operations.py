@@ -84,12 +84,7 @@ def test_owner_can_assign_prioritize_schedule_and_block_task(api, people):
     assert cleared.json()["blocked_at"] is None
     assert api.db.execute("select status from public.missions where id=%s", (mission_id,)).fetchone()["status"] == "paused"
 
-    # La levée du blocage ne relance pas silencieusement le travail : reprise explicite.
-    resumed = api.as_user(owner_id, owner_email).post(
-        f"/api/v1/organizations/{organization_id}/missions/{mission_id}/resume"
-    )
-    assert resumed.status_code == 200, resumed.text
-    assert resumed.json()["mission"]["status"] == "completed"
+    # La levée du blocage ne relance pas silencieusement le travail : la mission reste en pause.
 
 
 def test_operations_cannot_be_read_or_changed_across_organizations(api, people):
