@@ -158,3 +158,112 @@ def test_resumed_management_mission_is_excluded_from_its_own_snapshot(api, peopl
     assert snapshot["recent_missions"] == []
     assert snapshot["upcoming_and_overdue_tasks"] == []
     assert all(person["assigned_task_count"] == 0 for person in snapshot["team_workload"])
+
+
+def test_management_snapshot_excludes_waiting_approval_and_terminal_blockers_correctly(api, people):
+    from app.services.management_insights import get_management_context
+
+    organization_id, _ = _org_setup(api, people)
+    owner_id, owner_email = people["owner"]
+    member_id, _ = people["member"]
+
+    own_mission = api.db.execute(
+        """
+        insert into public.missions
+          (organization_id, created_by, title, objective, status, responsible_user_id)
+        values (%s, %s, 'Bilan en validation', 'Analyse de management', 'waiting_approval', %s)
+        returning id
+        """,
+        (organization_id, owner_id, member_id),
+    ).fetchone()["id"]
+    waiting_task = api.db.execute(
+        """
+        insert into public.tasks
+          (organization_id, mission_id, position, agent_key, title, status,
+           assigned_to, due_at, blocked_reason, blocked_at)
+        values (%s, %s, 0, 'analyst', 'Validation du bilan', 'waiting_approval',
+                %s, now() - interval '1 day', 'Validation requise', now())
+        returning id
+        """,
+        (organization_id, own_mission, member_id),
+    ).fetchone()["id"]
+    api.db.execute(
+        """
+        insert into public.approvals (organization_id, task_id, requested_by, action_summary)
+        values (%s, %s, %s, 'Valider le bilan')
+        """,
+        (organization_id, waiting_task, owner_id),
+    )
+    # Un blocage historique sur une tâche terminée ne doit pas être soustrait
+    # du workload actif.
+    api.db.execute(
+        """
+        insert into public.tasks
+          (organization_id, mission_id, position, agent_key, title, status,
+           assigned_to, blocked_reason, blocked_at)
+        values (%s, %s, 1, 'analyst', 'Ancien blocage clos', 'completed',
+                %s, 'Ancien blocage', now())
+        """,
+        (organization_id, own_mission, member_id),
+    )
+
+    other_mission = api.db.execute(
+        """
+        insert into public.missions
+          (organization_id, created_by, title, objective, status)
+        values (%s, %s, 'Mission active distincte', 'Continuer le travail', 'running')
+        returning id
+        """,
+        (organization_id, owner_id),
+    ).fetchone()["id"]
+    api.db.execute(
+        """
+        insert into public.tasks
+          (organization_id, mission_id, position, agent_key, title, status,
+           assigned_to, blocked_reason, blocked_at)
+        values (%s, %s, 0, 'business', 'Blocage actif distinct', 'queued',
+                %s, 'Attente fournisseur', now())
+        """,
+        (organization_id, other_mission, member_id),
+    )
+
+    snapshot = get_management_context(
+        api.db, AuthUser(id=owner_id, email=owner_email), organization_id,
+        exclude_mission_id=own_mission,
+    )
+    metrics = snapshot["metrics"]
+    assert metrics["active_missions"] == 1
+    assert metrics["waiting_approval_missions"] == 0
+    assert metrics["blocked_missions"] == 0
+    assert metrics["open_tasks"] == 1
+    assert metrics["overdue_tasks"] == 0
+    assert metrics["blocked_tasks"] == 1
+    assert metrics["pending_approvals"] == 0
+    assert snapshot["team_workload"][0]["assigned_task_count"] == 1
+    assert snapshot["team_workload"][0]["overdue_task_count"] == 0
+    assert snapshot["team_workload"][0]["blocked_task_count"] == 1
+    assert snapshot["team_workload"][0]["responsible_mission_count"] == 0
+    assert all(task["title"] != "Validation du bilan" for task in snapshot["active_tasks"])
+
+
+def test_management_snapshot_excludes_paused_mission_from_blocked_mission_count(api, people):
+    from app.services.management_insights import get_management_context
+
+    organization_id, _ = _org_setup(api, people)
+    owner_id, owner_email = people["owner"]
+    paused_mission = api.db.execute(
+        """
+        insert into public.missions
+          (organization_id, created_by, title, objective, status)
+        values (%s, %s, 'Mission suspendue', 'Reprise ultérieure', 'paused')
+        returning id
+        """,
+        (organization_id, owner_id),
+    ).fetchone()["id"]
+
+    snapshot = get_management_context(
+        api.db, AuthUser(id=owner_id, email=owner_email), organization_id,
+        exclude_mission_id=paused_mission,
+    )
+    assert snapshot["metrics"]["active_missions"] == 0
+    assert snapshot["metrics"]["blocked_missions"] == 0
