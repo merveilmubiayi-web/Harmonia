@@ -46,6 +46,7 @@ from app.services.marketplaces import search_domains_for_query
 from app.reliability.retry import retry_transient
 from app.reliability.breakers import call_with_breaker
 from app.reliability.errors import classify_agent_error
+from app.reliability.telemetry import mission_trace, traced_span
 
 logger = logging.getLogger(__name__)
 
@@ -175,7 +176,8 @@ def _call_agent(
     original_request: str,
 ) -> tuple[AgentOutput | None, dict | None]:
     try:
-        return run_agent(agent_key, instruction, previous, ctx.llm, original_request), None
+        with traced_span("agent.run", **{"agent": agent_key, "operation": "agent"}):
+            return run_agent(agent_key, instruction, previous, ctx.llm, original_request)
     except Exception as exc:
         # H-03 : conserver une erreur typée, sans exposer les détails techniques ou secrets.
         failure = classify_agent_error(exc)
@@ -427,7 +429,8 @@ def _plan_node(ctx: MissionContext, state: MissionState) -> dict:
     # inactive : start_mission() a déjà validé la création de la mission avant d'invoquer
     # le graphe, donc aucun verrou n'est tenu pendant cet appel.
     mission_id = UUID(state["mission_id"])
-    planned, mode = build_plan(state["objective"], ctx.llm)
+    with traced_span("planner.build_plan", **{"mission.id": str(mission_id), "operation": "planner"}):
+        planned, mode = build_plan(state["objective"], ctx.llm)
     for position, item in enumerate(planned):
         common = dict(
             organization_id=ctx.organization_id,
@@ -628,10 +631,11 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
             instruction, web_sources = _exa_research(ctx, mission_id, task, instruction, original_objective)
         # Les connecteurs fournissent uniquement des éléments en lecture ; les jetons
         # restent dans le hub serveur et les contenus externes sont traités comme données.
-        connector_sources = connector_service.search_available_sources(
-            ctx.conn, ctx.actor, ctx.organization_id, original_objective[:300],
-            agent_key=task["agent_key"],
-        )
+        with traced_span("connector.search_available_sources", **{"mission.id": str(mission_id), "task.id": str(task["id"]), "operation": "connector"}):
+            connector_sources = connector_service.search_available_sources(
+                ctx.conn, ctx.actor, ctx.organization_id, original_objective[:300],
+                agent_key=task["agent_key"],
+            )
         trusted_source_urls = _trusted_source_urls(previous, web_sources, connector_sources)
         if connector_sources:
             _activity(
@@ -656,7 +660,8 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
             if _request_approval(ctx, mission_id, task, instruction, action, previous, original_objective, trusted_source_urls):
                 return {"paused": True}
             continue
-        output, error = _call_agent(ctx, task["agent_key"], instruction, previous, original_objective)
+        with traced_span("agent.execute", **{"mission.id": str(mission_id), "agent": task["agent_key"], "task.id": str(task["id"]), "operation": "agent"}):
+            output, error = _call_agent(ctx, task["agent_key"], instruction, previous, original_objective)
         if output is not None:
             output, rejected_sources = _restrict_agent_sources(output, trusted_source_urls)
             if rejected_sources:
@@ -914,10 +919,22 @@ def _atlas_decision_node(ctx: MissionContext, state: MissionState) -> Command:
 
 def _build_graph(ctx: MissionContext, checkpointer=None):
     graph = StateGraph(MissionState)
-    graph.add_node("plan", lambda state: _plan_node(ctx, state))
-    graph.add_node("execute", lambda state: _execute_node(ctx, state))
-    graph.add_node("atlas_decision", lambda state: _atlas_decision_node(ctx, state))
-    graph.add_node("finish", lambda state: _finish_node(ctx, state))
+    def traced_node(name, operation):
+        def invoke(state):
+            with traced_span(
+                f"graph.node.{name}",
+                **{"mission.id": state.get("mission_id", ""), "operation": name},
+            ) as span:
+                result = operation(ctx, state)
+                if isinstance(result, dict) and result.get("final_status"):
+                    span.set_attribute("result.status", result["final_status"])
+                return result
+        return invoke
+
+    graph.add_node("plan", traced_node("plan", _plan_node))
+    graph.add_node("execute", traced_node("execute", _execute_node))
+    graph.add_node("atlas_decision", traced_node("atlas_decision", _atlas_decision_node))
+    graph.add_node("finish", traced_node("finish", _finish_node))
     graph.add_conditional_edges(
         START,
         lambda state: "execute" if state.get("resume") else "plan",
@@ -934,27 +951,25 @@ def _invoke_mission_graph(ctx: MissionContext, mission_id: UUID, state: MissionS
     if not str(mission_id).strip():
         raise ValueError("mission_id est obligatoire pour exécuter une mission persistée.")
     settings = get_settings()
-    with mission_checkpointer(settings.database_url) as checkpointer:
-        config = {"configurable": {"thread_id": str(mission_id)}}
-        # Le checkpoint LangGraph peut exister même si le processus est mort pendant
-        # le nœud plan, avant le commit des tâches métier. La base métier est donc la
-        # source de vérité pour décider si la reprise doit replanifier ou exécuter.
-        if state.get("resume"):
-            has_persisted_tasks = bool(mission_db.list_tasks(ctx.conn, mission_id))
-            checkpoint_exists = checkpointer.get_tuple(config) is not None
-            if not has_persisted_tasks:
-                # Aucun plan n'a été validé : rejouer plan, même si un checkpoint
-                # technique existe déjà pour ce thread.
-                state = {**state, "resume": False}
-            elif not checkpoint_exists:
-                # Le plan métier a été validé, mais le checkpoint correspondant
-                # manque : les tâches sont suffisantes pour reprendre execute.
-                state = {**state, "resume": True}
-        return _build_graph(ctx, checkpointer).invoke(
-            state,
-            config=config,
-            durability="sync",
-        )
+    with mission_trace(str(mission_id)):
+        with traced_span("checkpoint.setup", **{"mission.id": str(mission_id), "operation": "checkpoint"}):
+            with mission_checkpointer(settings.database_url) as checkpointer:
+                config = {"configurable": {"thread_id": str(mission_id)}}
+                # La base métier reste la source de vérité pour une reprise fiable.
+                if state.get("resume"):
+                    with traced_span("checkpoint.resume_lookup", **{"mission.id": str(mission_id), "operation": "checkpoint"}):
+                        has_persisted_tasks = bool(mission_db.list_tasks(ctx.conn, mission_id))
+                        checkpoint_exists = checkpointer.get_tuple(config) is not None
+                        if not has_persisted_tasks:
+                            state = {**state, "resume": False}
+                        elif not checkpoint_exists:
+                            state = {**state, "resume": True}
+                with traced_span("langgraph.invoke", **{"mission.id": str(mission_id), "operation": "orchestration"}):
+                    return _build_graph(ctx, checkpointer).invoke(
+                        state,
+                        config=config,
+                        durability="sync",
+                    )
 
 
 # ---------- API publique du module ----------
