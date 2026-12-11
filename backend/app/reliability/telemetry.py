@@ -44,7 +44,7 @@ def _safe_attributes(span: ReadableSpan) -> dict:
 class MissionTraceProcessor(SpanProcessor):
     """Bufferise une trace complète pour échantillonner les succès sans perdre les erreurs."""
 
-    def __init__(self, sample_rate: float = 0.2, otlp_exporter=None) -> None:
+    def __init__(self, sample_rate: float = 1.0, otlp_exporter=None) -> None:
         self.sample_rate = min(1.0, max(0.0, sample_rate))
         self.otlp_exporter = otlp_exporter
         self._traces: dict[int, list[ReadableSpan]] = {}
@@ -114,7 +114,7 @@ def _get_tracer():
                     except Exception:
                         logger.exception("OTLP configuré mais exporteur indisponible ; export JSON Render conservé")
                 try:
-                    sample_rate = float(os.getenv("HARMONIA_TRACE_SAMPLE_RATE", "0.2"))
+                    sample_rate = float(os.getenv("HARMONIA_TRACE_SAMPLE_RATE", "1.0"))
                 except ValueError:
                     sample_rate = 0.2
                 _processor = MissionTraceProcessor(sample_rate, exporter)
