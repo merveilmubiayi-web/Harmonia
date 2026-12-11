@@ -15,7 +15,7 @@ from app.reliability.errors import classify_agent_error
     [
         (TimeoutError("private detail"), "timeout", True),
         (LLMNotConfiguredError("missing key"), "tool_unavailable", False),
-        (ValueError("invalid json"), "invalid_schema", False),
+        (__import__("json").JSONDecodeError("invalid json", "{}", 1), "invalid_schema", False),
         (RuntimeError("private detail"), "internal", False),
     ],
 )
@@ -48,7 +48,7 @@ def test_classifies_provider_rate_limit_as_unavailable():
 def test_atlas_decision_routes_to_finish_when_tasks_are_failed(monkeypatch):
     mission_id = "8b9f4c84-b70d-4a4c-86d8-1c7a6f3a8a11"
     ctx = SimpleNamespace(
-        conn=object(),
+        conn=SimpleNamespace(commit=lambda: None),
         organization_id="org",
         actor=SimpleNamespace(id="actor"),
     )
