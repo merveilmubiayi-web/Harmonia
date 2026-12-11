@@ -971,9 +971,10 @@ def start_mission(
     objective: str,
     llm: LLMClient | None,
 ) -> dict:
+    settings = get_settings()
     management_context = (
         management_insights.get_management_context(conn, actor, organization_id)
-        if management_insights.is_management_question(objective)
+        if not settings.mission_queue_enabled and management_insights.is_management_question(objective)
         else None
     )
     mission = mission_db.insert_mission(
@@ -995,7 +996,6 @@ def start_mission(
     # plusieurs appels IA successifs). La mission existe durablement même si la suite échoue.
     conn.commit()
     mission_id = mission["id"]
-    settings = get_settings()
     if settings.mission_queue_enabled:
         from app.services.mission_queue import enqueue_mission
 
