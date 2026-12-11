@@ -85,7 +85,7 @@ def send_to_user(conn: Connection, user_id: UUID, *, title: str, body: str, url:
                 subscription_info=subscription,
                 data=json.dumps({"title": title, "body": body, "url": url}, ensure_ascii=False),
                 vapid_private_key=settings.web_push_vapid_private_key,
-                vapid_claims={"sub": settings.web_push_vapid_subject},
+                vapid_claims={"sub": settings.web_push_vapid_subject or settings.frontend_url},
                 ttl=60 * 60 * 24,
             )
             sent += 1
