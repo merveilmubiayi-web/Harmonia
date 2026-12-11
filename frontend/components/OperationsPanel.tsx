@@ -77,6 +77,16 @@ export function OperationsPanel({ orgId, canManage }: OperationsPanelProps) {
     }
   }
 
+  async function resumeMission(missionId: string) {
+    setError(null);
+    try {
+      await api.resumeMission(orgId, missionId);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Reprise de la mission impossible.");
+    }
+  }
+
   if (loading && !data) {
     return <div style={{ padding: 24, color: "var(--text-muted)" }}>Chargement du suivi opérationnel…</div>;
   }
@@ -140,6 +150,11 @@ export function OperationsPanel({ orgId, canManage }: OperationsPanelProps) {
                     >
                       {data.team.map((member) => <option key={member.user_id} value={member.user_id}>{member.display_name}</option>)}
                     </select>
+                    {mission.status === "paused" && canManage && (
+                      <button type="button" className="btn btn-ghost" onClick={() => void resumeMission(mission.id)} style={{ fontSize: 11.5 }}>
+                        Reprendre
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
