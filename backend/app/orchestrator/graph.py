@@ -570,6 +570,8 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
         label = AGENT_SPECS[task["agent_key"]].label
         if task["agent_key"] == "research":
             opening = "Recherche les informations pertinentes sur le Web, puis vérifie et organise les sources obtenues."
+        elif task["agent_key"] == "recruiter":
+            opening = "Compare les offres au profil professionnel et explique leur adéquation."
         elif task["agent_key"] == "analyst":
             opening = "Examine les données disponibles et structure les axes d'analyse."
         elif task["agent_key"] == "auditor":
@@ -629,7 +631,15 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
         else:
             _activity(ctx, mission_id, task, f"{label} a reçu une réponse structurée du modèle IA. Le résultat est en cours d'enregistrement.", "response_received")
             _set_task(ctx, mission_id, task, "completed", output.model_dump())
-            if task["agent_key"] == "research" and output.opportunities:
+            if task["agent_key"] in {"research", "recruiter"} and output.opportunities:
+                if task["agent_key"] == "recruiter":
+                    from app.services.recruitment import score_opportunity
+                    scored = [
+                        {**item, **score_opportunity(ctx.profile_context or {}, item)}
+                        for item in output.opportunities
+                    ]
+                    output = output.model_copy(update={"opportunities": scored})
+                    mission_db.merge_task_output(ctx.conn, task_id=task["id"], output={"draft": output.model_dump()})
                 saved = opportunity_service.save_research_results(
                     ctx.conn,
                     user_id=ctx.actor.id,
