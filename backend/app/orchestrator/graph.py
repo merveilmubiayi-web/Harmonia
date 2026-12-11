@@ -24,6 +24,7 @@ from uuid import UUID
 from fastapi import HTTPException
 import httpx
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command
 from psycopg import Connection
 
 from app.agents.base import AgentOutput, LLMClient, LLMNotConfiguredError
@@ -40,6 +41,7 @@ from app.services import profiles as profile_service
 from app.services import opportunities as opportunity_service
 from app.services.marketplaces import search_domains_for_query
 from app.reliability.retry import retry_transient
+from app.reliability.errors import classify_agent_error
 
 logger = logging.getLogger(__name__)
 
@@ -167,12 +169,16 @@ def _call_agent(
 ) -> tuple[AgentOutput | None, dict | None]:
     try:
         return run_agent(agent_key, instruction, previous, ctx.llm, original_request), None
-    except LLMNotConfiguredError as exc:
-        return None, {"error": "llm_non_configure", "message": str(exc)}
     except Exception as exc:
-        # Une erreur d'agent ne fait pas tomber la mission : elle est enregistrée et visible.
-        logger.error("Échec de l'agent %s (%s)", agent_key, type(exc).__name__)
-        return None, {"error": "erreur_agent", "message": f"L'agent a échoué ({type(exc).__name__})."}
+        # H-03 : conserver une erreur typée, sans exposer les détails techniques ou secrets.
+        failure = classify_agent_error(exc)
+        logger.error(
+            "Échec de l'agent %s (category=%s, exception=%s)",
+            agent_key,
+            failure["category"],
+            type(exc).__name__,
+        )
+        return None, failure
 
 
 
@@ -776,10 +782,53 @@ def _finish_node(ctx: MissionContext, state: MissionState) -> dict:
     return {"final_status": status, "message": message}
 
 
+def _atlas_decision_node(ctx: MissionContext, state: MissionState) -> Command:
+    """Décision déterministe d'Atlas après exécution : reprendre le travail restant ou finaliser.
+
+    Les erreurs sont déjà persistées dans la sortie des tâches. H-02 gère les retries
+    réseau bornés ; ce nœud ne rejoue jamais une action métier ayant échoué.
+    """
+    mission_id = UUID(state["mission_id"])
+    tasks = mission_db.list_tasks(ctx.conn, mission_id)
+    failed_categories = sorted({
+        str((task.get("output") or {}).get("category"))
+        for task in tasks
+        if task.get("status") == "failed" and (task.get("output") or {}).get("category")
+    })
+    paused = bool(state.get("paused")) or mission_db.get_mission_status(
+        ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id
+    ) == "paused"
+    waiting_approval = any(task.get("status") == "waiting_approval" for task in tasks)
+    has_queued = any(task.get("status") == "queued" for task in tasks)
+
+    if paused or waiting_approval:
+        target, reason = "finish", "mission_paused_or_waiting_approval"
+    elif has_queued:
+        target, reason = "execute", "queued_tasks_remain"
+    else:
+        target, reason = "finish", "execution_complete_or_partial"
+
+    record_event(
+        ctx.conn,
+        ctx.organization_id,
+        ctx.actor.id,
+        "mission.atlas_decision",
+        {
+            "mission_id": str(mission_id),
+            "route": target,
+            "reason": reason,
+            "failed_categories": failed_categories,
+        },
+    )
+    ctx.conn.commit()
+    return Command(goto=target)
+
+
 def _build_graph(ctx: MissionContext, checkpointer=None):
     graph = StateGraph(MissionState)
     graph.add_node("plan", lambda state: _plan_node(ctx, state))
     graph.add_node("execute", lambda state: _execute_node(ctx, state))
+    graph.add_node("atlas_decision", lambda state: _atlas_decision_node(ctx, state))
     graph.add_node("finish", lambda state: _finish_node(ctx, state))
     graph.add_conditional_edges(
         START,
@@ -787,7 +836,7 @@ def _build_graph(ctx: MissionContext, checkpointer=None):
         {"plan": "plan", "execute": "execute"},
     )
     graph.add_edge("plan", "execute")
-    graph.add_edge("execute", "finish")
+    graph.add_edge("execute", "atlas_decision")
     graph.add_edge("finish", END)
     return graph.compile(checkpointer=checkpointer)
 
