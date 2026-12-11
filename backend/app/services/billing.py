@@ -176,7 +176,6 @@ def process_webhook(conn: Connection, body: dict, settings: Settings) -> dict:
                provider_transaction_id, notify_token_sha256, billing_period, status
         from public.billing_payments
         where merchant_transaction_id = %s
-        for update
         """,
         (notification.merchant_transaction_id,),
     ).fetchone()
@@ -190,6 +189,7 @@ def process_webhook(conn: Connection, body: dict, settings: Settings) -> dict:
     if payment_row["provider_transaction_id"] != notification.transaction_id:
         raise HTTPException(status_code=409, detail="Identifiant de transaction incohérent.")
 
+    conn.commit()  # Release the read transaction before the provider network request.
     client = _client(settings)
     try:
         with client:
@@ -202,6 +202,24 @@ def process_webhook(conn: Connection, body: dict, settings: Settings) -> dict:
         raise HTTPException(status_code=409, detail="La confirmation CinetPay ne correspond pas à cette commande.")
 
     provider_status = str(status.status).upper()
+    if provider_status in {"SUCCESS", "FAILED"}:
+        locked_payment = conn.execute(
+            """
+            select id, organization_id, plan_id, merchant_transaction_id,
+                   provider_transaction_id, notify_token_sha256, billing_period, status
+            from public.billing_payments
+            where id = %s
+            for update
+            """,
+            (payment_row["id"],),
+        ).fetchone()
+        if locked_payment["status"] == "succeeded":
+            return {"received": True, "status": "succeeded"}
+        if not hmac.compare_digest(locked_payment["notify_token_sha256"], received_digest):
+            raise HTTPException(status_code=401, detail="Notification non autorisée.")
+        if locked_payment["provider_transaction_id"] != notification.transaction_id:
+            raise HTTPException(status_code=409, detail="Identifiant de transaction incohérent.")
+
     if provider_status == "SUCCESS":
         subscription = conn.execute(
             """
@@ -221,7 +239,7 @@ def process_webhook(conn: Connection, body: dict, settings: Settings) -> dict:
               updated_at = now()
             returning id
             """,
-            (payment_row["id"],),
+            (locked_payment["id"],),
         ).fetchone()
         subscription_id = subscription["id"]
         conn.execute(
@@ -230,13 +248,13 @@ def process_webhook(conn: Connection, body: dict, settings: Settings) -> dict:
             set status = 'succeeded', paid_at = now(), subscription_id = %s, updated_at = now()
             where id = %s
             """,
-            (subscription_id, payment_row["id"]),
+            (subscription_id, locked_payment["id"]),
         )
         return {"received": True, "status": "succeeded"}
     if provider_status == "FAILED":
         conn.execute(
             "update public.billing_payments set status = 'failed', updated_at = now() where id = %s",
-            (payment_row["id"],),
+            (locked_payment["id"],),
         )
         return {"received": True, "status": "failed"}
     return {"received": True, "status": "pending"}
