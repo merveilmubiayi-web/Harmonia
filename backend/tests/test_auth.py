@@ -107,3 +107,32 @@ def test_es256_token_verified_with_jwks_key():
     other_key = ec.generate_private_key(ec.SECP256R1())
     with pytest.raises(InvalidTokenError):
         verifier.verify(make_token(user_id, secret=other_key, algorithm="ES256"))
+
+
+
+def test_anonymous_supabase_session_is_rejected(verifier):
+    """Un JWT Supabase anonyme porte aussi role=authenticated : il reste interdit."""
+    user_id = uuid.uuid4()
+    token = jwt.encode(
+        {
+            "sub": str(user_id),
+            "email": "anonymous@example.test",
+            "role": "authenticated",
+            "is_anonymous": True,
+            "aud": "authenticated",
+            "iss": f"{TEST_SUPABASE_URL}/auth/v1",
+            "iat": int(time.time()),
+            "exp": int(time.time()) + 3600,
+        },
+        TEST_JWT_SECRET,
+        algorithm="HS256",
+    )
+    with pytest.raises(InvalidTokenError, match="anonyme"):
+        verifier.verify(token)
+
+
+def test_regular_authenticated_session_without_anonymous_claim_is_allowed(verifier):
+    """Les comptes inscrits et connectés conservent l'accès normal."""
+    user_id = uuid.uuid4()
+    user = verifier.verify(make_token(user_id, "member@example.test"))
+    assert user.id == user_id
