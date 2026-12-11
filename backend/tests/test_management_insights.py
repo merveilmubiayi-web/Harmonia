@@ -1,0 +1,83 @@
+"""Tests d'ATLAS connecté aux données réelles de management."""
+from app.orchestrator.planner import build_plan
+from app.services.management_insights import is_management_question
+from app.orchestrator import graph
+from tests.test_api import _org_setup
+
+
+def test_management_intent_detection_does_not_capture_unrelated_missions():
+    assert is_management_question("Quel est l'état des missions en retard ?")
+    assert is_management_question("Fais le bilan de l'activité de l'équipe.")
+    assert is_management_question("Quelles validations sont encore en attente ?")
+    assert not is_management_question("Crée une mission pour préparer un devis.")
+    assert not is_management_question("Trouve les offres d'emploi disponibles.")
+
+
+def test_management_questions_use_analyst_route_without_planner_guessing():
+    class PlannerMustNotRun:
+        def complete_json(self, **kwargs):
+            raise AssertionError("La route management doit être déterministe.")
+
+    tasks, mode = build_plan("Fais le bilan de l'activité de l'entreprise.", PlannerMustNotRun())
+    assert mode == "regle:management"
+    assert tasks[0].agent_key == "analyst"
+    assert tasks[0].action == "read"
+
+
+def test_atlas_receives_live_tenant_scoped_management_snapshot(api, people, monkeypatch):
+    organization_id, conversation_id = _org_setup(api, people)
+    owner_id, owner_email = people["owner"]
+    member_id, member_email = people["member"]
+
+    mission_id = api.db.execute(
+        """
+        insert into public.missions
+          (organization_id, created_by, title, objective, status)
+        values (%s, %s, 'Campagne de vente', 'Suivre les prospects', 'running')
+        returning id
+        """,
+        (organization_id, owner_id),
+    ).fetchone()["id"]
+    task_id = api.db.execute(
+        """
+        insert into public.tasks
+          (organization_id, mission_id, position, agent_key, title, status, priority, due_at, assigned_to)
+        values (%s, %s, 0, 'business', 'Relancer les prospects', 'queued', 'high',
+                now() - interval '1 day', %s)
+        returning id
+        """,
+        (organization_id, mission_id, member_id),
+    ).fetchone()["id"]
+    api.db.execute(
+        """
+        insert into public.approvals (organization_id, task_id, requested_by, action_summary)
+        values (%s, %s, %s, 'Valider le message commercial')
+        """,
+        (organization_id, task_id, owner_id),
+    )
+
+    captured = []
+    original_run_agent = graph.run_agent
+
+    def capture_management_instruction(agent_key, instruction, previous, llm, original_request):
+        if agent_key == "analyst":
+            captured.append(instruction)
+        return original_run_agent(agent_key, instruction, previous, llm, original_request)
+
+    monkeypatch.setattr(graph, "run_agent", capture_management_instruction)
+    response = api.as_user(owner_id, owner_email).post(
+        f"/api/v1/organizations/{organization_id}/conversations/{conversation_id}/messages",
+        json={"content": "Fais le bilan de l'activité de l'entreprise : missions en retard, validations en attente et charge de l'équipe."},
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["planner_mode"] == "regle:management"
+    assert captured
+    instruction = captured[0]
+    assert "[DONNÉES DE MANAGEMENT VÉRIFIÉES" in instruction
+    assert '"overdue_tasks": 1' in instruction
+    assert '"pending_approvals": 1' in instruction
+    assert '"tasks_created_30d": 1' in instruction
+    assert '"priority": "high"' in instruction
+    assert "Relancer les prospects" in instruction
+    assert member_email not in instruction
+    assert "N'invente jamais chiffre d'affaires" in instruction
