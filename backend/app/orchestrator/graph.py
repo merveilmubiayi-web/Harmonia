@@ -721,7 +721,7 @@ def _task_for_synthesis(task: dict) -> dict:
         "agent": AGENT_SPECS[task["agent_key"]].label,
         "titre": task["title"],
         "statut": STATUS_LABELS.get(task["status"], task["status"]),
-        "resultat": output.get("draft", _agent_result_payload(output)) if task["status"] == "completed" else None,
+        "resultat": {**output.get("draft", _agent_result_payload(output)), "execution": output.get("execution")} if task["status"] == "completed" else None,
         "erreur": output.get("message") if task["status"] == "failed" else None,
     }
 
