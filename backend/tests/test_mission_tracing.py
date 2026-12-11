@@ -1,5 +1,7 @@
 """Tests de traçage mission : confidentialité, échantillonnage et conservation des erreurs."""
 
+import logging
+
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.trace import Status, StatusCode
 
@@ -16,6 +18,7 @@ def _span(provider, name, *, parent=None, error=False, attributes=None):
 
 
 def test_successful_trace_is_sampled_and_error_trace_is_always_kept(caplog):
+    caplog.set_level(logging.INFO, logger="harmonia.tracing")
     processor = MissionTraceProcessor(sample_rate=0.0)
     provider = TracerProvider()
     provider.add_span_processor(processor)
@@ -35,6 +38,7 @@ def test_successful_trace_is_sampled_and_error_trace_is_always_kept(caplog):
 
 
 def test_trace_logs_only_allowlisted_non_sensitive_attributes(caplog):
+    caplog.set_level(logging.INFO, logger="harmonia.tracing")
     processor = MissionTraceProcessor(sample_rate=1.0)
     provider = TracerProvider()
     provider.add_span_processor(processor)
