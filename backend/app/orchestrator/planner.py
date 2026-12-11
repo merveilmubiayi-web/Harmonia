@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from app.agents.base import LLMClient
 from app.agents.specialists import AGENT_SPECS
 from app.permissions import requires_approval
+from app.services.management_insights import is_management_question
 
 logger = logging.getLogger(__name__)
 MAX_WORK_TASKS = 5
@@ -152,6 +153,14 @@ def build_plan(message: str, llm: LLMClient | None) -> tuple[list[PlannedTask], 
             action="read",
         )]
         mode = "regle:recrutement"
+    elif is_management_question(message):
+        planned = [PlannedTask(
+            agent_key="analyst",
+            title="Analyse des données de management",
+            instruction=message,
+            action="read",
+        )]
+        mode = "regle:management"
     elif llm is not None:
         try:
             planned = _clean(_llm_plan(llm, message), message)
