@@ -24,7 +24,7 @@ OAUTH = {
         "client": ("google_client_id", "google_client_secret"),
         "authorize": "https://accounts.google.com/o/oauth2/v2/auth",
         "token": "https://oauth2.googleapis.com/token",
-        "scopes": ["https://www.googleapis.com/auth/drive.readonly"],
+        "scopes": ["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.file"],
         "pkce": True,
     },
     "gmail": {
@@ -38,7 +38,7 @@ OAUTH = {
         "client": ("google_client_id", "google_client_secret"),
         "authorize": "https://accounts.google.com/o/oauth2/v2/auth",
         "token": "https://oauth2.googleapis.com/token",
-        "scopes": ["https://www.googleapis.com/auth/calendar.events.readonly"],
+        "scopes": ["https://www.googleapis.com/auth/calendar.events.readonly", "https://www.googleapis.com/auth/calendar.events"],
         "pkce": True,
     },
     "microsoft_365": {
@@ -92,9 +92,9 @@ OAUTH = {
 AGENT_CONNECTOR_ACCESS: dict[str, frozenset[str]] = {
     "recruiter": frozenset({"google_drive", "gmail", "google_calendar"}),
     "research": frozenset({"google_drive", "gmail", "google_calendar", "microsoft_365", "slack", "notion", "hubspot", "github"}),
-    "business": frozenset({"gmail", "google_drive", "microsoft_365", "slack", "notion", "hubspot"}),
+    "business": frozenset({"gmail", "google_drive", "google_calendar", "microsoft_365", "slack", "notion", "hubspot"}),
     "analyst": frozenset({"google_drive", "google_calendar", "microsoft_365", "notion"}),
-    "support": frozenset({"gmail", "microsoft_365", "slack", "hubspot", "google_drive"}),
+    "support": frozenset({"gmail", "google_calendar", "microsoft_365", "slack", "hubspot", "google_drive"}),
     "writer": frozenset({"gmail", "google_drive", "notion"}),
     "coder": frozenset({"github", "google_drive"}),
     "code_auditor": frozenset({"github", "google_drive"}),
@@ -110,9 +110,23 @@ def agent_can_access_connector(agent_key: str, provider: str) -> bool:
 
 # Écritures externes : liste plus restrictive que les droits de lecture.
 AGENT_CONNECTOR_ACTIONS: dict[str, frozenset[str]] = {
-    "business": frozenset({"gmail.create_draft", "gmail.send_email"}),
-    "support": frozenset({"gmail.create_draft", "gmail.send_email"}),
-    "writer": frozenset({"gmail.create_draft", "gmail.send_email"}),
+    "business": frozenset({
+        "gmail.create_draft", "gmail.send_email",
+        "google_drive.create_file", "google_drive.update_file", "google_drive.delete_file",
+        "google_calendar.create_event", "google_calendar.update_event", "google_calendar.delete_event",
+    }),
+    "support": frozenset({
+        "gmail.create_draft", "gmail.send_email",
+        "google_calendar.create_event", "google_calendar.update_event",
+    }),
+    "writer": frozenset({
+        "gmail.create_draft", "gmail.send_email",
+        "google_drive.create_file", "google_drive.update_file",
+    }),
+    "recruiter": frozenset({
+        "gmail.create_draft", "gmail.send_email",
+        "google_calendar.create_event", "google_calendar.update_event",
+    }),
 }
 
 
@@ -121,9 +135,9 @@ def agent_can_execute_connector_action(agent_key: str, provider: str, operation:
 
 
 CONNECTORS = (
-    {"provider": "google_drive", "name": "Google Drive", "category": "knowledge", "actions": ["search", "read"]},
+    {"provider": "google_drive", "name": "Google Drive", "category": "knowledge", "actions": ["search", "read", "create_file", "update_file", "delete_file"]},
     {"provider": "gmail", "name": "Gmail", "category": "communication", "actions": ["search", "read", "create_draft", "send_email"]},
-    {"provider": "google_calendar", "name": "Google Calendar", "category": "planning", "actions": ["search", "read"]},
+    {"provider": "google_calendar", "name": "Google Calendar", "category": "planning", "actions": ["search", "read", "create_event", "update_event", "delete_event"]},
     {"provider": "microsoft_365", "name": "Microsoft 365", "category": "productivity", "actions": ["search", "read"]},
     {"provider": "slack", "name": "Slack", "category": "communication", "actions": ["search", "read"]},
     {"provider": "notion", "name": "Notion", "category": "knowledge", "actions": ["search", "read"]},
@@ -131,6 +145,25 @@ CONNECTORS = (
     {"provider": "github", "name": "GitHub", "category": "development", "actions": ["search", "read", "write"]},
     {"provider": "linkedin", "name": "LinkedIn", "category": "professional_network", "actions": ["profile"]},
 )
+
+
+def list_agent_access(conn: Connection, actor: AuthUser, organization_id: UUID) -> list[dict[str, Any]]:
+    require_capability(conn, actor, organization_id, Capability.INTEGRATIONS_READ)
+    return [
+        {
+            "agent_key": agent_key,
+            "read_providers": sorted(providers),
+            "write_actions": [
+                {
+                    "provider": action.split(".", 1)[0],
+                    "operation": action.split(".", 1)[1],
+                    "approval_required": True,
+                }
+                for action in sorted(AGENT_CONNECTOR_ACTIONS.get(agent_key, frozenset()))
+            ],
+        }
+        for agent_key, providers in sorted(AGENT_CONNECTOR_ACCESS.items())
+    ]
 
 
 def list_catalog() -> list[dict[str, Any]]:
