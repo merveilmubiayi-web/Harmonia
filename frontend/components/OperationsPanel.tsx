@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { OperationsTask, OrganizationOperations } from "@/lib/types";
 
@@ -279,7 +279,7 @@ function TaskManagementCard({
   );
 }
 
-const controlStyle: React.CSSProperties = {
+const controlStyle: CSSProperties = {
   width: "100%",
   minWidth: 0,
   padding: "8px 9px",
@@ -289,7 +289,7 @@ const controlStyle: React.CSSProperties = {
   color: "var(--text)",
   fontSize: 12,
 };
-const fieldStyle: React.CSSProperties = {
+const fieldStyle: CSSProperties = {
   display: "flex",
   flexDirection: "column",
   gap: 5,
