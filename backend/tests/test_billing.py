@@ -146,8 +146,8 @@ def test_expired_subscription_is_not_reported_as_active():
             self.calls += 1
             if self.calls == 1:
                 return FakeResult({"role": "owner"})
-            self.subscription_query = query
-            assert "expires_at > now()" in query
+            self.subscription_query = " ".join(query.split())
+            assert "expires_at > now()" in self.subscription_query
             return None
 
     class User:
