@@ -52,6 +52,8 @@ class MessageAttachment(BaseModel):
 class MessageCreate(BaseModel):
     content: str = Field(default="", max_length=8000)
     attachments: list[MessageAttachment] = Field(default_factory=list, max_length=5)
+    model_id: str | None = Field(default=None, min_length=3, max_length=160)
+    reasoning_effort: Literal["low", "medium", "high", "xhigh"] | None = None
 
     @model_validator(mode="after")
     def require_content_or_attachments(self):

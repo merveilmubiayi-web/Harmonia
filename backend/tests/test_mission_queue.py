@@ -66,6 +66,31 @@ def test_enqueue_is_idempotent_while_job_is_queued_or_running(api, people):
     ).fetchone()["total"] == 1
 
 
+
+def test_queue_persists_selected_model_and_reasoning_effort(api, people):
+    organization_id, conversation_id = _org_setup(api, people)
+    owner_id, _ = people["owner"]
+    mission_id = api.db.execute(
+        """
+        insert into public.missions
+          (organization_id, conversation_id, created_by, title, objective, status)
+        values (%s, %s, %s, 'Mission modèle', 'Tester le modèle choisi', 'running')
+        returning id
+        """,
+        (organization_id, conversation_id, owner_id),
+    ).fetchone()["id"]
+
+    mission_queue.enqueue_mission(
+        api.db, mission_id=mission_id, organization_id=organization_id,
+        created_by=owner_id, model_id="anthropic/claude-sonnet-4",
+        reasoning_effort="high",
+    )
+    job = mission_queue.claim_next_job(api.db, "model-worker", lease_seconds=60)
+    assert job is not None
+    assert job["model_id"] == "anthropic/claude-sonnet-4"
+    assert job["reasoning_effort"] == "high"
+
+
 def test_worker_executes_queued_mission_and_acknowledges_job(api, people):
     from app.mission_worker import process_claimed_job
     from tests.test_mission_planning_recovery import RecoveryLLM
