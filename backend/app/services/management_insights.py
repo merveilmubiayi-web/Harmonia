@@ -36,11 +36,24 @@ def get_management_context(conn: Connection, actor: AuthUser, organization_id: U
     """Construit un instantané compact et tenant-scoped, sans données de conversation."""
     dashboard = get_dashboard(conn, actor, organization_id)
     operations = get_operations(conn, actor, organization_id)
+    trend = conn.execute(
+        """
+        select
+          count(*) filter (where created_at >= now() - interval '30 days')::integer as tasks_created_30d,
+          count(*) filter (where status='completed'
+            and updated_at >= now() - interval '30 days')::integer as completed_tasks_30d,
+          count(*) filter (where status='failed'
+            and updated_at >= now() - interval '30 days')::integer as failed_tasks_30d
+        from public.tasks
+        where organization_id=%s
+        """,
+        (organization_id,),
+    ).fetchone()
 
     return {
         "source": "base de données opérationnelle de l'organisation",
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "metrics": dashboard["metrics"],
+        "metrics": {**dashboard["metrics"], **trend},
         "recent_missions": [
             {
                 "title": row["title"],
