@@ -49,3 +49,81 @@ def test_checkout_rejects_unsupported_currency_before_provider_call():
     with pytest.raises(HTTPException) as error:
         create_checkout(Conn(), User(), "00000000-0000-0000-0000-000000000002", "starter", "EUR", settings)
     assert error.value.status_code == 422
+
+
+
+def test_duplicate_success_webhook_is_idempotent_without_provider_call():
+    from types import SimpleNamespace
+
+    from app.services.billing import process_webhook
+
+    class Conn:
+        def execute(self, query, params=()):
+            assert "for update" in query.lower()
+            return {
+                "id": "payment-id",
+                "organization_id": "org-id",
+                "plan_id": "starter",
+                "merchant_transaction_id": "HM123",
+                "provider_transaction_id": "provider-123",
+                "notify_token_sha256": _token_digest("valid-notify-token"),
+                "billing_period": "month",
+                "status": "succeeded",
+            }
+
+    result = process_webhook(
+        Conn(),
+        {
+            "notify_token": "valid-notify-token",
+            "merchant_transaction_id": "HM123",
+            "transaction_id": "provider-123",
+        },
+        SimpleNamespace(),
+    )
+    assert result == {"received": True, "status": "succeeded"}
+
+
+def test_webhook_rejects_invalid_notification_token():
+    from types import SimpleNamespace
+
+    from app.services.billing import process_webhook
+
+    class Conn:
+        def execute(self, query, params=()):
+            return {
+                "id": "payment-id",
+                "organization_id": "org-id",
+                "plan_id": "starter",
+                "merchant_transaction_id": "HM123",
+                "provider_transaction_id": "provider-123",
+                "notify_token_sha256": _token_digest("real-secret"),
+                "billing_period": "month",
+                "status": "pending",
+            }
+
+    with pytest.raises(HTTPException) as error:
+        process_webhook(
+            Conn(),
+            {
+                "notify_token": "wrong-secret",
+                "merchant_transaction_id": "HM123",
+                "transaction_id": "provider-123",
+            },
+            SimpleNamespace(),
+        )
+    assert error.value.status_code == 401
+
+
+def test_only_organization_owner_can_manage_billing():
+    from app.services.billing import _require_owner
+
+    class Conn:
+        def execute(self, query, params=()):
+            return {"role": "admin"}
+
+    class User:
+        id = "00000000-0000-0000-0000-000000000001"
+
+    with pytest.raises(HTTPException) as error:
+        _require_owner(Conn(), User(), "00000000-0000-0000-0000-000000000002")
+    assert error.value.status_code == 403
