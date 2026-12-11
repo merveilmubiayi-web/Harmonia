@@ -1,6 +1,8 @@
 """Schémas des requêtes entrantes. Toute donnée du navigateur est validée ici."""
 
+from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -51,6 +53,17 @@ class MessageCreate(BaseModel):
         if not self.content.strip() and not self.attachments:
             raise ValueError("Ajoutez un message ou au moins une pièce jointe.")
         return self
+
+
+class MissionManagementUpdate(BaseModel):
+    responsible_user_id: UUID
+
+
+class TaskManagementUpdate(BaseModel):
+    assigned_to: UUID | None = None
+    priority: Literal["low", "normal", "high", "urgent"] | None = None
+    due_at: datetime | None = None
+    blocked_reason: str | None = Field(default=None, max_length=1000)
 
 
 class ApprovalDecision(BaseModel):
