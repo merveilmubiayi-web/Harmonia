@@ -409,7 +409,7 @@ def _github_workspace_token(conn: Connection, actor: AuthUser, organization_id: 
              and (c.scope='organization' or c.owner_user_id=%s)
            order by case when c.scope='personal' then 0 else 1 end
            limit 1""",
-        (organization_id, actor.id),
+        (organization_id, connection_owner_user_id),
     ).fetchone()
     if row is None:
         raise HTTPException(status_code=409, detail="Connectez d'abord GitHub dans les connecteurs de Harmonia.")
@@ -822,6 +822,7 @@ def execute_agent_action(
     organization_id: UUID,
     agent_key: str,
     action: dict[str, Any],
+    connection_owner_user_id: UUID,
 ) -> dict[str, Any]:
     """Exécute une action Gmail déjà approuvée, avec contrôle d'accès et scopes côté serveur."""
     from email.message import EmailMessage
