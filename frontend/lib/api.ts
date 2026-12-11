@@ -7,6 +7,7 @@ import type {
   Conversation,
   ConnectorCatalogItem,
   ConnectorConnection,
+  ConnectorAgentAccess,
   Integration,
   IntegrationStatus,
   Member,
