@@ -130,7 +130,7 @@ def get_management_context(
         missions = [row for row in missions if row["id"] != exclude_mission_id]
         recent_activity = [
             row for row in recent_activity
-            if (row.get("mission_id") or (row.get("payload") or {}).get("mission_id"))
+            if str(row.get("mission_id") or (row.get("payload") or {}).get("mission_id") or "")
             != str(exclude_mission_id)
         ]
 
