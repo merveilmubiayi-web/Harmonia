@@ -21,6 +21,8 @@ WEIGHTS = {
 def _tokens(value: object) -> set[str]:
     if isinstance(value, str):
         text = value
+    elif isinstance(value, Mapping):
+        text = " ".join(str(item) for item in value.values() if item is not None)
     elif isinstance(value, (list, tuple, set)):
         text = " ".join(str(item) for item in value if item is not None)
     else:
@@ -66,11 +68,18 @@ def score_opportunity(profile: Mapping, offer: Mapping) -> dict:
         and isinstance(required, (int, float)) and not isinstance(required, bool)
     ):
         evidence["experience"] = 1.0 if years >= required else max(0.0, years / max(required, 1))
+    else:
+        profile_experience = _tokens(profile.get("experience"))
+        required_experience = _tokens(offer.get("experience_required"))
+        if profile_experience and required_experience:
+            evidence["experience"] = len(profile_experience & required_experience) / len(required_experience)
 
     profile_location = _tokens(profile.get("location"))
     offer_location = _tokens(offer.get("location"))
+    work_mode = _tokens(offer.get("work_mode") or offer.get("workplace_type"))
+    is_remote = offer.get("remote") is True or bool(work_mode & {"remote", "télétravail", "teletravail"})
     if profile_location:
-        if offer.get("remote") is True:
+        if is_remote:
             evidence["location"] = 1.0
         elif offer_location:
             evidence["location"] = 1.0 if profile_location & offer_location else 0.0
