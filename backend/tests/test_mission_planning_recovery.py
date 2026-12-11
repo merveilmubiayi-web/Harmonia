@@ -3,6 +3,34 @@
 from tests.test_api import _org_setup
 
 
+class RecoveryLLM:
+    """Réponses déterministes couvrant planification, agent et synthèse."""
+
+    def complete_json(self, *, system, user):
+        if "[PLANIFICATION ATLAS]" in system:
+            return {
+                "tasks": [{
+                    "agent_key": "analyst",
+                    "title": "Analyse des ventes",
+                    "instruction": user,
+                    "action": "read",
+                }]
+            }
+        if "[AGENT:analyst]" in system:
+            return {
+                "summary": "Analyse terminée.",
+                "findings": ["Les données fournies ont été analysées."],
+                "sources": [],
+                "missing_data": [],
+                "risks": [],
+                "opportunities": [],
+                "visuals": [],
+            }
+        if "[SYNTHÈSE FINALE — ATLAS]" in system:
+            return {"message": "# Synthèse\n\nAnalyse terminée."}
+        raise AssertionError(f"Prompt inattendu dans le test de reprise : {system[:80]}")
+
+
 def test_interrupted_planning_can_resume_same_mission_without_duplicate(api, people, monkeypatch):
     """Un crash avant le premier commit des tâches doit rester reprenable.
 
@@ -17,6 +45,7 @@ def test_interrupted_planning_can_resume_same_mission_without_duplicate(api, peo
     member_id, member_email = people["member"]
     original_build_plan = graph.build_plan
     calls = {"count": 0}
+    api.llm_holder["llm"] = RecoveryLLM()
 
     def interrupted_once(objective, llm):
         calls["count"] += 1
@@ -57,6 +86,7 @@ def test_interrupted_planning_can_resume_same_mission_without_duplicate(api, peo
     assert str(body["mission"]["id"]) == mission_id
     assert body["mission"]["status"] == "completed"
     assert body["tasks"]
+    assert all(task["status"] == "completed" for task in body["tasks"])
     assert calls["count"] == 2
     assert api.db.execute(
         "select count(*) as total from public.missions where organization_id=%s and conversation_id=%s",
