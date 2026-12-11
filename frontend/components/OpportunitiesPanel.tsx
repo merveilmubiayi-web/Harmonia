@@ -121,7 +121,7 @@ export function OpportunitiesPanel() {
             <label style={{ fontSize: 13, color: "var(--text-muted)" }}>
               Alerte immédiate à partir de
               <select value={watch.min_fit_score} disabled={savingWatch} onChange={(event) => void changeThreshold(Number(event.target.value))} style={{ display: "block", marginTop: 5, background: "var(--bg-sunken)", border: "1px solid var(--border)", color: "var(--text)", padding: "8px 10px", borderRadius: 8 }}>
-                {[80, 85, 90, 95, 100].map((value) => <option key={value} value={value}>{value}%</option>)}
+                {[75, 80, 85, 90, 95, 100].map((value) => <option key={value} value={value}>{value}%</option>)}
               </select>
             </label>
             <button className="btn btn-primary" disabled={savingWatch} onClick={() => void toggleWatch()}>
