@@ -473,7 +473,7 @@ def post_message(
             mission_queue.enqueue_mission(
                 conn, mission_id=paused_mission["id"],
                 organization_id=organization_id, created_by=actor.id,
-                model_id=getattr(llm, "_model", None),
+                model_id=getattr(llm, "_model", None) if get_settings().llm_provider.strip().lower() == "openrouter" else None,
                 reasoning_effort=getattr(llm, "_reasoning_effort", None),
             )
             result = {
@@ -536,7 +536,7 @@ def resume_paused_mission(
             raise HTTPException(status_code=404, detail="Mission introuvable")
         mission_queue.enqueue_mission(
             conn, mission_id=mission_id, organization_id=organization_id, created_by=actor.id,
-            model_id=getattr(llm, "_model", None),
+            model_id=getattr(llm, "_model", None) if get_settings().llm_provider.strip().lower() == "openrouter" else None,
             reasoning_effort=getattr(llm, "_reasoning_effort", None),
         )
         return {
