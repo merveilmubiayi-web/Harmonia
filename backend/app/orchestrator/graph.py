@@ -864,24 +864,23 @@ def _invoke_mission_graph(ctx: MissionContext, mission_id: UUID, state: MissionS
         raise ValueError("mission_id est obligatoire pour exécuter une mission persistée.")
     settings = get_settings()
     with mission_trace(str(mission_id)):
-      with traced_span("checkpoint.open", **{"mission.id": str(mission_id), "operation": "checkpoint"}):
-        with mission_checkpointer(settings.database_url) as checkpointer:
-          config = {"configurable": {"thread_id": str(mission_id)}}
-        # Si le processus est mort avant le premier checkpoint, on s'appuie sur le plan
-        # métier déjà commité : tâches présentes => reprendre execute ; aucune tâche =>
-        # relancer plan. Cela évite de dupliquer les tâches lors d'un crash en fin de plan.
-          if state.get("resume") and checkpointer.get_tuple(config) is None:
-              state = {
-                  **state,
-                  "resume": bool(mission_db.list_tasks(ctx.conn, mission_id)),
-              }
-          with traced_span("langgraph.invoke", **{"mission.id": str(mission_id), "operation": "orchestration"}):
-              return _build_graph(ctx, checkpointer).invoke(
-                  state,
-                  config=config,
-                  durability="sync",
-              )
-
+        with traced_span("checkpoint.open", **{"mission.id": str(mission_id), "operation": "checkpoint"}):
+            with mission_checkpointer(settings.database_url) as checkpointer:
+                config = {"configurable": {"thread_id": str(mission_id)}}
+                # Si le processus est mort avant le premier checkpoint, on s'appuie sur le plan
+                # métier déjà commité : tâches présentes => reprendre execute ; aucune tâche =>
+                # relancer plan. Cela évite de dupliquer les tâches lors d'un crash en fin de plan.
+                if state.get("resume") and checkpointer.get_tuple(config) is None:
+                    state = {
+                        **state,
+                        "resume": bool(mission_db.list_tasks(ctx.conn, mission_id)),
+                    }
+                with traced_span("langgraph.invoke", **{"mission.id": str(mission_id), "operation": "orchestration"}):
+                    return _build_graph(ctx, checkpointer).invoke(
+                        state,
+                        config=config,
+                        durability="sync",
+                    )
 
 # ---------- API publique du module ----------
 
