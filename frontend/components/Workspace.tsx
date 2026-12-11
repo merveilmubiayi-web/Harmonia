@@ -10,8 +10,9 @@ import { MembersPanel } from "./MembersPanel";
 import { MissionsPanel } from "./MissionsPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { DevelopmentStudioBatch } from "./DevelopmentStudioBatch";
+import { DashboardPanel } from "./DashboardPanel";
 
-type Tab = "chat" | "approvals" | "members" | "missions" | "studio" | "settings";
+type Tab = "dashboard" | "chat" | "approvals" | "members" | "missions" | "studio" | "settings";
 
 export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; onLeaveOrg: () => void }) {
   const { signOut, session } = useAuth();
@@ -93,6 +94,7 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
         </div>
 
         <nav style={{ display: "flex", flexDirection: "column", padding: 12, gap: 4 }}>
+          <TabButton active={tab === "dashboard"} onClick={() => { setTab("dashboard"); setMobileOpen(false); }} label="Tableau de bord" />
           <TabButton active={tab === "chat"} onClick={() => { setTab("chat"); setMobileOpen(false); }} label="Conversations" />
           <TabButton
             active={tab === "approvals"}
@@ -167,6 +169,15 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
           </div>
         )}
 
+        {tab === "dashboard" && (
+          <DashboardPanel
+            orgId={org.id}
+            displayName={displayName}
+            onOpenChat={() => setTab("chat")}
+            onOpenMissions={() => setTab("missions")}
+            onOpenApprovals={() => setTab("approvals")}
+          />
+        )}
         {tab === "chat" &&
           (selectedConversation ? (
             <ChatPanel orgId={org.id} conversation={selectedConversation} displayName={displayName} onApprovalsPending={setPendingCount} />
