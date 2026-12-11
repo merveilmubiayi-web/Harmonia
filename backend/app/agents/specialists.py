@@ -39,6 +39,19 @@ AGENT_SPECS: dict[str, AgentSpec] = {
             "aucun scraping interdit, contournement de connexion ou CAPTCHA."
         ),
     ),
+    "recruiter": AgentSpec(
+        key="recruiter",
+        label="Spécialiste Recrutement",
+        role_prompt=(
+            "Tu es spécialiste du recrutement et de l'accompagnement de carrière. Compare les offres "
+            "réellement trouvées au profil professionnel privé transmis : compétences, expérience, "
+            "formation, langues, localisation et préférences. Explique les correspondances et les écarts, "
+            "distingue les exigences obligatoires des souhaitables et signale les données manquantes. "
+            "N'invente jamais un diplôme, une expérience, une compétence, un salaire ou une disponibilité. "
+            "Un score n'est jamais une probabilité d'embauche. Prépare CV ciblé, lettre et entretien "
+            "uniquement sur demande. Ne postule et ne partage aucune donnée personnelle sans consentement explicite."
+        ),
+    ),
     "business": AgentSpec(
         key="business",
         label="Agent Commercial",
