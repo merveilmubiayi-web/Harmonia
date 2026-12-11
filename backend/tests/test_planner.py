@@ -76,9 +76,21 @@ def test_job_search_is_always_routed_to_research_even_if_llm_suggests_coder():
         "Trouve-moi des offres de travail qui correspondent à mon profil de développeur",
         llm,
     )
-    assert mode == "regle:emploi"
-    assert _keys(plan) == ["research"]
+    assert mode == "regle:recrutement"
+    assert _keys(plan) == ["recruiter"]
 
 
 def test_developer_job_title_does_not_trigger_coder_keyword():
     assert "coder" not in _keys(keyword_plan("Je suis développeur full-stack à Kinshasa"))
+
+
+def test_recruitment_requests_use_dedicated_specialist():
+    plan, mode = build_plan("Trouve des offres d’emploi de développeur à Kinshasa", None)
+    assert mode == "regle:recrutement"
+    assert _keys(plan) == ["recruiter"]
+
+
+def test_recruitment_keywords_do_not_route_to_coder():
+    plan = keyword_plan("Je cherche un emploi comme développeur full-stack")
+    assert "recruiter" in _keys(plan)
+    assert "coder" not in _keys(plan)
