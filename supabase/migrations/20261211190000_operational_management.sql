@@ -41,7 +41,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = public, pg_temp
-as $
+as $$
 begin
   new.responsible_user_id := coalesce(new.responsible_user_id, new.created_by);
   return new;
@@ -65,7 +65,7 @@ returns void
 language plpgsql
 security definer
 set search_path = public, pg_temp
-as $
+as $$
 begin
   if target_user_id is not null and not exists (
     select 1
