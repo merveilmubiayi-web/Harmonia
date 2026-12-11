@@ -19,6 +19,7 @@ import type {
   Organization,
   OrganizationDashboard,
   OrganizationOperations,
+  ManagementReport,
   PendingApproval,
   Role,
   UserProfile,
@@ -236,6 +237,8 @@ export const api = {
 
   getDashboard: (orgId: string) => authedFetch<OrganizationDashboard>(`/organizations/${orgId}/dashboard`),
   getOperations: (orgId: string) => authedFetch<OrganizationOperations>(`/organizations/${orgId}/operations`),
+  getManagementReport: (orgId: string, period: "week" | "month") =>
+    authedFetch<ManagementReport>(`/organizations/${orgId}/reports?period=${period}`),
   updateMissionResponsible: (orgId: string, missionId: string, responsible_user_id: string) =>
     authedFetch(`/organizations/${orgId}/missions/${missionId}/management`, {
       method: "PATCH", body: JSON.stringify({ responsible_user_id }),
