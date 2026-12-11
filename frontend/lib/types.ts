@@ -83,6 +83,7 @@ export interface DashboardMetrics {
   active_missions: number;
   waiting_approval_missions: number;
   blocked_missions: number;
+  blocked_tasks: number;
   completed_missions_30d: number;
   open_tasks: number;
   overdue_tasks: number;
