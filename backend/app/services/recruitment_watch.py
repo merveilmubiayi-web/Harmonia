@@ -17,6 +17,45 @@ from app.config import get_settings
 from app.services.web_push import send_to_user
 
 logger = logging.getLogger(__name__)
+
+GITHUB_ACTIONS_ISSUER = "https://token.actions.githubusercontent.com"
+GITHUB_ACTIONS_AUDIENCE = "harmonia-recruitment-watch"
+GITHUB_ACTIONS_WORKFLOW = "merveilmubiayi-web/Harmonia/.github/workflows/recruitment-watch.yml@refs/heads/main"
+
+
+def validate_github_actions_claims(claims: dict) -> bool:
+    """Accept only scheduled/manual runs of this repository's production workflow."""
+    return (
+        claims.get("repository") == "merveilmubiayi-web/Harmonia"
+        and claims.get("ref") == "refs/heads/main"
+        and claims.get("workflow_ref") == GITHUB_ACTIONS_WORKFLOW
+        and claims.get("event_name") in {"schedule", "workflow_dispatch"}
+    )
+
+
+@__import__("functools").lru_cache(maxsize=1)
+def _github_actions_jwks():
+    from jwt import PyJWKClient
+    return PyJWKClient(f"{GITHUB_ACTIONS_ISSUER}/.well-known/jwks")
+
+
+def verify_github_actions_token(token: str) -> bool:
+    """Verify a short-lived GitHub OIDC token and tightly scope its repository claims."""
+    try:
+        import jwt
+        signing_key = _github_actions_jwks().get_signing_key_from_jwt(token).key
+        claims = jwt.decode(
+            token,
+            signing_key,
+            algorithms=["RS256"],
+            audience=GITHUB_ACTIONS_AUDIENCE,
+            issuer=GITHUB_ACTIONS_ISSUER,
+            options={"require": ["exp", "iat", "nbf", "sub"]},
+        )
+        return validate_github_actions_claims(claims)
+    except Exception as exc:
+        logger.warning("GitHub Actions OIDC authentication rejected (%s)", type(exc).__name__)
+        return False
 WEIGHTS = {"skills": 0.30, "experience": 0.20, "education": 0.15, "location_mode": 0.15, "languages": 0.10, "other": 0.10}
 
 
