@@ -23,6 +23,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 import httpx
+from pybreaker import CircuitBreakerError
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command
 from psycopg import Connection
@@ -287,7 +288,7 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
         status = exc.response.status_code
         _activity(ctx, mission_id, task, f"Échec de la recherche {provider} (HTTP {status}). Vérifie la clé et le quota du fournisseur.", "search_failed")
         return instruction + f"\n\nLa recherche web {provider} a échoué (HTTP {status}). Ne prétends pas avoir consulté des sources externes.", []
-    except (httpx.RequestError, ValueError) as exc:
+    except (CircuitBreakerError, httpx.RequestError, ValueError) as exc:
         _activity(ctx, mission_id, task, f"Recherche {provider} interrompue ({type(exc).__name__}).", "search_failed")
         return instruction + f"\n\nLa recherche web {provider} est temporairement indisponible. Ne prétends pas avoir consulté de sources externes.", []
 
