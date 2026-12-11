@@ -880,7 +880,7 @@ def execute_agent_action(
     ):
         raise HTTPException(status_code=422, detail="Le contenu de l'e-mail est incomplet ou invalide.")
     addresses = recipients + cc + bcc
-    if any(not isinstance(address, str) or not re.fullmatch(r"[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+", address.strip()) for address in addresses):
+    if any(not isinstance(address, str) or not re.fullmatch(r"[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+", address.strip()) for address in addresses):
         raise HTTPException(status_code=422, detail="Une adresse e-mail est invalide.")
 
     message = EmailMessage()
