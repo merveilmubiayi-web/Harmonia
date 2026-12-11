@@ -22,9 +22,15 @@ create table if not exists auth.users (
 
 create or replace function auth.uid() returns uuid
 language sql stable
-as $$
+as $
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
-$$;
+$;
+
+create or replace function auth.jwt() returns jsonb
+language sql stable
+as $
+  select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb)
+$;
 
 grant usage on schema auth to anon, authenticated, service_role;
 grant usage on schema public to anon, authenticated, service_role;
