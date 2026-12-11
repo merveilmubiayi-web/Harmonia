@@ -45,6 +45,13 @@ def _recommendations(metrics: dict, overdue: list, blocked: list) -> list[dict]:
             "description": f"{metrics['tasks_failed']} tâche(s) sont passées en échec sur la période. Examiner les causes avant de relancer.",
             "evidence": [],
         })
+    if metrics["missions_failed"] > 0:
+        recommendations.append({
+            "priority": "medium",
+            "title": "Revoir les missions en échec",
+            "description": f"{metrics['missions_failed']} mission(s) ont échoué sur la période. Vérifier les dépendances et les blocages avant une nouvelle tentative.",
+            "evidence": [],
+        })
     if not recommendations:
         recommendations.append({
             "priority": "low",
