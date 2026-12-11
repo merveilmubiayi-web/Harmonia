@@ -34,6 +34,19 @@ def _token_digest(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def _provider_amount_matches(status, payment_row) -> bool:
+    """Fail closed unless the server-verified provider response includes amount and currency."""
+    provider_amount = getattr(status, "amount", None)
+    provider_currency = getattr(status, "currency", None)
+    if isinstance(provider_amount, bool) or not isinstance(provider_amount, (int, str)):
+        return False
+    if isinstance(provider_amount, str):
+        if not provider_amount.isdigit():
+            return False
+        provider_amount = int(provider_amount)
+    return provider_amount == payment_row["amount"] and str(provider_currency).upper() == payment_row["currency"]
+
+
 def _client(settings: Settings) -> CinetPayClient:
     if not settings.cinetpay_api_key or not settings.cinetpay_api_password:
         raise HTTPException(status_code=503, detail="Le paiement CinetPay n'est pas encore configuré.")
@@ -173,7 +186,8 @@ def process_webhook(conn: Connection, body: dict, settings: Settings) -> dict:
     payment_row = conn.execute(
         """
         select id, organization_id, plan_id, merchant_transaction_id,
-               provider_transaction_id, notify_token_sha256, billing_period, status
+               provider_transaction_id, notify_token_sha256, billing_period,
+               amount, currency, status
         from public.billing_payments
         where merchant_transaction_id = %s
         """,
@@ -202,11 +216,20 @@ def process_webhook(conn: Connection, body: dict, settings: Settings) -> dict:
         raise HTTPException(status_code=409, detail="La confirmation CinetPay ne correspond pas à cette commande.")
 
     provider_status = str(status.status).upper()
+    if provider_status == "SUCCESS" and not _provider_amount_matches(status, payment_row):
+        logger.error(
+            "CinetPay SUCCESS response lacks matching amount/currency; payment remains pending."
+        )
+        raise HTTPException(
+            status_code=409,
+            detail="Confirmation reçue, mais le montant et la devise ne peuvent pas être vérifiés. Aucun abonnement n'a été activé.",
+        )
     if provider_status in {"SUCCESS", "FAILED"}:
         locked_payment = conn.execute(
             """
             select id, organization_id, plan_id, merchant_transaction_id,
-                   provider_transaction_id, notify_token_sha256, billing_period, status
+                   provider_transaction_id, notify_token_sha256, billing_period,
+                   amount, currency, status
             from public.billing_payments
             where id = %s
             for update
@@ -219,6 +242,11 @@ def process_webhook(conn: Connection, body: dict, settings: Settings) -> dict:
             raise HTTPException(status_code=401, detail="Notification non autorisée.")
         if locked_payment["provider_transaction_id"] != notification.transaction_id:
             raise HTTPException(status_code=409, detail="Identifiant de transaction incohérent.")
+        if provider_status == "SUCCESS" and not _provider_amount_matches(status, locked_payment):
+            raise HTTPException(
+                status_code=409,
+                detail="Le montant ou la devise confirmés ne correspondent pas à la commande.",
+            )
 
     if provider_status == "SUCCESS":
         subscription = conn.execute(
