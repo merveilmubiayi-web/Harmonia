@@ -813,11 +813,11 @@ def search_available_sources(
     if get_active_membership(conn, actor.id, organization_id) is None:
         return []
     rows = conn.execute(
-        """select distinct on (provider) id,provider,scope,owner_user_id,granted_scopes
+        """select id,provider,scope,owner_user_id,granted_scopes
            from public.connector_connections
            where organization_id=%s and status='connected'
              and (scope='organization' or owner_user_id=%s)
-           order by provider, case when scope='personal' then 0 else 1 end""",
+           order by provider, case when scope='personal' then 0 else 1 end, updated_at desc""",
         (organization_id, actor.id),
     ).fetchall()
     results: list[dict] = []
@@ -855,7 +855,7 @@ def search_available_sources(
                 token = decrypt_token(bytes(cred["access_token_ciphertext"]), associated_data=str(row["id"]).encode())
             found = _provider_search(provider, token, query)
             for item in found[:5]:
-                results.append({"provider": provider, "provider_id": item.get("id"), "title": item.get("title"), "url": item.get("url"), "excerpt": item.get("excerpt", "")[:1200]})
+                results.append({"provider": provider, "connection_scope": row["scope"], "provider_id": item.get("id"), "title": item.get("title"), "url": item.get("url"), "excerpt": item.get("excerpt", "")[:1200]})
         except Exception:
             # Un provider défaillant ne bloque jamais la mission et aucun secret n'est logué.
             continue
