@@ -18,6 +18,7 @@ from app.auth import AuthUser
 from app.orchestrator.graph import resume_mission
 from app.permissions import Capability
 from app.services import connectors as connector_service
+from app.services import connector_action_ledger
 from app.services import missions as mission_db
 
 
@@ -88,18 +89,63 @@ def decide_approval(
     # enregistrée, et voit immédiatement le nouveau statut (409) ; (2) si la reprise échoue
     # ensuite de façon inattendue, la décision humaine reste acquise plutôt que perdue.
     conn.commit()
-    # L'approbation est consommée avant l'appel fournisseur : un double clic ne peut
-    # pas déclencher deux envois. Aucun retry automatique après un résultat incertain.
+    # L'approbation est consommée avant l'appel fournisseur. Le registre durable
+    # réserve l'action par approval_id AVANT tout effet externe : un crash après
+    # l'envoi ne peut donc jamais provoquer un second envoi lors d'une reprise.
     task_output = row.get("output") or {}
     draft = task_output.get("draft") or {}
     proposals = draft.get("actions") or []
     if decision == "approve" and proposals:
-        try:
-            execution = connector_service.execute_agent_action(
-                conn, actor, organization_id, row["agent_key"], proposals[0], row["requested_by"]
-            )
-        except HTTPException as exc:
-            execution = {"executed": False, "error": exc.detail}
+        action = proposals[0]
+        reservation = connector_action_ledger.reserve_action(
+            conn, approval_id=approval_id, action=action
+        )
+        if reservation["claimed"]:
+            try:
+                execution = connector_service.execute_agent_action(
+                    conn, actor, organization_id, row["agent_key"], action, row["requested_by"]
+                )
+                execution_status = "succeeded" if execution.get("executed") else "failed"
+                connector_action_ledger.finish_action(
+                    conn, approval_id=approval_id, status=execution_status, result=execution,
+                    error=execution.get("error"),
+                )
+            except HTTPException as exc:
+                # 502 signifie que le fournisseur n'a pas confirmé le résultat :
+                # l'effet peut avoir eu lieu, donc surtout ne pas rejouer.
+                execution_status = "unknown" if exc.status_code == 502 else "failed"
+                execution = {"executed": False, "status": execution_status, "error": exc.detail}
+                connector_action_ledger.finish_action(
+                    conn, approval_id=approval_id, status=execution_status, result=execution,
+                    error=str(exc.detail),
+                )
+            except Exception as exc:
+                # Une exception inattendue après l'appel peut aussi laisser un effet
+                # fournisseur incertain. L'entrée reste non rejouable.
+                execution_status = "unknown"
+                execution = {
+                    "executed": False,
+                    "status": execution_status,
+                    "error": "Résultat externe incertain. Vérification manuelle requise avant toute nouvelle action.",
+                }
+                connector_action_ledger.finish_action(
+                    conn, approval_id=approval_id, status=execution_status, result=execution,
+                    error=type(exc).__name__,
+                )
+        elif reservation["status"] == "succeeded":
+            execution = reservation.get("result") or {
+                "executed": True, "status": "succeeded", "message": "Action déjà exécutée."
+            }
+        else:
+            status = reservation["status"]
+            execution = {
+                "executed": False,
+                "status": "unknown" if status in {"unknown", "executing"} else status,
+                "retry_blocked": True,
+                "error": reservation.get("error") or (
+                    "Une exécution précédente existe ou a été interrompue. Vérifiez le fournisseur avant toute nouvelle action."
+                ),
+            }
         mission_db.merge_task_output(conn, task_id=row["task_id"], output={"execution": execution})
         conn.commit()
     result = resume_mission(
