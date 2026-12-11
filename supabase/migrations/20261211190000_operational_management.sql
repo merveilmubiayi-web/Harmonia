@@ -39,8 +39,9 @@ comment on column public.tasks.blocked_at is
 create or replace function public.set_default_mission_responsible()
 returns trigger
 language plpgsql
+security definer
 set search_path = public, pg_temp
-as $$
+as $
 begin
   new.responsible_user_id := coalesce(new.responsible_user_id, new.created_by);
   return new;
@@ -62,8 +63,9 @@ create or replace function public.require_active_org_member(
 )
 returns void
 language plpgsql
+security definer
 set search_path = public, pg_temp
-as $$
+as $
 begin
   if target_user_id is not null and not exists (
     select 1
@@ -113,4 +115,7 @@ drop trigger if exists tasks_validate_assignee_before_write on public.tasks;
 create trigger tasks_validate_assignee_before_write
 before insert or update of organization_id, assigned_to on public.tasks
 for each row execute function public.validate_task_assignee_member();
+revoke all on function public.require_active_org_member(uuid, uuid, text) from public, anon, authenticated;
+revoke all on function public.validate_mission_responsible_member() from public, anon, authenticated;
+revoke all on function public.validate_task_assignee_member() from public, anon, authenticated;
 
