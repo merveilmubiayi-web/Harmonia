@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     # Chaîne de connexion PostgreSQL Supabase (rôle serveur, jamais côté navigateur).
     database_url: str | None = None
 
+    # Active le routage asynchrone vers le worker PostgreSQL dédié (désactivé par défaut).
+    mission_queue_enabled: bool = False
+
     # Supabase Auth : l'URL sert à retrouver la clé publique JWKS et l'émetteur attendu.
     supabase_url: str | None = None
     # Secret JWT des projets Supabase encore en HS256 (legacy). Facultatif.
