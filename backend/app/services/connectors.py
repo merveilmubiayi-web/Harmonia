@@ -876,7 +876,7 @@ def execute_agent_action(
         not isinstance(recipients, list) or not recipients or len(recipients) > 10
         or not isinstance(cc, list) or len(cc) > 10
         or not isinstance(bcc, list) or len(bcc) > 10
-        or not isinstance(subject, str) or not subject.strip() or len(subject) > 998 or "\\r" in subject or "\\n" in subject
+        or not isinstance(subject, str) or not subject.strip() or len(subject) > 998 or "\r" in subject or "\n" in subject
         or not isinstance(body, str) or not body.strip() or len(body) > 30000
     ):
         raise HTTPException(status_code=422, detail="Le contenu de l'e-mail est incomplet ou invalide.")
