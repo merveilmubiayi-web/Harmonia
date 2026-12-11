@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     tavily_api_key: str | None = None
     exa_api_key: str | None = None
 
+    # Shared secret used only by the scheduled Render recruitment scan.
+    recruitment_watch_token: str | None = None
+
     # Cle AES-256 de chiffrement des jetons OAuth des connecteurs (base64 URL-safe).
     # A definir dans Render ; ne jamais prefixer NEXT_PUBLIC_.
     connector_encryption_key: str | None = None
