@@ -13,11 +13,13 @@ interface MessageInputBarProps {
   sending?: boolean;
   onStop?: () => void;
   stopDisabled?: boolean;
+  modelLabel?: string;
+  onOpenModels?: () => void;
 }
 
 const ACCEPTED_FILES = ".pdf,.docx,.xlsx,.pptx,.csv,.txt,.md,.json";
 
-export function MessageInputBar({ value, onChange, onSubmit, placeholder, disabled, sending = false, onStop, stopDisabled = false }: MessageInputBarProps) {
+export function MessageInputBar({ value, onChange, onSubmit, placeholder, disabled, sending = false, onStop, stopDisabled = false, modelLabel = "Automatique", onOpenModels }: MessageInputBarProps) {
   const [files, setFiles] = useState<File[]>([]);
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
@@ -98,19 +100,23 @@ export function MessageInputBar({ value, onChange, onSubmit, placeholder, disabl
           <button type="button" className="btn-ghost" onClick={() => setFiles((current) => current.filter((_, i) => i !== index))} aria-label={`Retirer ${file.name}`} style={{ padding: 0, lineHeight: 1 }}>×</button>
         </div>)}
       </div>}
-      <form onSubmit={submit} style={{ display: "flex", alignItems: "flex-end", gap: 8, background: "var(--bg-raised)", border: "1px solid var(--border)", borderRadius: 26, padding: "8px 8px 8px 14px" }}>
-        <input ref={fileInput} type="file" accept={ACCEPTED_FILES} multiple hidden onChange={(e) => { addFiles(e.currentTarget.files); e.currentTarget.value = ""; }} />
+      <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 6, background: "var(--bg-raised)", border: "1px solid var(--border)", borderRadius: 26, padding: "12px 12px 9px" }}>
+        <input ref={fileInput} type="file" accept={ACCEPTED_FILES + ",.jpg,.jpeg,.png,.webp"} multiple hidden onChange={(e) => { addFiles(e.currentTarget.files); e.currentTarget.value = ""; }} />
         <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { addFiles(e.currentTarget.files); e.currentTarget.value = ""; }} />
-        <button type="button" className="btn-ghost" title="Ajouter des documents" aria-label="Ajouter des documents" disabled={disabled || files.length >= 5} onClick={() => fileInput.current?.click()} style={{ padding: 8, borderRadius: "50%", color: "var(--text-faint)" }}><PlusIcon size={18} /></button>
-        <textarea value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); submit(); } }} placeholder={placeholder || "Décrivez une mission ou posez une question…"} rows={1} aria-label="Message à ATLAS" style={{ flex: 1, minWidth: 0, resize: "none", background: "transparent", border: 0, outline: 0, padding: "8px 0", maxHeight: 120, fontSize: 14.5 }} />
-        <button type="button" className="btn-ghost" title="Prendre une photo" aria-label="Prendre une photo" disabled={disabled || files.length >= 5} onClick={() => cameraInput.current?.click()} style={{ padding: 8, borderRadius: "50%", color: "var(--text-faint)" }}><CameraIcon size={17} /></button>
-        <button type="button" className="btn-ghost" title="Joindre un document" aria-label="Joindre un document" disabled={disabled || files.length >= 5} onClick={() => fileInput.current?.click()} style={{ padding: 8, borderRadius: "50%", color: "var(--text-faint)" }}><PaperclipIcon size={17} /></button>
-        <button type="button" className="btn-ghost" title={recording ? "Arrêter l'enregistrement" : "Dicter un message"} aria-label={recording ? "Arrêter l'enregistrement" : "Dicter un message"} disabled={disabled || sending || transcribing} onClick={recording ? stopRecording : () => void startRecording()} style={{ padding: 8, borderRadius: "50%", color: recording ? "var(--danger, #dc5555)" : "var(--accent-strong)", background: recording ? "rgba(220,85,85,.12)" : "transparent" }}>
-          {recording ? <span style={{ display: "block", width: 13, height: 13, borderRadius: 3, background: "currentColor" }} /> : <MicIcon size={18} />}
-        </button>
-        {sending ? <button type="button" className="btn-orb" onClick={onStop} disabled={stopDisabled} title="Interrompre la mission" aria-label="Interrompre la mission" style={{ background: "var(--danger, #dc5555)", boxShadow: "none", width: 38, height: 38, minWidth: 38, display: "grid", placeItems: "center" }}><span style={{ width: 11, height: 11, borderRadius: 2, background: "#fff", display: "block" }} /></button>
-        : value.trim() || files.length > 0 ? <button type="submit" className="btn-orb" disabled={disabled || transcribing || recording} title="Envoyer"><SendIcon size={17} style={{ color: "#fff" }} /></button>
-        : <button type="button" className="btn-orb" disabled title={transcribing ? "Transcription en cours" : "Saisir un message vocal"} style={{ background: "var(--bg-sunken)", border: "1px solid var(--border)", boxShadow: "none" }}>{transcribing ? <span style={{ fontSize: 10 }}>…</span> : <MicIcon size={18} style={{ color: "var(--text-faint)" }} />}</button>}
+        <textarea value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); submit(); } }} placeholder={placeholder || "Demander à Harmonia…"} rows={1} aria-label="Message à ATLAS" style={{ width: "100%", minWidth: 0, resize: "none", background: "transparent", border: 0, outline: 0, padding: "5px 2px 12px", maxHeight: 120, fontSize: 16 }} />
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <button type="button" className="btn-ghost" title="Ajouter des documents ou images" aria-label="Ajouter des documents ou images" disabled={disabled || files.length >= 5} onClick={() => fileInput.current?.click()} style={{ width: 42, height: 42, padding: 8, borderRadius: "50%", color: "var(--text-faint)", background: "var(--bg-sunken)" }}><PlusIcon size={22} /></button>
+          <button type="button" onClick={onOpenModels} disabled={!onOpenModels || sending} aria-label="Choisir un modèle IA" style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0, maxWidth: "58%", border: "0", borderRadius: 999, padding: "10px 14px", background: "var(--bg-sunken)", color: "var(--text)", fontSize: 13, fontWeight: 600 }}>
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{modelLabel}</span><span aria-hidden="true" style={{ color: "var(--text-faint)" }}>⌄</span>
+          </button>
+          <span style={{ flex: 1 }} />
+          <button type="button" className="btn-ghost" title={recording ? "Arrêter l'enregistrement" : "Dicter un message"} aria-label={recording ? "Arrêter l'enregistrement" : "Dicter un message"} disabled={disabled || sending || transcribing} onClick={recording ? stopRecording : () => void startRecording()} style={{ width: 42, height: 42, padding: 8, borderRadius: "50%", color: recording ? "var(--danger, #dc5555)" : "var(--text)", background: recording ? "rgba(220,85,85,.12)" : "var(--bg-sunken)" }}>
+            {recording ? <span style={{ display: "block", width: 13, height: 13, borderRadius: 3, background: "currentColor" }} /> : <MicIcon size={20} />}
+          </button>
+          {sending ? <button type="button" className="btn-orb" onClick={onStop} disabled={stopDisabled} title="Interrompre la mission" aria-label="Interrompre la mission" style={{ background: "var(--danger, #dc5555)", boxShadow: "none", width: 42, height: 42, minWidth: 42, display: "grid", placeItems: "center" }}><span style={{ width: 11, height: 11, borderRadius: 2, background: "#fff", display: "block" }} /></button>
+          : value.trim() || files.length > 0 ? <button type="submit" className="btn-orb" disabled={disabled || transcribing || recording} title="Envoyer"><SendIcon size={18} style={{ color: "#fff" }} /></button>
+          : <button type="button" className="btn-orb" disabled title={transcribing ? "Transcription en cours" : "Saisir un message vocal"} style={{ background: "var(--bg-sunken)", border: "1px solid var(--border)", boxShadow: "none", width: 42, height: 42, minWidth: 42 }}>{transcribing ? <span style={{ fontSize: 10 }}>…</span> : <MicIcon size={19} style={{ color: "var(--text-faint)" }} />}</button>}
+        </div>
       </form>
       {(voiceError || recording || transcribing) && <p role="status" style={{ margin: "7px 8px 0", fontSize: 11, color: voiceError ? "var(--danger, #dc5555)" : "var(--accent-strong)" }}>{voiceError || (recording ? "Enregistrement en cours… Appuie de nouveau sur le micro pour terminer." : "Transcription de ta voix…")}</p>}
       {!voiceError && !recording && !transcribing && <p style={{ margin: "7px 8px 0", fontSize: 10.5, color: "var(--text-faint)" }}>Jusqu’à 5 fichiers · 20 Mo par fichier · PDF, Word, Excel, PowerPoint, CSV et texte</p>}

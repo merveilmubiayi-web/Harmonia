@@ -22,6 +22,7 @@ from app.services import memory as memory_service
 from app.services import management_insights
 from app.services import mission_queue
 from app.config import get_settings
+from app.agents.llm import get_selected_llm
 
 logger = logging.getLogger(__name__)
 
@@ -362,6 +363,8 @@ def post_message(
     content: str,
     attachments: list[MessageAttachment],
     llm: LLMClient | None,
+    model_id: str | None = None,
+    reasoning_effort: str | None = None,
 ) -> dict:
     membership = require_capability(conn, actor, organization_id, Capability.MISSION_CREATE)
     _get_conversation(conn, organization_id, conversation_id)
@@ -453,6 +456,18 @@ def post_message(
         clean_content
         + ("\n\n" + "\n\n".join(attachment_context) if attachment_context else "")
     )
+    if paused_mission:
+        saved_preference = conn.execute(
+            "select model_id, reasoning_effort from public.missions where id=%s and organization_id=%s",
+            (paused_mission["id"], organization_id),
+        ).fetchone()
+        if model_id:
+            conn.execute(
+                "update public.missions set model_id=%s, reasoning_effort=%s where id=%s and organization_id=%s",
+                (model_id, reasoning_effort, paused_mission["id"], organization_id),
+            )
+        elif saved_preference and saved_preference["model_id"]:
+            llm = get_selected_llm(saved_preference["model_id"], saved_preference["reasoning_effort"], get_settings())
     if (
         os.getenv("ATLAS_CONVERSATION_MODE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
         and not paused_mission
@@ -473,6 +488,8 @@ def post_message(
             mission_queue.enqueue_mission(
                 conn, mission_id=paused_mission["id"],
                 organization_id=organization_id, created_by=actor.id,
+                model_id=getattr(llm, "_model", None) if getattr(llm, "_base_url", None) else None,
+                reasoning_effort=getattr(llm, "_reasoning_effort", None),
             )
             result = {
                 **mission_db.get_mission_detail(
@@ -525,6 +542,12 @@ def resume_paused_mission(
 ) -> dict:
     """Reprend une mission interrompue depuis un contrôle explicite de l'interface."""
     membership = require_capability(conn, actor, organization_id, Capability.MISSION_CREATE)
+    preference = conn.execute(
+        "select model_id, reasoning_effort from public.missions where id=%s and organization_id=%s",
+        (mission_id, organization_id),
+    ).fetchone()
+    if preference and preference["model_id"]:
+        llm = get_selected_llm(preference["model_id"], preference["reasoning_effort"], get_settings())
     if get_settings().mission_queue_enabled:
         mission = conn.execute(
             "select id from public.missions where id=%s and organization_id=%s",
@@ -533,7 +556,9 @@ def resume_paused_mission(
         if mission is None:
             raise HTTPException(status_code=404, detail="Mission introuvable")
         mission_queue.enqueue_mission(
-            conn, mission_id=mission_id, organization_id=organization_id, created_by=actor.id
+            conn, mission_id=mission_id, organization_id=organization_id, created_by=actor.id,
+            model_id=getattr(llm, "_model", None) if getattr(llm, "_base_url", None) else None,
+            reasoning_effort=getattr(llm, "_reasoning_effort", None),
         )
         return {
             **mission_db.get_mission_detail(conn, organization_id=organization_id, mission_id=mission_id),

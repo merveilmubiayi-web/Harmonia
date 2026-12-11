@@ -9,7 +9,7 @@ from fastapi.responses import RedirectResponse
 
 from app.access import require_capability
 from app.agents.base import LLMClient
-from app.agents.llm import get_llm
+from app.agents.llm import get_llm, get_selected_llm, list_available_models
 from app.audit import list_events
 from app.auth import AuthUser, get_current_user
 from app.db import get_conn
@@ -88,6 +88,12 @@ def receive_cinetpay_webhook(
     conn=Depends(get_conn),
 ) -> dict:
     return billing_service.process_webhook(conn, payload, get_settings())
+
+
+@router.get("/ai/models")
+def read_ai_models(user: AuthUser = Depends(get_current_user)) -> list[dict]:
+    """Expose uniquement les métadonnées publiques du catalogue, jamais les clés."""
+    return list_available_models(get_settings())
 
 
 @router.get("/me")
@@ -328,8 +334,20 @@ def post_message(
     conn=Depends(get_conn),
     llm: LLMClient | None = Depends(get_llm),
 ) -> dict:
+    try:
+        # Sans sélection explicite, conserver le client injecté (tests, configuration
+        # OpenAI/OpenRouter par défaut). Ne construire un client OpenRouter que si
+        # l'utilisateur a réellement choisi un modèle dans le catalogue.
+        selected_llm = (
+            get_selected_llm(payload.model_id, payload.reasoning_effort, get_settings())
+            if payload.model_id
+            else llm
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return conversation_service.post_message(
-        conn, user, organization_id, conversation_id, payload.content, payload.attachments, llm
+        conn, user, organization_id, conversation_id, payload.content, payload.attachments,
+        selected_llm, model_id=payload.model_id, reasoning_effort=payload.reasoning_effort,
     )
 
 
