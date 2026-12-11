@@ -127,6 +127,13 @@ def test_weekly_report_aggregates_results_team_and_recommendations(api, people):
     assert "SECRET OTHER TENANT REPORT" not in str(report)
     assert member_email not in str(report)
 
+    member_report = api.as_user(member_id, member_email).get(
+        f"/api/v1/organizations/{organization_id}/reports?period=week"
+    )
+    assert member_report.status_code == 200, member_report.text
+    assert all(item["type"] != "report.test_event" for item in member_report.json()["activity"])
+    assert all("payload" not in item for item in member_report.json()["activity"])
+
 
 def test_monthly_report_and_invalid_period(api, people):
     organization_id, _ = _org_setup(api, people)
