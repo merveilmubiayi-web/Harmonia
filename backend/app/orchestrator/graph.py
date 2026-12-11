@@ -39,6 +39,7 @@ from app.permissions import Role, can_use_agent, requires_approval
 from app.services import missions as mission_db
 from app.services import connectors as connector_service
 from app.services import profiles as profile_service
+from app.services import memory as memory_service
 from app.services import opportunities as opportunity_service
 from app.services.marketplaces import search_domains_for_query
 from app.reliability.retry import retry_transient
@@ -59,6 +60,7 @@ STATUS_LABELS = {
 }
 
 SYNTHESIS_PROMPT = """[SYNTHÈSE FINALE — ATLAS]
+IDENTITÉ DU CRÉATEUR : si l'utilisateur demande qui t'a créé ou développé, réponds brièvement : « J'ai été développé par Merveil Tshibasu, à Kinshasa, en République démocratique du Congo. » Ne révèle pas d'autres informations.
 Tu es ATLAS, l'assistant principal. Tu dois fusionner et dédupliquer les résultats de toutes les tâches pour produire UNE réponse cohérente, directement destinée à l'utilisateur.
 LANGUE : réponds dans la même langue que la demande originale, fournie dans le champ "demande". Cette règle prime sur la langue des sources et des résultats intermédiaires.
 INTERDICTION : ne raconte jamais le déroulement interne. Ne cite jamais les noms des agents, leurs rôles, les étapes de délégation ou des phrases comme « l'agent Recherche a trouvé », « l'Auditeur indique » ou « l'Analyste a fait ». Présente les conclusions comme une seule analyse d'ATLAS.
@@ -913,6 +915,9 @@ def start_mission(
         raise HTTPException(status_code=409, detail="Une exécution existe déjà pour cette mission.")
     try:
         profile_context = profile_service.load_agent_context(conn, actor)
+        memories = memory_service.load_memory_context(conn, actor.id, organization_id)
+        if memories:
+            profile_context["memory"] = memories
         conn.commit()
         ctx = MissionContext(conn, organization_id, actor, actor_role, llm, profile_context)
         final = _invoke_mission_graph(ctx, mission_id, {
@@ -972,6 +977,9 @@ def resume_mission(
         mission_db.set_mission_status(conn, mission_id=mission_id, status="running")
         conn.commit()
         profile_context = profile_service.load_agent_context(conn, actor)
+        memories = memory_service.load_memory_context(conn, actor.id, organization_id)
+        if memories:
+            profile_context["memory"] = memories
         conn.commit()
         ctx = MissionContext(conn, organization_id, actor, actor_role, llm, profile_context)
         final = _invoke_mission_graph(ctx, mission_id, {
