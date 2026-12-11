@@ -12,6 +12,7 @@ on:
     branches:
       - main
       - harmonia-v06-integration
+      - feat/pr-42-h1-h6-management
     paths:
       - "frontend/**"
       - "backend/**"
