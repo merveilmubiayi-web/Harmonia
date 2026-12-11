@@ -51,3 +51,66 @@ drop trigger if exists missions_default_responsible_before_insert on public.miss
 create trigger missions_default_responsible_before_insert
 before insert on public.missions
 for each row execute function public.set_default_mission_responsible();
+
+-- Defense in depth: the application validates assignments, and PostgreSQL also
+-- rejects any responsible/assigned user who is not an active member of the same
+-- organization (including writes from future backend paths).
+create or replace function public.require_active_org_member(
+  target_organization_id uuid,
+  target_user_id uuid,
+  field_label text
+)
+returns void
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  if target_user_id is not null and not exists (
+    select 1
+    from public.memberships
+    where organization_id = target_organization_id
+      and user_id = target_user_id
+      and status = 'active'
+  ) then
+    raise exception '% doit appartenir à l''organisation et être actif.', field_label
+      using errcode = '23514';
+  end if;
+end;
+$$;
+
+create or replace function public.validate_mission_responsible_member()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  perform public.require_active_org_member(
+    new.organization_id, new.responsible_user_id, 'Le responsable de mission'
+  );
+  return new;
+end;
+$$;
+
+drop trigger if exists missions_validate_responsible_before_write on public.missions;
+create trigger missions_validate_responsible_before_write
+before insert or update of organization_id, responsible_user_id on public.missions
+for each row execute function public.validate_mission_responsible_member();
+
+create or replace function public.validate_task_assignee_member()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  perform public.require_active_org_member(
+    new.organization_id, new.assigned_to, 'Le responsable de tâche'
+  );
+  return new;
+end;
+$$;
+
+drop trigger if exists tasks_validate_assignee_before_write on public.tasks;
+create trigger tasks_validate_assignee_before_write
+before insert or update of organization_id, assigned_to on public.tasks
+for each row execute function public.validate_task_assignee_member();
+
