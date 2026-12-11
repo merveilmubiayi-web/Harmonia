@@ -24,6 +24,13 @@ class AgentActionProposal(BaseModel):
     subject: str = Field(min_length=1, max_length=998)
     body: str = Field(min_length=1, max_length=30000)
 
+    @field_validator("subject")
+    @classmethod
+    def validate_subject(cls, value: str) -> str:
+        if "\\r" in value or "\\n" in value:
+            raise ValueError("L'objet de l'e-mail ne peut pas contenir de saut de ligne.")
+        return value.strip()
+
     @field_validator("to", "cc", "bcc")
     @classmethod
     def validate_addresses(cls, values: list[str]) -> list[str]:
