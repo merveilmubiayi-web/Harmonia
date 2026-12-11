@@ -12,8 +12,7 @@ function safeHttpUrl(value: string): boolean {
 }
 
 function inline(text: string, keyPrefix: string): ReactNode[] {
-  const token = String.raw\`(!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>()]+)|\*\*([^*]+)\*\*|\*([^*]+)\*|(\x60[^\x60]+\x60))\`;
-  const pattern = new RegExp(token, "g");
+  const token = new RegExp("(!\\[([^\\]]*)\\]\\((https?:\\/\\/[^)\\s]+)\\)|\\[([^\\]]+)\\]\\((https?:\\/\\/[^)\\s]+)\\)|(https?:\\/\\/[^\\s<>()]+)|\\*\\*([^*]+)\\*\\*|\\*([^*]+)\\*|(\\x60[^\\x60]+\\x60))", "g");
   const nodes: ReactNode[] = [];
   let cursor = 0;
   let match: RegExpExecArray | null;
