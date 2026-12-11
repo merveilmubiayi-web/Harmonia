@@ -712,18 +712,18 @@ def _provider_search(provider: str, token: str, query: str) -> list[dict]:
                 "pageSize": 5, "orderBy": "modifiedTime desc",
                 "fields": "files(id,name,mimeType,webViewLink,modifiedTime)",
             }).json()
-            return [{"title": x.get("name"), "url": x.get("webViewLink"), "excerpt": x.get("mimeType", "")} for x in data.get("files", [])]
+            return [{"id": x.get("id"), "title": x.get("name"), "url": x.get("webViewLink"), "excerpt": x.get("mimeType", "")} for x in data.get("files", [])]
         if provider == "gmail":
             listing = client.get("https://gmail.googleapis.com/gmail/v1/users/me/messages", params={"q": q, "maxResults": 5}).json()
             found = []
             for item in listing.get("messages", [])[:5]:
                 detail = client.get(f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{item['id']}", params={"format": "metadata", "metadataHeaders": ["Subject", "From", "Date"]}).json()
                 headers_meta = {h.get("name"): h.get("value") for h in detail.get("payload", {}).get("headers", [])}
-                found.append({"title": headers_meta.get("Subject", "E-mail"), "url": f"https://mail.google.com/mail/u/0/#all/{item['id']}", "excerpt": f"{headers_meta.get('From','')} — {detail.get('snippet','')}"[:1200]})
+                found.append({"id": item["id"], "title": headers_meta.get("Subject", "E-mail"), "url": f"https://mail.google.com/mail/u/0/#all/{item['id']}", "excerpt": f"{headers_meta.get('From','')} — {detail.get('snippet','')}"[:1200]})
             return found
         if provider == "google_calendar":
             data = client.get("https://www.googleapis.com/calendar/v3/calendars/primary/events", params={"q": q, "maxResults": 5, "orderBy": "startTime", "singleEvents": "true"}).json()
-            return [{"title": x.get("summary", "Événement"), "url": x.get("htmlLink"), "excerpt": f"{x.get('start',{}).get('dateTime') or x.get('start',{}).get('date','')} — {x.get('description','')}"[:1200]} for x in data.get("items", [])]
+            return [{"id": x.get("id"), "title": x.get("summary", "Événement"), "url": x.get("htmlLink"), "excerpt": f"{x.get('start',{}).get('dateTime') or x.get('start',{}).get('date','')} — {x.get('description','')}"[:1200]} for x in data.get("items", [])]
         if provider == "microsoft_365":
             data = client.get("https://graph.microsoft.com/v1.0/me/messages", params={"$search": f'"{q}"', "$top": 5, "$select": "id,subject,from,receivedDateTime,bodyPreview,webLink"}).json()
             return [{"title": x.get("subject", "E-mail"), "url": x.get("webLink"), "excerpt": f"{x.get('from',{}).get('emailAddress',{}).get('address','')} — {x.get('bodyPreview','')}"[:1200]} for x in data.get("value", [])]
@@ -854,7 +854,7 @@ def search_available_sources(
                 token = decrypt_token(bytes(cred["access_token_ciphertext"]), associated_data=str(row["id"]).encode())
             found = _provider_search(provider, token, query)
             for item in found[:5]:
-                results.append({"provider": provider, "title": item.get("title"), "url": item.get("url"), "excerpt": item.get("excerpt", "")[:1200]})
+                results.append({"provider": provider, "provider_id": item.get("id"), "title": item.get("title"), "url": item.get("url"), "excerpt": item.get("excerpt", "")[:1200]})
         except Exception:
             # Un provider défaillant ne bloque jamais la mission et aucun secret n'est logué.
             continue
