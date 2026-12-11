@@ -343,6 +343,12 @@ async def finish_oauth(conn: Connection, provider: str, code: str, state: str) -
     if pending is None:
         raise HTTPException(status_code=409, detail="Cette connexion a été annulée")
     verifier = decrypt_token(bytes(row["code_verifier_ciphertext"]), associated_data=str(connection_id).encode()) if row["code_verifier_ciphertext"] else None
+
+    # Persist one-time state consumption before the outbound token exchange.
+    # Otherwise two concurrent callbacks can both observe the uncommitted update
+    # and race to redeem the same authorization code.
+    conn.commit()
+
     settings = get_settings()
     client_attr, secret_attr = OAUTH[provider]["client"]
     client_id, client_secret = getattr(settings, client_attr), getattr(settings, secret_attr)
