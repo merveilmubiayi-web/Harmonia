@@ -26,6 +26,8 @@ create table public.billing_subscriptions (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+create unique index billing_one_active_subscription_per_org_idx
+  on public.billing_subscriptions(organization_id) where status = 'active';
 create index billing_subscriptions_org_status_idx
   on public.billing_subscriptions(organization_id, status, expires_at desc);
 
