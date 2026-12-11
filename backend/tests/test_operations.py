@@ -27,6 +27,16 @@ def test_owner_can_assign_prioritize_schedule_and_block_task(api, people):
         (organization_id, mission_id),
     ).fetchone()["id"]
 
+    # Un ancien blocage sur une tâche terminée ne doit plus gonfler la charge active.
+    api.db.execute(
+        """
+        insert into public.tasks
+          (organization_id, mission_id, position, agent_key, title, status, assigned_to, blocked_reason, blocked_at)
+        values (%s, %s, 1, 'analyst', 'Tâche clôturée', 'completed', %s, 'Ancien blocage', now())
+        """,
+        (organization_id, mission_id, member_id),
+    )
+
     task_url = f"/api/v1/organizations/{organization_id}/tasks/{task_id}/management"
     patch = {
         "assigned_to": str(member_id),
@@ -60,8 +70,10 @@ def test_owner_can_assign_prioritize_schedule_and_block_task(api, people):
     member = next(person for person in body["team"] if person["user_id"] == str(member_id))
     assert member["assigned_task_count"] == 1
     assert member["blocked_task_count"] == 1
+    assert member["assigned_task_count"] == 1
     assert member["responsible_mission_count"] == 1
     assert body["tasks"][0]["blocked_reason"] == "Données financières manquantes"
+    assert all(task["title"] != "Tâche clôturée" for task in body["tasks"])
     assert body["missions"][0]["responsible_user_id"] == str(member_id)
 
     # Un collaborateur peut consulter le suivi mais ne peut pas modifier les opérations.
