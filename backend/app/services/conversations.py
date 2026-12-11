@@ -473,6 +473,8 @@ def post_message(
             mission_queue.enqueue_mission(
                 conn, mission_id=paused_mission["id"],
                 organization_id=organization_id, created_by=actor.id,
+                model_id=getattr(llm, "_model", None),
+                reasoning_effort=getattr(llm, "_reasoning_effort", None),
             )
             result = {
                 **mission_db.get_mission_detail(
@@ -533,7 +535,9 @@ def resume_paused_mission(
         if mission is None:
             raise HTTPException(status_code=404, detail="Mission introuvable")
         mission_queue.enqueue_mission(
-            conn, mission_id=mission_id, organization_id=organization_id, created_by=actor.id
+            conn, mission_id=mission_id, organization_id=organization_id, created_by=actor.id,
+            model_id=getattr(llm, "_model", None),
+            reasoning_effort=getattr(llm, "_reasoning_effort", None),
         )
         return {
             **mission_db.get_mission_detail(conn, organization_id=organization_id, mission_id=mission_id),
