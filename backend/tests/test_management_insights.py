@@ -81,4 +81,5 @@ def test_atlas_receives_live_tenant_scoped_management_snapshot(api, people, monk
     assert '"priority": "high"' in instruction
     assert "Relancer les prospects" in instruction
     assert member_email not in instruction
+    assert "[CONTEXTE PROFESSIONNEL PRIVÉ" not in instruction
     assert "N'invente jamais chiffre d'affaires" in instruction
