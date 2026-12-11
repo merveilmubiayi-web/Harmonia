@@ -25,6 +25,7 @@ def enqueue_mission(
         values (%s, %s, %s, %s, 'queued', clock_timestamp())
         on conflict (mission_id) do update
         set status = 'queued',
+            attempt_count = 0,
             priority = greatest(public.mission_jobs.priority, excluded.priority),
             available_at = clock_timestamp(),
             locked_by = null,
@@ -54,6 +55,24 @@ def enqueue_mission(
 
 def claim_next_job(conn: Connection, worker_id: str, lease_seconds: int = 300) -> dict | None:
     """Réclame atomiquement un job disponible ou dont le bail a expiré."""
+    exhausted = conn.execute(
+        """
+        update public.mission_jobs
+        set status = 'failed', locked_by = null, locked_at = null,
+            lease_expires_at = null, last_heartbeat_at = null,
+            last_error = coalesce(last_error, 'Lease expiré après le nombre maximal de tentatives.'),
+            finished_at = clock_timestamp(), updated_at = clock_timestamp()
+        where status = 'running' and lease_expires_at < clock_timestamp()
+          and attempt_count >= max_attempts
+        returning mission_id
+        """
+    ).fetchall()
+    if exhausted:
+        conn.execute(
+            "update public.missions set status = 'paused' where id = any(%s) and status = 'running'",
+            ([row["mission_id"] for row in exhausted],),
+        )
+        conn.commit()
     return conn.execute(
         """
         with candidate as (
