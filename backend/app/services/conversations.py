@@ -542,6 +542,12 @@ def resume_paused_mission(
 ) -> dict:
     """Reprend une mission interrompue depuis un contrôle explicite de l'interface."""
     membership = require_capability(conn, actor, organization_id, Capability.MISSION_CREATE)
+    preference = conn.execute(
+        "select model_id, reasoning_effort from public.missions where id=%s and organization_id=%s",
+        (mission_id, organization_id),
+    ).fetchone()
+    if preference and preference["model_id"]:
+        llm = get_selected_llm(preference["model_id"], preference["reasoning_effort"], get_settings())
     if get_settings().mission_queue_enabled:
         mission = conn.execute(
             "select id from public.missions where id=%s and organization_id=%s",
