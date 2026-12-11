@@ -16,7 +16,9 @@ from app.agents.base import LLMClient
 from app.audit import record_event
 from app.auth import AuthUser
 from app.orchestrator.graph import resume_mission
-from app.permissions import Capability\nfrom app.services import connectors as connector_service\nfrom app.services import missions as mission_db
+from app.permissions import Capability
+from app.services import connectors as connector_service
+from app.services import missions as mission_db
 
 
 def list_approvals(conn: Connection, actor: AuthUser, organization_id: UUID, status: str) -> list[dict]:
@@ -25,7 +27,8 @@ def list_approvals(conn: Connection, actor: AuthUser, organization_id: UUID, sta
         """
         select a.id, a.task_id, t.mission_id, t.agent_key, t.title as task_title,
                a.status, a.action_summary, a.requested_by, a.decided_by,
-               a.decision_note, a.created_at, a.decided_at,\n               coalesce(t.output->'draft'->'actions', '[]'::jsonb) as action_payload
+               a.decision_note, a.created_at, a.decided_at,
+               coalesce(t.output->'draft'->'actions', '[]'::jsonb) as action_payload
         from public.approvals a
         join public.tasks t on t.id = a.task_id
         where a.organization_id = %s and a.status = %s
@@ -85,6 +88,20 @@ def decide_approval(
     # enregistrée, et voit immédiatement le nouveau statut (409) ; (2) si la reprise échoue
     # ensuite de façon inattendue, la décision humaine reste acquise plutôt que perdue.
     conn.commit()
+    # L'approbation est consommée avant l'appel fournisseur : un double clic ne peut
+    # pas déclencher deux envois. Aucun retry automatique après un résultat incertain.
+    task_output = row.get("output") or {}
+    draft = task_output.get("draft") or {}
+    proposals = draft.get("actions") or []
+    if decision == "approve" and proposals:
+        try:
+            execution = connector_service.execute_agent_action(
+                conn, actor, organization_id, row["agent_key"], proposals[0]
+            )
+        except HTTPException as exc:
+            execution = {"executed": False, "error": exc.detail}
+        mission_db.merge_task_output(conn, task_id=row["task_id"], output={"execution": execution})
+        conn.commit()
     result = resume_mission(
         conn,
         organization_id=organization_id,
