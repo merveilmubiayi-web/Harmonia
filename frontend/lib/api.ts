@@ -273,6 +273,8 @@ export const api = {
 
   listConnectorCatalog: () => authedFetch<ConnectorCatalogItem[]>("/connectors/catalog"),
   listConnectorConnections: (orgId: string) => authedFetch<ConnectorConnection[]>(`/organizations/${orgId}/connectors`),
+  listConnectorAgentAccess: (orgId: string) =>
+    authedFetch<ConnectorAgentAccess[]>(`/organizations/${orgId}/connectors/agent-access`),
   listGitHubRepositories: (orgId: string) =>
     authedFetch<GitHubRepository[]>(`/organizations/${orgId}/workspace/github/repositories`),
   listGitHubFiles: (orgId: string, owner: string, repo: string, path = "", ref?: string) => {
