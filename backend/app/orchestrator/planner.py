@@ -39,6 +39,14 @@ SENSITIVE_KEYWORDS: dict[str, str] = {
     "publier": "publish", "supprime": "delete_data", "supprimer": "delete_data",
     "paiement": "payment", "payer": "payment", "virement": "payment",
     "crée un brouillon gmail": "external_write", "créer un brouillon gmail": "external_write", "enregistre dans gmail": "external_write",
+    "crée un fichier dans drive": "external_write", "créer un fichier dans drive": "external_write",
+    "enregistre dans drive": "external_write", "modifie le fichier dans drive": "external_write",
+    "supprime le fichier dans drive": "delete_data", "supprimer le fichier dans drive": "delete_data",
+    "crée un événement": "external_write", "créer un événement": "external_write",
+    "planifie une réunion": "external_write", "ajoute un événement": "external_write",
+    "modifie l'événement": "external_write", "modifie l’événement": "external_write",
+    "supprime l'événement": "delete_data", "supprime l’événement": "delete_data",
+    "envoie un e-mail": "send_outreach", "envoie un email": "send_outreach",
 }
 
 KEYWORD_AGENTS: list[tuple[str, tuple[str, ...]]] = [
