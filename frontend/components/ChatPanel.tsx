@@ -473,10 +473,10 @@ function MessageBubble({ message, onDelete, onRate }: { message: DisplayMessage;
     <div onPointerDown={startLongPress} onPointerUp={endLongPress} onPointerLeave={endLongPress} onPointerCancel={endLongPress}
       onContextMenu={(event) => { event.preventDefault(); setMenuOpen(true); }}
       onClick={() => { if (longPressed.current) longPressed.current = false; }}
-      style={{ position: "relative", alignSelf: isUser ? "flex-end" : "flex-start", maxWidth: "82%", background: isUser ? "var(--bg-raised)" : "var(--bg-sunken)", border: `1px solid ${isUser ? "var(--border)" : "var(--border-soft)"}`, borderRadius: isUser ? "16px 16px 4px 16px" : "16px 16px 16px 4px", padding: "11px 15px" }}>
+      className={isUser ? "chat-message user-message" : "chat-message assistant-message"} style={{ position: "relative", alignSelf: isUser ? "flex-end" : "stretch", width: isUser ? "fit-content" : "100%", maxWidth: isUser ? "min(82%, 680px)" : "100%", minWidth: 0, background: isUser ? "var(--bg-raised)" : "transparent", border: isUser ? "1px solid var(--border)" : "0", borderRadius: isUser ? "16px 16px 4px 16px" : 0, padding: isUser ? "11px 15px" : "13px 0 18px", boxSizing: "border-box" }}>
       {!isUser && <div className="brand-wordmark" style={{ fontSize: 10, color: "var(--accent-strong)", marginBottom: 6 }}><span className="brand-mark" style={{ width: 12, height: 12, borderRadius: 4 }} /> ATLAS</div>}
-      <div style={{ fontSize: 14.5 }}><MarkdownContent content={message.content} /></div>
-      <div style={{ display: "flex", alignItems: "center", gap: 9, marginTop: 7, opacity: 0.82 }}>
+      <div className={isUser ? "message-body user-message-body" : "message-body assistant-message-body"}><MarkdownContent content={message.content} showSources={!isUser} /></div>
+      <div className="message-actions" style={{ display: "flex", alignItems: "center", gap: 9, marginTop: 13, paddingTop: 8, opacity: 0.82 }}>
         {!isUser && <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); toggleSpeech(); }} aria-label={speaking ? "Arrêter la lecture" : "Écouter la réponse"} title={speaking ? "Arrêter la lecture" : "Écouter la réponse"} className="btn-ghost" style={{ border: 0, padding: "3px 4px", color: speaking ? "var(--accent-strong)" : "var(--text-faint)" }}>{speaking ? "■" : "🔊"}</button>}
         {!isUser && !message.id.startsWith("local-") && <>
           <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); void shareAnswer(); }} aria-label="Partager la réponse" title="Partager" className="btn-ghost" style={{ border: 0, padding: "3px 4px", display: "inline-flex", alignItems: "center" }}>↗</button>
