@@ -14,6 +14,11 @@ class FakeResult(dict):
         return self
 
 
+class EmptyResult:
+    def fetchone(self):
+        return None
+
+
 def test_supported_currency_set_is_usd_and_cdf_only():
     assert SUPPORTED_CURRENCIES == {"USD", "CDF"}
 
@@ -148,7 +153,7 @@ def test_expired_subscription_is_not_reported_as_active():
                 return FakeResult({"role": "owner"})
             self.subscription_query = " ".join(query.split())
             assert "expires_at > now()" in self.subscription_query
-            return None
+            return EmptyResult()
 
     class User:
         id = "00000000-0000-0000-0000-000000000001"
