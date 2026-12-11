@@ -88,18 +88,26 @@ def decide_approval(
     # attendant la fin de toute la reprise, est désormais débloquée dès que la décision est
     # enregistrée, et voit immédiatement le nouveau statut (409) ; (2) si la reprise échoue
     # ensuite de façon inattendue, la décision humaine reste acquise plutôt que perdue.
-    conn.commit()
-    # L'approbation est consommée avant l'appel fournisseur. Le registre durable
-    # réserve l'action par approval_id AVANT tout effet externe : un crash après
-    # l'envoi ne peut donc jamais provoquer un second envoi lors d'une reprise.
+    # La décision et la réservation anti-doublon sont validées dans la même
+    # transaction. Aucun crash ne peut donc laisser une approbation consommée
+    # sans trace durable de l'action qu'elle autorisait.
     task_output = row.get("output") or {}
     draft = task_output.get("draft") or {}
     proposals = draft.get("actions") or []
+    reservation = None
     if decision == "approve" and proposals:
         action = proposals[0]
         reservation = connector_action_ledger.reserve_action(
             conn, approval_id=approval_id, action=action
         )
+    else:
+        conn.commit()
+
+    # L'approbation est consommée avant l'appel fournisseur. Le registre durable
+    # réserve l'action par approval_id AVANT tout effet externe : un crash après
+    # l'envoi ne peut donc jamais provoquer un second envoi lors d'une reprise.
+    if decision == "approve" and proposals:
+        action = proposals[0]
         if reservation["claimed"]:
             try:
                 execution = connector_service.execute_agent_action(
