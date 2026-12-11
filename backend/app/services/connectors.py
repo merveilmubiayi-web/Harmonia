@@ -90,6 +90,7 @@ OAUTH = {
 # This registry currently enables read/search context only; write actions require
 # a separate provider action handler and an explicit approval.
 AGENT_CONNECTOR_ACCESS: dict[str, frozenset[str]] = {
+    "recruiter": frozenset({"google_drive", "gmail", "google_calendar"}),
     "research": frozenset({"google_drive", "gmail", "google_calendar", "microsoft_365", "slack", "notion", "hubspot", "github"}),
     "business": frozenset({"gmail", "google_drive", "microsoft_365", "slack", "notion", "hubspot"}),
     "analyst": frozenset({"google_drive", "google_calendar", "microsoft_365", "notion"}),

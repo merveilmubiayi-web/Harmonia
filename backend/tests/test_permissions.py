@@ -58,3 +58,8 @@ def test_read_and_draft_actions_do_not_need_approval(action):
 @pytest.mark.parametrize("action", ["send_outreach", "publish", "delete_data", "payment", "external_write", "action-inconnue", ""])
 def test_unknown_or_external_actions_fail_closed(action):
     assert requires_approval(action) is True
+
+
+def test_recruiter_is_available_to_all_authorized_member_roles():
+    for role in Role:
+        assert can_use_agent(role, "recruiter") is True
