@@ -81,6 +81,8 @@ def create_checkout(
     settings: Settings,
 ) -> dict:
     _require_owner(conn, user, organization_id)
+    if not settings.cinetpay_api_key or not settings.cinetpay_api_password:
+        raise HTTPException(status_code=503, detail="Paiement CinetPay non configuré.")
     normalized_currency = currency.upper()
     if normalized_currency not in SUPPORTED_CURRENCIES:
         raise HTTPException(status_code=422, detail="Devise non prise en charge. Choisissez USD ou CDF.")
@@ -207,46 +209,28 @@ def process_webhook(conn: Connection, body: dict, settings: Settings) -> dict:
         ).fetchone()
         if plan is None:
             raise HTTPException(status_code=409, detail="Offre associée introuvable.")
-        active = conn.execute(
+        subscription = conn.execute(
             """
-            select id from public.billing_subscriptions
-            where organization_id = %s and status = 'active'
-            order by expires_at desc limit 1 for update
-            """,
-            (payment_row["organization_id"],),
-        ).fetchone()
-        if active:
-            conn.execute(
-                """
-                update public.billing_subscriptions
-                set plan_id = %s, currency = (
-                    select currency from public.billing_payments where id = %s
-                ),
-                expires_at = case when %s = 'year' then greatest(expires_at, now()) + interval '1 year'
-                                   else greatest(expires_at, now()) + interval '1 month' end,
-                updated_at = now()
-                where id = %s
-                """,
-                (payment_row["plan_id"], payment_row["id"], plan["billing_period"], active["id"]),
+            insert into public.billing_subscriptions (
+              organization_id, plan_id, status, currency, expires_at
             )
-            subscription_id = active["id"]
-        else:
-            subscription = conn.execute(
-                """
-                insert into public.billing_subscriptions (
-                  organization_id, plan_id, status, currency, expires_at
-                )
-                select %s, %s, 'active', p.currency,
-                  case when bp.billing_period = 'year' then now() + interval '1 year'
-                       else now() + interval '1 month' end
-                from public.billing_payments p
-                join public.billing_plans bp on bp.id = p.plan_id
-                where p.id = %s
-                returning id
-                """,
-                (payment_row["organization_id"], payment_row["plan_id"], payment_row["id"]),
-            ).fetchone()
-            subscription_id = subscription["id"]
+            select p.organization_id, p.plan_id, 'active', p.currency,
+              case when bp.billing_period = 'year' then now() + interval '1 year'
+                   else now() + interval '1 month' end
+            from public.billing_payments p
+            join public.billing_plans bp on bp.id = p.plan_id
+            where p.id = %s
+            on conflict (organization_id) where status = 'active'
+            do update set
+              plan_id = excluded.plan_id,
+              currency = excluded.currency,
+              expires_at = greatest(public.billing_subscriptions.expires_at, now()) + (excluded.expires_at - now()),
+              updated_at = now()
+            returning id
+            """
+            (payment_row["id"],),
+        ).fetchone()
+        subscription_id = subscription["id"]
         conn.execute(
             """
             update public.billing_payments
