@@ -68,6 +68,7 @@ const CONNECTOR_LOGOS: Record<string, string> = {
 function OAuthConnectorsSection({ org }: { org: Organization }) {
   const [catalog, setCatalog] = useState<import("@/lib/types").ConnectorCatalogItem[]>([]);
   const [connections, setConnections] = useState<import("@/lib/types").ConnectorConnection[]>([]);
+  const [agentAccess, setAgentAccess] = useState<import("@/lib/types").ConnectorAgentAccess[]>([]);
   const [scope, setScope] = useState<"personal" | "organization">("personal");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -76,12 +77,14 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
 
   async function refresh() {
     try {
-      const [items, active] = await Promise.all([
+      const [items, active, access] = await Promise.all([
         api.listConnectorCatalog(),
         api.listConnectorConnections(org.id),
+        api.listConnectorAgentAccess(org.id),
       ]);
       setCatalog(items);
       setConnections(active);
+      setAgentAccess(access);
       setError(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Impossible de charger les connecteurs.");
@@ -173,6 +176,41 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
           {catalog.length === 0 && <p style={{ padding: 16, color: "var(--text-muted)", fontSize: 13 }}>Aucun connecteur disponible.</p>}
         </div>
       )}
+      {agentAccess.length > 0 && (
+        <div className="card" style={{ marginTop: 16, padding: 16 }}>
+          <h3 style={{ fontSize: 15, margin: "0 0 5px" }}>Accès des agents</h3>
+          <p style={{ color: "var(--text-faint)", fontSize: 11.5, margin: "0 0 12px" }}>
+            Politique de moindre privilège définie côté serveur. Les écritures externes affichées ici passent toujours par une approbation humaine.
+          </p>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 9 }}>
+            {agentAccess.map((agent) => (
+              <div key={agent.agent_key} style={{ border: "1px solid var(--border)", borderRadius: 9, padding: 11 }}>
+                <strong style={{ fontSize: 12.5 }}>{agent.agent_key}</strong>
+                <div style={{ color: "var(--text-faint)", fontSize: 10.5, marginTop: 7 }}>Lecture</div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 4 }}>
+                  {agent.read_providers.map((provider) => (
+                    <span key={provider} style={{ background: "var(--bg-sunken)", borderRadius: 5, padding: "3px 6px", fontSize: 10.5 }}>
+                      {catalog.find((item) => item.provider === provider)?.name || provider}
+                    </span>
+                  ))}
+                </div>
+                <div style={{ color: "var(--text-faint)", fontSize: 10.5, marginTop: 8 }}>Écritures autorisées</div>
+                {agent.write_actions.length ? (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 4 }}>
+                    {agent.write_actions.map((action) => (
+                      <div key={`${action.provider}.${action.operation}`} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                        <span style={{ fontSize: 10.5 }}>{catalog.find((item) => item.provider === action.provider)?.name || action.provider} · {action.operation}</span>
+                        {action.approval_required && <span style={{ color: "var(--warning, #b7791f)", fontSize: 9.5, whiteSpace: "nowrap" }}>Validation</span>}
+                      </div>
+                    ))}
+                  </div>
+                ) : <span style={{ color: "var(--text-faint)", fontSize: 10.5 }}>Aucune écriture autorisée</span>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
     </section>
   );
 }
