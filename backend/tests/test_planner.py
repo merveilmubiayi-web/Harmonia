@@ -77,7 +77,7 @@ def test_job_search_is_always_routed_to_research_even_if_llm_suggests_coder():
         llm,
     )
     assert mode == "regle:emploi"
-    assert _keys(plan) == ["research"]
+    assert _keys(plan) == ["research", "recruiter", "auditor"]
 
 
 def test_developer_job_title_does_not_trigger_coder_keyword():
