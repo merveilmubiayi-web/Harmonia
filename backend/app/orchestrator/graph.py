@@ -581,7 +581,8 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
         # Les connecteurs fournissent uniquement des éléments en lecture ; les jetons
         # restent dans le hub serveur et les contenus externes sont traités comme données.
         connector_sources = connector_service.search_available_sources(
-            ctx.conn, ctx.actor, ctx.organization_id, original_objective[:300]
+            ctx.conn, ctx.actor, ctx.organization_id, original_objective[:300],
+            agent_key=task["agent_key"],
         )
         trusted_source_urls = _trusted_source_urls(previous, web_sources, connector_sources)
         if connector_sources:
