@@ -20,6 +20,9 @@ def get_dashboard(conn: Connection, actor: AuthUser, organization_id: UUID) -> d
            where organization_id=%s and status='waiting_approval') as waiting_approval_missions,
           (select count(*) from public.missions
            where organization_id=%s and status in ('paused','failed')) as blocked_missions,
+          (select count(*) from public.tasks
+           where organization_id=%s and blocked_at is not null
+             and status not in ('completed','failed','cancelled')) as blocked_tasks,
           (select count(*) from public.missions
            where organization_id=%s and status='completed'
              and created_at >= now() - interval '30 days') as completed_missions_30d,
@@ -35,7 +38,7 @@ def get_dashboard(conn: Connection, actor: AuthUser, organization_id: UUID) -> d
           (select count(*) from public.approvals
            where organization_id=%s and status='pending') as pending_approvals
         """,
-        (organization_id,) * 8,
+        (organization_id,) * 9,
     ).fetchone()
 
     recent_missions = conn.execute(
