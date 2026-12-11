@@ -17,6 +17,7 @@ from app.config import get_settings
 from app.permissions import Capability
 from app.schemas import (
     ApprovalDecision,
+    BillingCheckoutRequest,
     ConversationCreate,
     IntegrationCreate,
     IntegrationUpdate,
@@ -34,6 +35,7 @@ from app.schemas import (
     WorkspaceSuggestionRequest,
 )
 from app.services import approvals as approval_service
+from app.services import billing as billing_service
 from app.services import dashboard as dashboard_service
 from app.services import conversations as conversation_service
 from app.services import connectors as connector_service
