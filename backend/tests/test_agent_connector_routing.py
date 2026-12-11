@@ -21,3 +21,14 @@ def test_all_specialists_have_explicit_connector_allowlists():
         "code_auditor", "security_auditor", "auditor", "legal_advisor", "recruiter",
     }
     assert expected <= set(connectors.AGENT_CONNECTOR_ACCESS)
+
+
+def test_external_write_actions_are_restricted_by_specialist():
+    assert connectors.agent_can_execute_connector_action("business", "google_drive", "create_file")
+    assert connectors.agent_can_execute_connector_action("business", "google_calendar", "delete_event")
+    assert connectors.agent_can_execute_connector_action("writer", "google_drive", "update_file")
+    assert connectors.agent_can_execute_connector_action("recruiter", "google_calendar", "create_event")
+    assert not connectors.agent_can_execute_connector_action("recruiter", "google_drive", "delete_file")
+    assert not connectors.agent_can_execute_connector_action("research", "gmail", "send_email")
+    assert not connectors.agent_can_execute_connector_action("coder", "gmail", "send_email")
+    assert not connectors.agent_can_execute_connector_action("unknown_agent", "google_drive", "create_file")
