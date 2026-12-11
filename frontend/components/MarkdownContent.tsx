@@ -18,7 +18,7 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
   let cursor = 0;
   let match: RegExpExecArray | null;
   let index = 0;
-  while ((match = pattern.exec(text)) !== null) {
+  while ((match = token.exec(text)) !== null) {
     if (match.index > cursor) nodes.push(text.slice(cursor, match.index));
     const key = keyPrefix + "-" + index++;
     if (match[3] && safeHttpUrl(match[3])) {
@@ -33,7 +33,7 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
     else if (match[8]) nodes.push(<em key={key}>{match[8]}</em>);
     else if (match[9]) nodes.push(<code key={key} style={{ padding: "2px 5px", borderRadius: 5, background: "var(--bg-raised)", fontSize: "0.92em" }}>{match[9].slice(1, -1)}</code>);
     else nodes.push(match[0]);
-    cursor = pattern.lastIndex;
+    cursor = token.lastIndex;
   }
   if (cursor < text.length) nodes.push(text.slice(cursor));
   return nodes;
