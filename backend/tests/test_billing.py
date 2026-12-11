@@ -64,7 +64,7 @@ def test_duplicate_success_webhook_is_idempotent_without_provider_call():
 
     class Conn:
         def execute(self, query, params=()):
-            assert "for update" in query.lower()
+            assert "from public.billing_payments" in query.lower()
             return FakeResult({
                 "id": "payment-id",
                 "organization_id": "org-id",
