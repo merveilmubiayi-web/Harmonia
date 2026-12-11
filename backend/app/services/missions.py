@@ -201,7 +201,7 @@ def merge_task_output(conn: Connection, *, task_id: UUID, output: dict) -> None:
 def list_tasks(conn: Connection, mission_id: UUID) -> list[dict]:
     return conn.execute(
         """
-        select id, agent_key, title, status, input, output, position, created_at
+        select id, agent_key, title, status, input, output, position, created_at, blocked_at
         from public.tasks
         where mission_id = %s
         order by position, created_at
