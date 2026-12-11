@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, type AIModelOption } from "@/lib/api";
 import type { AgentActivity, ChatMessage, Conversation, Mission, MissionStatus, Task } from "@/lib/types";
 import { MessageInputBar } from "./MessageInputBar";
 import { MarkdownContent } from "./MarkdownContent";
@@ -49,6 +49,10 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
   const [messages, setMessages] = useState<DisplayMessage[] | null>(null);
   const [missionView, setMissionView] = useState<MissionView | null>(null);
   const [input, setInput] = useState("");
+  const [aiModels, setAiModels] = useState<AIModelOption[]>([]);
+  const [selectedModel, setSelectedModel] = useState("");
+  const [reasoningEffort, setReasoningEffort] = useState("medium");
+  const [modelsLoading, setModelsLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [decidingApprovalId, setDecidingApprovalId] = useState<string | null>(null);
   const [cancellingMission, setCancellingMission] = useState(false);
@@ -59,6 +63,13 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
   const bottomRef = useRef<HTMLDivElement>(null);
   const initialMessageHandled = useRef(false);
   const callbacksRef = useRef({ onApprovalsPending, onMissionChange });
+
+  useEffect(() => {
+    let active = true;
+    setModelsLoading(true);
+    api.listAIModels().then((items) => { if (active) setAiModels(items); }).catch(() => { if (active) setAiModels([]); }).finally(() => { if (active) setModelsLoading(false); });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     callbacksRef.current = { onApprovalsPending, onMissionChange };
@@ -200,7 +211,7 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
     setError(null);
 
     try {
-      const result = await api.postMessage(orgId, conversation.id, content, files);
+      const result = await api.postMessage(orgId, conversation.id, content, files, selectedModel ? { modelId: selectedModel, reasoningEffort } : undefined);
       if (result.mission) {
         setMissionView({
           mission: result.mission,
@@ -426,6 +437,19 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
           </section>
         </div>
       )}
+      <div style={{ padding: "0 20px 8px", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <label htmlFor="harmonia-model" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Modèle</label>
+        <select id="harmonia-model" value={selectedModel} onChange={(event) => setSelectedModel(event.target.value)} disabled={sending || modelsLoading} style={{ maxWidth: 220, minWidth: 120, padding: "7px 10px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg-raised)", color: "var(--text-primary)", fontSize: 12 }}>
+          <option value="">Automatique (Harmonia)</option>
+          {aiModels.map((model) => <option key={model.id} value={model.id}>{model.name} · {model.provider}</option>)}
+        </select>
+        <label htmlFor="harmonia-reasoning" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Puissance</label>
+        <select id="harmonia-reasoning" value={reasoningEffort} onChange={(event) => setReasoningEffort(event.target.value)} disabled={sending || !aiModels.find((model) => model.id === selectedModel)?.supports_reasoning} style={{ padding: "7px 10px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg-raised)", color: "var(--text-primary)", fontSize: 12 }}>
+          <option value="low">Faible</option><option value="medium">Moyenne</option><option value="high">Élevée</option><option value="xhigh">Extrême</option>
+        </select>
+        {selectedModel && (() => { const model = aiModels.find((item) => item.id === selectedModel); return model ? <span style={{ fontSize: 10.5, color: "var(--text-faint)" }}>Entrée: {model.input_price_per_million == null ? "n/d" : "$" + model.input_price_per_million + "/M"} · Sortie: {model.output_price_per_million == null ? "n/d" : "$" + model.output_price_per_million + "/M"}</span> : null; })()}
+        {!modelsLoading && aiModels.length === 0 && <span style={{ fontSize: 10.5, color: "var(--text-faint)" }}>Catalogue indisponible — mode automatique actif.</span>}
+      </div>
       <div style={{ padding: "0 20px 20px" }}>
         <MessageInputBar value={input} onChange={setInput} onSubmit={handleSend} disabled={sending} sending={sending} onStop={cancelCurrentMission} stopDisabled={cancellingMission} />
       </div>
