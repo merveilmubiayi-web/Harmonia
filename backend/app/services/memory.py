@@ -61,7 +61,8 @@ def save_memory_candidates(
     *,
     user_id: UUID,
     organization_id: UUID,
-    conversation_id: UUID,
+    conversation_id: UUID | None = None,
+    mission_id: UUID | None = None,
     candidates: list[dict],
     limit: int = 4,
 ) -> int:
@@ -94,7 +95,7 @@ def save_memory_candidates(
             """
             select id from public.agent_memories
             where scope=%s and category=%s and status='active'
-              and content ilike %s
+              and lower(content)=lower(%s)
               and ((scope='user' and user_id=%s) or (scope='organization' and organization_id=%s))
             limit 1
             """,
@@ -111,10 +112,10 @@ def save_memory_candidates(
             """
             insert into public.agent_memories
               (scope, user_id, organization_id, created_by, category, content,
-               confidence, source_conversation_id)
-            values (%s,%s,%s,%s,%s,%s,%s,%s)
+               confidence, source_conversation_id, source_mission_id)
+            values (%s,%s,%s,%s,%s,%s,%s,%s,%s)
             """,
-            (scope, owner_id, org_id, user_id, category, content, confidence, conversation_id),
+            (scope, owner_id, org_id, user_id, category, content, confidence, conversation_id, mission_id),
         )
         saved += 1
     if saved:
