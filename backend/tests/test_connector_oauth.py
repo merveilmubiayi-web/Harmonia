@@ -279,6 +279,7 @@ def test_scope_upgrade_keeps_existing_connected_credentials_until_callback(monke
         google_client_id="google-client-id",
         google_client_secret="google-client-secret",
         connector_oauth_redirect_base_url="https://api.example.test",
+        connector_encryption_key="eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg",
     ))
 
     result = connectors.start_oauth(
