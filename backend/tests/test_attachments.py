@@ -42,6 +42,23 @@ def test_message_limits_attachment_count_and_size():
         MessageCreate(content="", attachments=[too_large])
 
 
+
+def test_rejects_mismatched_mime_and_path_filename():
+    base = {
+        "object_path": "org-id/conversation-id/user-id/file.pdf",
+        "file_name": "rapport.pdf",
+        "mime_type": "text/plain",
+        "size_bytes": 1024,
+    }
+    with pytest.raises(ValidationError):
+        MessageCreate(content="", attachments=[base])
+
+    unsafe_name = {**base, "file_name": "../rapport.pdf", "mime_type": "application/pdf"}
+    with pytest.raises(ValidationError):
+        MessageCreate(content="", attachments=[unsafe_name])
+
+
+
 def test_extracts_plain_text_attachment(monkeypatch):
     monkeypatch.setattr(attachments, "_download", lambda *args: b"Compte rendu\nBudget : 1200 EUR")
     extracted = attachments.extract_attachment_text(
