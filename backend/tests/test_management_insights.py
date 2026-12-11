@@ -56,6 +56,30 @@ def test_atlas_receives_live_tenant_scoped_management_snapshot(api, people, monk
         (organization_id, task_id, owner_id),
     )
 
+    # Une mission d'une autre organisation ne doit jamais être injectée dans le contexte.
+    other_org = api.as_user(owner_id, owner_email).post(
+        "/api/v1/organizations", json={"name": "Autre organisation"}
+    )
+    assert other_org.status_code == 201, other_org.text
+    other_org_id = other_org.json()["id"]
+    other_mission_id = api.db.execute(
+        """
+        insert into public.missions
+          (organization_id, created_by, title, objective, status)
+        values (%s, %s, 'Mission confidentielle', 'Données étrangères', 'running')
+        returning id
+        """,
+        (other_org_id, owner_id),
+    ).fetchone()["id"]
+    api.db.execute(
+        """
+        insert into public.tasks
+          (organization_id, mission_id, position, agent_key, title, status)
+        values (%s, %s, 0, 'analyst', 'SECRET OTHER TENANT TASK', 'queued')
+        """,
+        (other_org_id, other_mission_id),
+    )
+
     captured = []
     original_run_agent = graph.run_agent
 
@@ -81,5 +105,6 @@ def test_atlas_receives_live_tenant_scoped_management_snapshot(api, people, monk
     assert '"priority": "high"' in instruction
     assert "Relancer les prospects" in instruction
     assert member_email not in instruction
+    assert "SECRET OTHER TENANT TASK" not in instruction
     assert "[CONTEXTE PROFESSIONNEL PRIVÉ" not in instruction
     assert "N'invente jamais chiffre d'affaires" in instruction
