@@ -37,3 +37,8 @@ Prices are stored independently in each currency. There is no automatic exchange
 - No payout/withdrawal API is implemented. CinetPay merchant settlement and withdrawal availability, fees, currency settlement and KYC must be confirmed in the merchant account.
 - The currently integrated Python SDK exposes the payment status and transaction identifiers, but its typed `PaymentStatus` does not expose the amount or currency returned by the provider. The webhook therefore **fails closed**: a `SUCCESS` response without matching, server-verified amount and currency is rejected and the subscription remains inactive/pending. This guard is implemented in `billing.py`, covered by unit tests (including a webhook-level test proving no subscription is inserted), and intentionally blocks activation until CinetPay exposes verifiable amount/currency data. Do not remove this guard or enable real billing until CinetPay confirms a raw status response contract (or an equivalent provider-supported control) and the comparison is verified end-to-end.
 - This PR does not configure prices, credentials, live billing, or production deployment.
+
+
+## État d'activation
+
+Les paiements réels sont **désactivés par défaut** (CINETPAY_ENABLED=false). L'ajout futur des clés API ne suffit pas à activer les paiements : il faudra explicitement définir CINETPAY_ENABLED=true après validation du compte marchand, des identifiants, des URL de notification et des tests de rapprochement. Tant que ce drapeau reste faux, le checkout répond 503 et le webhook n'active aucun abonnement.
