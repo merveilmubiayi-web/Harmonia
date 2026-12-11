@@ -109,7 +109,7 @@ def get_watch_settings(conn: Connection, user_id: UUID) -> dict:
         "select enabled, frequency, min_fit_score, timezone, last_run_at, last_error, updated_at from public.recruitment_watches where user_id = %s",
         (user_id,),
     ).fetchone()
-    return row or {"enabled": False, "frequency": "twice_daily", "min_fit_score": 90, "timezone": "Africa/Kinshasa", "last_run_at": None, "last_error": None, "updated_at": None}
+    return row or {"enabled": False, "frequency": "twice_daily", "min_fit_score": 75, "timezone": "Africa/Kinshasa", "last_run_at": None, "last_error": None, "updated_at": None}
 
 
 def update_watch_settings(conn: Connection, user_id: UUID, *, enabled: bool, min_fit_score: int) -> dict:
