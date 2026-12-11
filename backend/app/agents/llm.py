@@ -20,6 +20,7 @@ class OpenAIJSONClient:
             options["base_url"] = base_url
         self._client = OpenAI(**options)
         self._model = model
+        self._base_url = base_url
         self._reasoning_effort = reasoning_effort
 
     def complete_json(self, *, system: str, user: str) -> dict[str, Any]:
