@@ -481,6 +481,12 @@ def list_connector_connections(
 ) -> list[dict]:
     return connector_service.list_connections(conn, user, organization_id)
 
+@router.get("/organizations/{organization_id}/connectors/agent-access")
+def list_connector_agent_access(
+    organization_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)
+) -> list[dict]:
+    return connector_service.list_agent_access(conn, user, organization_id)
+
 
 # ----- atelier de développement GitHub (lecture seule à ce stade) -----
 
