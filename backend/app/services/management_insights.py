@@ -32,6 +32,12 @@ def is_management_question(message: str) -> bool:
     return any(phrase in normalized for phrase in MANAGEMENT_PHRASES)
 
 
+def _safe_member_label(value: str | None, index: int) -> str:
+    if not value or "@" in value:
+        return f"Membre {index + 1}"
+    return value
+
+
 def get_management_context(conn: Connection, actor: AuthUser, organization_id: UUID) -> dict:
     """Construit un instantané compact et tenant-scoped, sans données de conversation."""
     dashboard = get_dashboard(conn, actor, organization_id)
@@ -83,14 +89,14 @@ def get_management_context(conn: Connection, actor: AuthUser, organization_id: U
         ],
         "team_workload": [
             {
-                "display_name": row["display_name"],
+                "display_name": _safe_member_label(row["display_name"], index),
                 "role": row["role"],
                 "assigned_task_count": row["assigned_task_count"],
                 "overdue_task_count": row["overdue_task_count"],
                 "blocked_task_count": row["blocked_task_count"],
                 "responsible_mission_count": row["responsible_mission_count"],
             }
-            for row in operations["team"][:20]
+            for index, row in enumerate(operations["team"][:20])
         ],
         "active_tasks": [
             {
@@ -99,10 +105,10 @@ def get_management_context(conn: Connection, actor: AuthUser, organization_id: U
                 "status": row["status"],
                 "priority": row["priority"],
                 "due_at": row["due_at"],
-                "assigned_name": row["assigned_name"],
+                "assigned_name": _safe_member_label(row["assigned_name"], index) if row["assigned_name"] else None,
                 "blocked_reason": row["blocked_reason"],
             }
-            for row in operations["tasks"][:12]
+            for index, row in enumerate(operations["tasks"][:12])
         ],
         "recent_activity": [
             {
