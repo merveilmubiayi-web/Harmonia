@@ -93,6 +93,7 @@ export function DashboardPanel({
     { label: "Missions actives", value: metrics.active_missions, note: "En file ou en cours" },
     { label: "À valider", value: metrics.pending_approvals, note: "Décisions attendues", action: onOpenApprovals },
     { label: "Travail bloqué", value: metrics.blocked_missions, note: "En pause ou en échec" },
+    { label: "Tâches bloquées", value: metrics.blocked_tasks, note: "Blocages signalés par l’équipe" },
     { label: "Terminées · 30 jours", value: metrics.completed_missions_30d, note: "Missions clôturées" },
     { label: "Tâches ouvertes", value: metrics.open_tasks, note: "À exécuter ou en cours" },
     { label: "En retard", value: metrics.overdue_tasks, note: "Échéance dépassée" },
