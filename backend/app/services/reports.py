@@ -63,7 +63,7 @@ def get_management_report(
 ) -> dict:
     if period not in {"week", "month"}:
         raise ValueError("La période doit être 'week' ou 'month'.")
-    require_capability(conn, actor, organization_id, Capability.MISSION_READ)
+    membership = require_capability(conn, actor, organization_id, Capability.MISSION_READ)
 
     generated_at = datetime.now(timezone.utc)
     period_start = generated_at - timedelta(days=7 if period == "week" else 30)
@@ -201,7 +201,7 @@ def get_management_report(
         (organization_id, period_start, period_start),
     ).fetchall()
 
-    if has_capability(require_capability(conn, actor, organization_id, Capability.MISSION_READ).role, Capability.AUDIT_READ):
+    if has_capability(membership.role, Capability.AUDIT_READ):
         activity_rows = conn.execute(
             """
             select event_type, created_at
