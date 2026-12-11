@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     # Shared secret used only by the scheduled Render recruitment scan.
     recruitment_watch_token: str | None = None
 
+    # Web Push VAPID credentials (private key is server-only).
+    web_push_vapid_public_key: str | None = None
+    web_push_vapid_private_key: str | None = None
+    web_push_vapid_subject: str | None = None
+
     # Cle AES-256 de chiffrement des jetons OAuth des connecteurs (base64 URL-safe).
     # A definir dans Render ; ne jamais prefixer NEXT_PUBLIC_.
     connector_encryption_key: str | None = None
