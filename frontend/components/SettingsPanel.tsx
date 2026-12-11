@@ -141,6 +141,10 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
           }).map((item, index, ordered) => {
             const linked = connections.filter((c) => c.provider === item.provider && c.status === "connected");
             const linkedForScope = linked.filter((c) => c.scope === scope);
+            const authorizedConnection = linkedForScope.find((connection) =>
+              item.scopes.every((requiredScope) => connection.granted_scopes.includes(requiredScope))
+            );
+            const needsScopeUpgrade = linkedForScope.length > 0 && !authorizedConnection;
             const logo = CONNECTOR_LOGOS[item.provider];
             return (
               <div key={item.provider} style={{
@@ -156,12 +160,19 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
                     {linked.length ? linked.map((c) => c.account_label || (c.scope === "organization" ? "Organisation" : "Compte personnel")).join(" · ") : item.category}
                   </div>
                 </div>
-                {linkedForScope.length > 0 ? (
+                {authorizedConnection ? (
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <span style={{ fontSize: 11, color: "var(--success, #16a34a)" }}>Connecté</span>
                     {linkedForScope.map((c) => (
                       <button key={c.id} type="button" className="btn btn-ghost" style={{ fontSize: 11 }} disabled={!!busy} onClick={() => revoke(c.id)}>Déconnecter</button>
                     ))}
+                  </div>
+                ) : needsScopeUpgrade ? (
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                    <span style={{ fontSize: 10.5, color: "var(--warning, #b7791f)" }}>Autorisation à actualiser</span>
+                    <button type="button" className="btn btn-primary" style={{ minWidth: 92 }} disabled={!!busy} onClick={() => connect(item.provider)}>
+                      {busy === item.provider ? "Connexion…" : "Reconnecter"}
+                    </button>
                   </div>
                 ) : item.configured === false ? (
                   <span title={item.setup_note || "Identifiants OAuth à configurer côté serveur"} style={{ fontSize: 11, color: "var(--text-faint)", whiteSpace: "nowrap" }}>À configurer</span>
