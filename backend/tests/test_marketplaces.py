@@ -19,3 +19,12 @@ def test_linkedin_and_upwork_can_be_combined():
 
 def test_unrelated_query_does_not_force_marketplace_domains():
     assert search_domains_for_query("Analyse les tendances économiques") == []
+
+
+def test_job_search_targets_drc_and_international_job_sources():
+    domains = search_domains_for_query("Trouve des offres d’emploi de développeur à Kinshasa")
+    assert "emploi.cd" in domains
+    assert "linkedin.com" in domains
+    assert "tocongo.com" in domains
+    assert "reliefweb.int" in domains
+    assert "careers.un.org" in domains
