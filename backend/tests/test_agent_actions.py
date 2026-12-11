@@ -34,6 +34,17 @@ def test_invalid_recipient_is_rejected():
         )
 
 
+def test_email_subject_rejects_header_injection():
+    with pytest.raises(ValidationError):
+        AgentActionProposal(
+            provider="gmail",
+            operation="send_email",
+            to=["client@example.com"],
+            subject="Bonjour\\r\\nBcc: attacker@example.com",
+            body="Contenu",
+        )
+
+
 def test_unregistered_provider_is_rejected():
     with pytest.raises(ValidationError):
         AgentActionProposal(
