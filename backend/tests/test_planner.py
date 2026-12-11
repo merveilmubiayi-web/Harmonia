@@ -68,7 +68,7 @@ def test_empty_llm_plan_falls_back_to_keyword_plan():
     assert _keys(plan) == ["research"]
 
 
-def test_job_search_is_always_routed_to_research_even_if_llm_suggests_coder():
+def test_job_search_is_always_routed_to_recruiter_even_if_llm_suggests_coder():
     llm = _ScriptedLLM({"tasks": [
         {"agent_key": "coder", "title": "Développement", "instruction": "x", "action": "read"}
     ]})
@@ -90,7 +90,7 @@ def test_recruitment_requests_use_dedicated_specialist():
     assert _keys(plan) == ["recruiter"]
 
 
-def test_recruitment_keywords_do_not_route_to_coder():
+def test_recruitment_keywords_do_not_route_to_coder_or_duplicate_research():
     plan = keyword_plan("Je cherche un emploi comme développeur full-stack")
-    assert "recruiter" in _keys(plan)
+    assert _keys(plan) == ["recruiter"]
     assert "coder" not in _keys(plan)
