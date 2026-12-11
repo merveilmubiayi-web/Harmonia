@@ -17,12 +17,14 @@ def enqueue_mission(
     organization_id: UUID,
     created_by: UUID,
     priority: int = 0,
+    model_id: str | None = None,
+    reasoning_effort: str | None = None,
 ) -> dict:
     row = conn.execute(
         """
         insert into public.mission_jobs
-            (mission_id, organization_id, created_by, priority, status, available_at)
-        values (%s, %s, %s, %s, 'queued', clock_timestamp())
+            (mission_id, organization_id, created_by, priority, status, available_at, model_id, reasoning_effort)
+        values (%s, %s, %s, %s, 'queued', clock_timestamp(), %s, %s)
         on conflict (mission_id) do update
         set status = 'queued',
             attempt_count = 0,
@@ -38,7 +40,7 @@ def enqueue_mission(
         where public.mission_jobs.status in ('completed', 'failed', 'cancelled')
         returning id, status, attempt_count
         """,
-        (mission_id, organization_id, created_by, priority),
+        (mission_id, organization_id, created_by, priority, model_id, reasoning_effort),
     ).fetchone()
     if row is None:
         row = conn.execute(
@@ -101,7 +103,8 @@ def claim_next_job(conn: Connection, worker_id: str, lease_seconds: int = 300) -
         from candidate
         where job.id = candidate.id
         returning job.id, job.mission_id, job.organization_id, job.created_by,
-                  job.attempt_count, job.max_attempts, job.lease_generation
+                  job.attempt_count, job.max_attempts, job.lease_generation,
+                  job.model_id, job.reasoning_effort
         """,
         (worker_id, lease_seconds),
     ).fetchone()
