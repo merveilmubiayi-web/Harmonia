@@ -16,6 +16,13 @@ _registry: dict[str, pybreaker.CircuitBreaker] = {}
 _registry_lock = RLock()
 
 
+def _is_client_http_error(exc: BaseException) -> bool:
+    """Les réponses HTTP 4xx signalent une requête invalide, pas une panne fournisseur."""
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None)
+    return isinstance(status, int) and 400 <= status < 500
+
+
 def get_breaker(dependency: str) -> pybreaker.CircuitBreaker:
     """Retourne un breaker partagé par dépendance, sûr en environnement multi-threads."""
     key = dependency.strip().lower()
@@ -28,6 +35,7 @@ def get_breaker(dependency: str) -> pybreaker.CircuitBreaker:
                 fail_max=FAIL_MAX,
                 reset_timeout=RESET_TIMEOUT,
                 name=f"harmonia:{key}",
+                exclude=[_is_client_http_error],
             )
             _registry[key] = breaker
         return breaker
