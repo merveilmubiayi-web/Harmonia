@@ -1,0 +1,34 @@
+name: Recruitment watch
+
+on:
+  schedule:
+    # 07:00 and 19:00 in Kinshasa (UTC+1): 06:00 and 18:00 UTC.
+    - cron: "0 6,18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recruitment-watch
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trigger Harmonia recruitment scan
+        env:
+          HARMONIA_API_URL: https://harmonia-api-r502.onrender.com
+          RECRUITMENT_WATCH_TOKEN: ${{ secrets.RECRUITMENT_WATCH_TOKEN }}
+        run: |
+          if [ -z "$RECRUITMENT_WATCH_TOKEN" ]; then
+            echo "::error::Repository secret RECRUITMENT_WATCH_TOKEN is not configured."
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error \
+            --retry 2 --retry-delay 15 --connect-timeout 20 --max-time 360 \
+            -X POST "$HARMONIA_API_URL/api/v1/internal/recruitment-watch/run" \
+            -H "Authorization: Bearer $RECRUITMENT_WATCH_TOKEN" \
+            -H "Accept: application/json"
