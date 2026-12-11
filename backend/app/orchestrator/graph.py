@@ -1081,7 +1081,9 @@ def resume_mission(
             profile_context["memory"] = memories
         conn.commit()
         management_context = (
-            management_insights.get_management_context(conn, actor, organization_id)
+            management_insights.get_management_context(
+                conn, actor, organization_id, exclude_mission_id=mission_id
+            )
             if management_insights.is_management_question(mission["objective"])
             else None
         )
