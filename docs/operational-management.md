@@ -11,6 +11,7 @@ La migration `20261211190000_operational_management.sql` :
 - ajoute `missions.responsible_user_id`, initialisé avec le créateur pour les missions existantes ;
 - ajoute `tasks.assigned_to` pour le collaborateur chargé du suivi ;
 - ajoute `tasks.blocked_reason` et `tasks.blocked_at` pour signaler un blocage humain sans falsifier le statut d'exécution de l'agent ;
+- un blocage actif met la mission en pause ; après levée du blocage, la reprise reste une action explicite et n'est jamais automatique.
 - ajoute des index pour les recherches par responsable, affectation et blocage.
 
 Les priorités et échéances (`tasks.priority`, `tasks.due_at`) sont introduites par la migration H-02.
@@ -23,6 +24,7 @@ Les priorités et échéances (`tasks.priority`, `tasks.due_at`) sont introduite
 - Tous les changements vérifient que l'affecté est un membre actif de la même organisation.
 - La lecture exige `mission:read`; les modifications exigent `operations:manage`, réservé aux propriétaires et administrateurs.
 - Chaque modification est tracée dans le journal d'audit sans enregistrer le texte du motif de blocage.
+- Le graphe refuse de poursuivre une tâche encore bloquée ; une tentative de reprise avant levée du blocage remet la mission en pause.
 
 ## Interface
 
