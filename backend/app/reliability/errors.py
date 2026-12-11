@@ -52,7 +52,7 @@ def classify_agent_error(exc: BaseException) -> dict[str, Any]:
         retryable = False
 
     return {
-        "error": "agent_error",
+        "error": "erreur_agent",
         "code": category,
         "category": category,
         "source": "llm" if module.startswith("openai") or name == "LLMNotConfiguredError" else ("tool" if module.startswith("httpx") else "agent"),
