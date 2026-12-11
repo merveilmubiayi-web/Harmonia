@@ -189,3 +189,74 @@ def test_provider_status_without_amount_or_currency_fails_closed():
 
     payment = {"amount": 1200, "currency": "USD"}
     assert not _provider_amount_matches(SimpleNamespace(status="SUCCESS"), payment)
+
+
+
+def test_success_webhook_without_verified_amount_does_not_activate_subscription(monkeypatch):
+    from types import SimpleNamespace
+
+    import app.services.billing as billing
+
+    class PaymentApi:
+        def get_status(self, transaction_id, country):
+            return SimpleNamespace(
+                status="SUCCESS",
+                merchant_transaction_id="HM123",
+                transaction_id="provider-123",
+            )
+
+    class FakeClient:
+        def __init__(self, config):
+            self.payment = PaymentApi()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class Conn:
+        def __init__(self):
+            self.calls = []
+            self.commits = 0
+
+        def execute(self, query, params=()):
+            self.calls.append(query.lower())
+            return FakeResult({
+                "id": "payment-id",
+                "organization_id": "org-id",
+                "plan_id": "starter",
+                "merchant_transaction_id": "HM123",
+                "provider_transaction_id": "provider-123",
+                "notify_token_sha256": _token_digest("valid-notify-token"),
+                "billing_period": "month",
+                "amount": 1200,
+                "currency": "USD",
+                "status": "pending",
+            })
+
+        def commit(self):
+            self.commits += 1
+
+    monkeypatch.setattr(billing, "CinetPayClient", FakeClient)
+    monkeypatch.setattr(
+        billing,
+        "parse_notification",
+        lambda body: SimpleNamespace(
+            merchant_transaction_id="HM123",
+            transaction_id="provider-123",
+            notify_token="valid-notify-token",
+        ),
+    )
+    settings = SimpleNamespace(
+        cinetpay_api_key="sk_test_example",
+        cinetpay_api_password="test-secret",
+    )
+    conn = Conn()
+
+    with pytest.raises(HTTPException) as error:
+        billing.process_webhook(conn, {}, settings)
+
+    assert error.value.status_code == 409
+    assert conn.commits == 1
+    assert not any("insert into public.billing_subscriptions" in query for query in conn.calls)
