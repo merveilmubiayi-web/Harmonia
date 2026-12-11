@@ -16,6 +16,8 @@ MARKETPLACE_DOMAINS: dict[str, tuple[str, ...]] = {
     "contra": ("contra.com",),
 }
 
+JOB_SOURCE_DOMAINS = ("emploi.cd", "cd.linkedin.com", "linkedin.com", "tocongo.com", "reliefweb.int", "unjobs.org", "careers.un.org", "jobs.un.org")
+
 ALL_MARKETPLACE_DOMAINS = tuple(
     domain for domains in MARKETPLACE_DOMAINS.values() for domain in domains
 )
@@ -39,4 +41,6 @@ def search_domains_for_query(query: str) -> list[str]:
     elif any(term in lowered for term in ("freelance", "mission indépendante", "plateforme freelance")):
         selected.extend(ALL_MARKETPLACE_DOMAINS)
 
+    if any(term in lowered for term in ("emploi", "job", "recrut", "offre", "poste", "candidature", "stage", "career", "vacancy")):
+        selected.extend(JOB_SOURCE_DOMAINS)
     return list(dict.fromkeys(selected))
