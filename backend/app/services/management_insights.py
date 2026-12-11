@@ -17,13 +17,13 @@ MANAGEMENT_PHRASES = (
     "taches en cours", "taches ouvertes", "missions terminees", "taches terminees",
     "en retard", "retard", "echeance", "echeances",
     "activite de l entreprise", "activite de l equipe", "activites recentes",
-    "performance", "kpi", "indicateur", "indicateurs", "chiffre d affaires",
+    "performance de l entreprise", "performance de l equipe", "kpi", "indicateur", "indicateurs", "chiffre d affaires",
     "rentabilite", "budget", "depenses", "couts", "marge", "revenus",
-    "charge de travail", "charge de l equipe", "equipe", "blocage", "bloque",
-    "validation", "validations", "validation en attente", "validations en attente",
+    "charge de travail", "charge de l equipe", "blocage", "bloque",
+    "validation en attente", "validations en attente",
     "avancement", "rapport d activite", "synthese de l entreprise",
     "synthese de l activite", "progression", "pilotage", "tableau de bord",
-    "comment se porte",
+    "comment se porte l entreprise",
 )
 
 
