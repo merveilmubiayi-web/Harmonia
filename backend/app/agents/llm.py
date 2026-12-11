@@ -10,6 +10,7 @@ from app.agents.base import LLMClient
 from app.reliability.retry import retry_transient
 from app.reliability.breakers import call_with_breaker
 from app.config import Settings, get_settings
+from app.reliability.telemetry import traced_span
 
 
 class OpenAIJSONClient:
@@ -35,9 +36,10 @@ class OpenAIJSONClient:
                 backoff=2.0,
             )
 
-        response = call_with_breaker(f"llm:{self._model}", request)
-        content = response.choices[0].message.content or "{}"
-        data = json.loads(content)
+        with traced_span("llm.complete_json", **{"operation": "llm", "model": self._model}):
+            response = call_with_breaker(f"llm:{self._model}", request)
+            content = response.choices[0].message.content or "{}"
+            data = json.loads(content)
         if not isinstance(data, dict):
             raise ValueError("Réponse JSON inattendue du modèle")
         return data
