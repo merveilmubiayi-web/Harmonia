@@ -10,7 +10,7 @@ interface SettingsPanelProps {
   onOrgRenamed: (name: string) => void;
 }
 
-type SettingsSection = "overview" | "profile" | "connectors" | "organization";
+type SettingsSection = "overview" | "profile" | "connectors" | "organization" | "billing";
 
 export function SettingsPanel({ org, onOrgRenamed }: SettingsPanelProps) {
   const [section, setSection] = useState<SettingsSection>("overview");
@@ -27,6 +27,7 @@ export function SettingsPanel({ org, onOrgRenamed }: SettingsPanelProps) {
             <SettingsOption title="Profil professionnel" description="Ajouter ou modifier votre parcours, vos compétences et vos préférences." onClick={() => setSection("profile")} />
             <SettingsOption title="Connecteurs" description="Relier GitHub, Google Drive, Gmail et vos autres outils." onClick={() => setSection("connectors")} />
             <SettingsOption title="Organisation" description="Gérer le nom et les informations de votre espace de travail." onClick={() => setSection("organization")} />
+            {org.role === "owner" && <SettingsOption title="Abonnement et paiements" description="Consulter les offres Harmonia et payer en USD ou CDF." onClick={() => setSection("billing")} />}
           </>
         ) : (
           <>
@@ -34,6 +35,7 @@ export function SettingsPanel({ org, onOrgRenamed }: SettingsPanelProps) {
             {section === "profile" && <PersonalProfileSection />}
             {section === "connectors" && <OAuthConnectorsSection org={org} />}
             {section === "organization" && <OrganizationSection org={org} onRenamed={onOrgRenamed} />}
+            {section === "billing" && <BillingSection org={org} />}
           </>
         )}
       </div>
@@ -222,6 +224,97 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
         </div>
       )}
 
+    </section>
+  );
+}
+
+
+function BillingSection({ org }: { org: Organization }) {
+  const [plans, setPlans] = useState<import("@/lib/api").BillingPlan[]>([]);
+  const [subscription, setSubscription] = useState<import("@/lib/api").BillingSubscription | null>(null);
+  const [currency, setCurrency] = useState<"USD" | "CDF">("USD");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([api.listBillingPlans(), api.getBillingSubscription(org.id)])
+      .then(([items, current]) => {
+        if (!active) return;
+        setPlans(items);
+        setSubscription(current);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof ApiError ? err.message : "Impossible de charger la facturation.");
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [org.id]);
+
+  async function subscribe(planId: string) {
+    if (busy) return;
+    setBusy(planId);
+    setError(null);
+    try {
+      const checkout = await api.createBillingCheckout(org.id, planId, currency);
+      const url = new URL(checkout.checkout_url);
+      if (url.protocol !== "https:") throw new Error("Adresse de paiement non sécurisée.");
+      window.location.assign(url.toString());
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : "Impossible de démarrer le paiement.");
+      setBusy(null);
+    }
+  }
+
+  const formatPrice = (amount: number) => new Intl.NumberFormat("fr-CD", {
+    style: "currency", currency, maximumFractionDigits: 0,
+  }).format(amount);
+
+  return (
+    <section>
+      <h2 style={{ fontSize: 18, marginBottom: 6 }}>Abonnement Harmonia</h2>
+      <p style={{ color: "var(--text-faint)", fontSize: 12.5, marginBottom: 14 }}>
+        Les tarifs sont proposés dans les deux devises. Le paiement est confirmé par CinetPay avant l'activation.
+      </p>
+      {error && <div className="error-banner" role="alert" style={{ marginBottom: 12 }}>{error}</div>}
+      {subscription && (
+        <div className="card" style={{ marginBottom: 14 }}>
+          <strong>Abonnement actif : {subscription.plan_name}</strong>
+          <div style={{ color: "var(--text-faint)", fontSize: 12, marginTop: 5 }}>
+            Payé en {subscription.currency} · échéance {new Date(subscription.expires_at).toLocaleDateString("fr-CD")}
+          </div>
+        </div>
+      )}
+      <div className="card" style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
+        <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Devise :</span>
+        <button type="button" className={currency === "USD" ? "btn btn-primary" : "btn btn-ghost"} onClick={() => setCurrency("USD")}>USD ($)</button>
+        <button type="button" className={currency === "CDF" ? "btn btn-primary" : "btn btn-ghost"} onClick={() => setCurrency("CDF")}>CDF (FC)</button>
+      </div>
+      {loading ? <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Chargement des offres…</p> : plans.length === 0 ? (
+        <div className="card" style={{ color: "var(--text-muted)", fontSize: 13 }}>
+          Les offres sont en préparation. Les paiements réels ne seront activés qu'après configuration des tarifs et des clés CinetPay.
+        </div>
+      ) : (
+        <div style={{ display: "grid", gap: 10 }}>
+          {plans.map((plan) => (
+            <div className="card" key={plan.id} style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <div style={{ flex: 1, minWidth: 180 }}>
+                <strong style={{ fontSize: 14 }}>{plan.name}</strong>
+                <p style={{ color: "var(--text-faint)", fontSize: 12, margin: "4px 0 0" }}>{plan.description}</p>
+                <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 6 }}>{plan.billing_period === "year" ? "Facturation annuelle" : "Facturation mensuelle"}</div>
+              </div>
+              <strong style={{ fontSize: 17, whiteSpace: "nowrap" }}>{formatPrice(currency === "USD" ? plan.price_usd : plan.price_cdf)}</strong>
+              <button type="button" className="btn btn-primary" disabled={!!busy} onClick={() => subscribe(plan.id)}>
+                {busy === plan.id ? "Préparation…" : "S'abonner"}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <p style={{ color: "var(--text-faint)", fontSize: 11, marginTop: 12 }}>
+        Le retour depuis la page de paiement ne suffit pas à activer l'abonnement : Harmonia attend la confirmation sécurisée du serveur CinetPay.
+      </p>
     </section>
   );
 }
