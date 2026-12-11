@@ -40,14 +40,14 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
 
 function collectSources(content: string) {
   const found = new Map<string, { url: string; domain: string; label: string }>();
-  const pattern = /\\[([^\\]]+)\\]\\((https?:\\/\\/[^)\\s]+)\\)|(https?:\\/\\/[^\\s<>()]+)/g;
+  const pattern = /\[([^]]+)\]((https?://[^)s]+))|(https?://[^s<>()]+)/g;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(content)) !== null) {
     const rawUrl = (match[2] || match[3] || "").replace(/[.,;!?]+$/, "");
     if (!safeHttpUrl(rawUrl)) continue;
     try {
       const parsed = new URL(rawUrl);
-      const domain = parsed.hostname.replace(/^www\\./, "");
+      const domain = parsed.hostname.replace(/^www\./, "");
       if (["localhost", "127.0.0.1"].includes(domain)) continue;
       if (!found.has(domain)) found.set(domain, { url: rawUrl, domain, label: match[1]?.trim() || domain });
     } catch { /* Ignore malformed URLs. */ }
@@ -56,7 +56,7 @@ function collectSources(content: string) {
 }
 
 export function MarkdownContent({ content, showSources = false }: { content: string; showSources?: boolean }) {
-  const lines = content.replace(/\\r\\n/g, "\\n").split("\\n");
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let paragraph: string[] = [];
   let list: Array<{ text: string; checked?: boolean }> = [];
@@ -91,14 +91,14 @@ export function MarkdownContent({ content, showSources = false }: { content: str
     if (line.trim().startsWith("\x60\x60\x60")) {
       flushParagraph(); flushList();
       if (inCode) {
-        blocks.push(<pre key={"code-" + blocks.length} className="markdown-code"><code>{code.join("\\n")}</code></pre>);
+        blocks.push(<pre key={"code-" + blocks.length} className="markdown-code"><code>{code.join("\n")}</code></pre>);
         code = []; inCode = false;
       } else inCode = true;
       continue;
     }
     if (inCode) { code.push(line); continue; }
 
-    const heading = /^(#{1,3})\\s+(.+)$/.exec(line);
+    const heading = /^(#{1,3})\s+(.+)$/.exec(line);
     if (heading) {
       flushParagraph(); flushList();
       const level = heading[1].length;
@@ -107,15 +107,15 @@ export function MarkdownContent({ content, showSources = false }: { content: str
       continue;
     }
 
-    if (/^\\s*(---+|___+|\\*\\*\\*+)\\s*$/.test(line)) {
+    if (/^\s*(---+|___+|\*\*\*+)\s*$/.test(line)) {
       flushParagraph(); flushList();
       blocks.push(<hr key={"hr-" + blocks.length} className="markdown-divider" />);
       continue;
     }
 
-    const check = /^\\s*[-*]\\s+\\[([ xX])\\]\\s+(.+)$/.exec(line);
-    const unordered = /^\\s*[-*]\\s+(.+)$/.exec(line);
-    const ordered = /^\\s*\\d+[.)]\\s+(.+)$/.exec(line);
+    const check = /^\s*[-*]\s+\[([ xX])\]\s+(.+)$/.exec(line);
+    const unordered = /^\s*[-*]\s+(.+)$/.exec(line);
+    const ordered = /^\s*\d+[.)]\s+(.+)$/.exec(line);
     if (check || unordered || ordered) {
       flushParagraph();
       const nextType = ordered ? "ol" : "ul";
@@ -127,9 +127,9 @@ export function MarkdownContent({ content, showSources = false }: { content: str
     }
 
     const tableSeparator = lines[lineIndex + 1] || "";
-    if (line.includes("|") && /^\\s*\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?\\s*)+\\|?\\s*$/.test(tableSeparator)) {
+    if (line.includes("|") && /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(tableSeparator)) {
       flushParagraph(); flushList();
-      const cells = (value: string) => value.trim().replace(/^\\|/, "").replace(/\\|$/, "").split("|").map((cell) => cell.trim());
+      const cells = (value: string) => value.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
       const headers = cells(line);
       const rows: string[][] = [];
       lineIndex += 2;
@@ -149,7 +149,7 @@ export function MarkdownContent({ content, showSources = false }: { content: str
     paragraph.push(line.trim());
   }
   flushParagraph(); flushList();
-  if (inCode && code.length) blocks.push(<pre key="code-final" className="markdown-code"><code>{code.join("\\n")}</code></pre>);
+  if (inCode && code.length) blocks.push(<pre key="code-final" className="markdown-code"><code>{code.join("\n")}</code></pre>);
 
   const sources = showSources ? collectSources(content) : [];
   return (
