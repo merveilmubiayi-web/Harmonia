@@ -396,3 +396,33 @@ def test_oauth_callback_commits_state_consumption_before_token_exchange(monkeypa
 
     assert events.index("commit") < events.index("token_exchange")
 
+def test_google_oauth_scopes_keep_existing_features_and_remove_redundancy():
+    # Drive search/read and Harmonia-created file operations remain available.
+    assert connectors.OAUTH["google_drive"]["scopes"] == [
+        "https://www.googleapis.com/auth/drive.readonly",
+        "https://www.googleapis.com/auth/drive.file",
+    ]
+
+    # Gmail search/read, draft creation and sending remain available.
+    assert connectors.OAUTH["gmail"]["scopes"] == [
+        "https://www.googleapis.com/auth/gmail.readonly",
+        "https://www.googleapis.com/auth/gmail.compose",
+    ]
+
+    # calendar.events covers the read/write event operations used by Harmonia.
+    assert connectors.OAUTH["google_calendar"]["scopes"] == [
+        "https://www.googleapis.com/auth/calendar.events",
+    ]
+
+
+def test_google_connector_catalog_exposes_the_configured_scope_set(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(connectors, "get_settings", lambda: SimpleNamespace(
+        google_client_id="client-id",
+        google_client_secret="client-secret",
+        connector_oauth_redirect_base_url="https://api.example.test",
+    ))
+    catalog = {item["provider"]: item for item in connectors.list_catalog()}
+    for provider in ("google_drive", "gmail", "google_calendar"):
+        assert catalog[provider]["scopes"] == connectors.OAUTH[provider]["scopes"]
