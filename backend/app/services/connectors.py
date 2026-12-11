@@ -31,7 +31,7 @@ OAUTH = {
         "client": ("google_client_id", "google_client_secret"),
         "authorize": "https://accounts.google.com/o/oauth2/v2/auth",
         "token": "https://oauth2.googleapis.com/token",
-        "scopes": ["https://www.googleapis.com/auth/gmail.readonly"],
+        "scopes": ["https://www.googleapis.com/auth/gmail.compose"],
         "pkce": True,
     },
     "google_calendar": {
@@ -110,7 +110,7 @@ def agent_can_access_connector(agent_key: str, provider: str) -> bool:
 
 CONNECTORS = (
     {"provider": "google_drive", "name": "Google Drive", "category": "knowledge", "actions": ["search", "read"]},
-    {"provider": "gmail", "name": "Gmail", "category": "communication", "actions": ["search", "read"]},
+    {"provider": "gmail", "name": "Gmail", "category": "communication", "actions": ["search", "read", "create_draft", "send_email"]},
     {"provider": "google_calendar", "name": "Google Calendar", "category": "planning", "actions": ["search", "read"]},
     {"provider": "microsoft_365", "name": "Microsoft 365", "category": "productivity", "actions": ["search", "read"]},
     {"provider": "slack", "name": "Slack", "category": "communication", "actions": ["search", "read"]},
@@ -814,3 +814,110 @@ def search_available_sources(
             # Un provider défaillant ne bloque jamais la mission et aucun secret n'est logué.
             continue
     return results[:20]
+
+
+def execute_agent_action(
+    conn: Connection,
+    actor: AuthUser,
+    organization_id: UUID,
+    agent_key: str,
+    action: dict[str, Any],
+) -> dict[str, Any]:
+    """Exécute une action Gmail déjà approuvée, avec contrôle d'accès et scopes côté serveur."""
+    from email.message import EmailMessage
+    import base64
+    import re
+
+    if not isinstance(action, dict) or action.get("provider") != "gmail":
+        raise HTTPException(status_code=422, detail="Action externe non prise en charge.")
+    operation = action.get("operation")
+    if operation not in {"create_draft", "send_email"}:
+        raise HTTPException(status_code=422, detail="Opération Gmail non autorisée.")
+    if not agent_can_access_connector(agent_key, "gmail"):
+        raise HTTPException(status_code=403, detail="Cet agent n'est pas autorisé à utiliser Gmail.")
+    if get_active_membership(conn, actor.id, organization_id) is None:
+        raise HTTPException(status_code=404, detail="Organisation introuvable.")
+
+    row = conn.execute(
+        """select c.id, c.granted_scopes, cr.access_token_ciphertext,
+                  cr.refresh_token_ciphertext, cr.expires_at
+           from public.connector_connections c
+           join public.connector_credentials cr on cr.connection_id=c.id
+           where c.organization_id=%s and c.provider='gmail' and c.status='connected'
+             and (c.scope='organization' or c.owner_user_id=%s)
+           order by case when c.scope='personal' then 0 else 1 end
+           limit 1""",
+        (organization_id, actor.id),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=409, detail="Connectez Gmail avant de demander cette action.")
+    required_scope = "https://www.googleapis.com/auth/gmail.compose"
+    if required_scope not in (row["granted_scopes"] or []):
+        raise HTTPException(status_code=403, detail="Reconnectez Gmail pour accorder l'autorisation de création et d'envoi de brouillons.")
+
+    connection_id = row["id"]
+    if row["expires_at"] and row["expires_at"] <= datetime.now(timezone.utc):
+        if not row["refresh_token_ciphertext"]:
+            raise HTTPException(status_code=403, detail="La session Gmail a expiré. Reconnectez le compte.")
+        refreshed = _refresh_access_token(conn, connection_id, "gmail", bytes(row["refresh_token_ciphertext"]))
+        if not refreshed:
+            raise HTTPException(status_code=503, detail="Impossible de renouveler l'accès Gmail. Reconnectez le compte.")
+        token = refreshed[0]
+    else:
+        try:
+            token = decrypt_token(bytes(row["access_token_ciphertext"]), associated_data=str(connection_id).encode())
+        except Exception:
+            raise HTTPException(status_code=503, detail="Impossible de déchiffrer la connexion Gmail.") from None
+
+    recipients, cc, bcc = action.get("to"), action.get("cc") or [], action.get("bcc") or []
+    subject, body = action.get("subject"), action.get("body")
+    if (
+        not isinstance(recipients, list) or not recipients or len(recipients) > 10
+        or not isinstance(cc, list) or len(cc) > 10
+        or not isinstance(bcc, list) or len(bcc) > 10
+        or not isinstance(subject, str) or not subject.strip() or len(subject) > 998
+        or not isinstance(body, str) or not body.strip() or len(body) > 30000
+    ):
+        raise HTTPException(status_code=422, detail="Le contenu de l'e-mail est incomplet ou invalide.")
+    addresses = recipients + cc + bcc
+    if any(not isinstance(address, str) or not re.fullmatch(r"[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+", address.strip()) for address in addresses):
+        raise HTTPException(status_code=422, detail="Une adresse e-mail est invalide.")
+
+    message = EmailMessage()
+    message["To"] = ", ".join(recipients)
+    if cc:
+        message["Cc"] = ", ".join(cc)
+    if bcc:
+        message["Bcc"] = ", ".join(bcc)
+    message["Subject"] = subject.strip()
+    message.set_content(body)
+    raw = base64.urlsafe_b64encode(message.as_bytes()).decode().rstrip("=")
+    endpoint = (
+        "https://gmail.googleapis.com/gmail/v1/users/me/drafts"
+        if operation == "create_draft"
+        else "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
+    )
+    payload = {"message": {"raw": raw}} if operation == "create_draft" else {"raw": raw}
+    try:
+        response = httpx.post(
+            endpoint,
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            json=payload,
+            timeout=httpx.Timeout(25.0, connect=5.0),
+        )
+        if response.status_code in {401, 403}:
+            raise HTTPException(status_code=403, detail="Gmail a refusé l'action. Reconnectez le compte et vérifiez les autorisations.")
+        response.raise_for_status()
+        result = response.json()
+    except HTTPException:
+        raise
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Gmail n'a pas confirmé le résultat. Vérifiez la boîte d'envoi avant toute nouvelle tentative.") from None
+
+    return {
+        "executed": True,
+        "provider": "gmail",
+        "operation": operation,
+        "provider_id": result.get("id") or result.get("message", {}).get("id"),
+        "thread_id": result.get("threadId") or result.get("message", {}).get("threadId"),
+    }
