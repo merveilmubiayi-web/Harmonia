@@ -906,14 +906,20 @@ def _invoke_mission_graph(ctx: MissionContext, mission_id: UUID, state: MissionS
     settings = get_settings()
     with mission_checkpointer(settings.database_url) as checkpointer:
         config = {"configurable": {"thread_id": str(mission_id)}}
-        # Si le processus est mort avant le premier checkpoint, on s'appuie sur le plan
-        # métier déjà commité : tâches présentes => reprendre execute ; aucune tâche =>
-        # relancer plan. Cela évite de dupliquer les tâches lors d'un crash en fin de plan.
-        if state.get("resume") and checkpointer.get_tuple(config) is None:
-            state = {
-                **state,
-                "resume": bool(mission_db.list_tasks(ctx.conn, mission_id)),
-            }
+        # Le checkpoint LangGraph peut exister même si le processus est mort pendant
+        # le nœud plan, avant le commit des tâches métier. La base métier est donc la
+        # source de vérité pour décider si la reprise doit replanifier ou exécuter.
+        if state.get("resume"):
+            has_persisted_tasks = bool(mission_db.list_tasks(ctx.conn, mission_id))
+            checkpoint_exists = checkpointer.get_tuple(config) is not None
+            if not has_persisted_tasks:
+                # Aucun plan n'a été validé : rejouer plan, même si un checkpoint
+                # technique existe déjà pour ce thread.
+                state = {**state, "resume": False}
+            elif not checkpoint_exists:
+                # Le plan métier a été validé, mais le checkpoint correspondant
+                # manque : les tâches sont suffisantes pour reprendre execute.
+                state = {**state, "resume": True}
         return _build_graph(ctx, checkpointer).invoke(
             state,
             config=config,
