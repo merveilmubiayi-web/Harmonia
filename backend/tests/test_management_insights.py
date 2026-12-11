@@ -65,6 +65,7 @@ def test_atlas_receives_live_tenant_scoped_management_snapshot(api, people, monk
         return original_run_agent(agent_key, instruction, previous, llm, original_request)
 
     monkeypatch.setattr(graph, "run_agent", capture_management_instruction)
+    monkeypatch.setenv("ATLAS_CONVERSATION_MODE_ENABLED", "true")
     response = api.as_user(owner_id, owner_email).post(
         f"/api/v1/organizations/{organization_id}/conversations/{conversation_id}/messages",
         json={"content": "Fais le bilan de l'activité de l'entreprise : missions en retard, validations en attente et charge de l'équipe."},
