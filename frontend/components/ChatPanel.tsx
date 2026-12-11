@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type AIModelOption } from "@/lib/api";
 import type { AgentActivity, ChatMessage, Conversation, Mission, MissionStatus, Task } from "@/lib/types";
 import { MessageInputBar } from "./MessageInputBar";
+import { ModelPicker } from "./ModelPicker";
 import { MarkdownContent } from "./MarkdownContent";
 import { supabase } from "@/lib/supabase";
 
@@ -53,6 +54,7 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
   const [selectedModel, setSelectedModel] = useState("");
   const [reasoningEffort, setReasoningEffort] = useState("medium");
   const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [decidingApprovalId, setDecidingApprovalId] = useState<string | null>(null);
   const [cancellingMission, setCancellingMission] = useState(false);
@@ -366,13 +368,8 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
           <p style={{ color: "var(--text-muted)" }}>Chargement de la conversation…</p>
         ) : messages.length === 0 ? (
           <div style={{ maxWidth: 620, margin: "auto", textAlign: "center", padding: "48px 20px" }}>
-            <div className="brand-wordmark" style={{ justifyContent: "center", marginBottom: 18 }}>
-              <span className="brand-mark" /> ATLAS
-            </div>
-            <h2 style={{ fontSize: 25, lineHeight: 1.25, marginBottom: 12 }}>Bonjour {displayName},</h2>
-            <p style={{ color: "var(--text-muted)", fontSize: 16, lineHeight: 1.6 }}>
-              Quelle mission as-tu à nous confier aujourd’hui ?
-            </p>
+            <h1 style={{ fontFamily: "Georgia, serif", fontSize: "clamp(30px,5vw,44px)", letterSpacing: "-.04em", fontWeight: 600, margin: "0 0 46px" }}>Allez, on repart, {displayName} !</h1>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 8, borderRadius: 999, padding: "12px 20px", background: "var(--bg-raised)", color: "var(--text-muted)", fontSize: 14, fontWeight: 600 }}><span>Forfait Free</span><span style={{ opacity: .5 }}>·</span><button type="button" onClick={() => setModelPickerOpen(true)} style={{ border: 0, background: "transparent", padding: 0, color: "var(--text)", fontWeight: 700 }}>Mettre à niveau</button></div>
           </div>
         ) : (
           messages.map((m) => <MessageBubble key={m.id} message={m} onDelete={() => setMessagePendingDelete(m)} onRate={async (rating) => { try { await api.rateMessage(orgId, conversation.id, m.id, rating); } catch (err) { setError(err instanceof ApiError ? err.message : "Évaluation impossible."); } }} />)
@@ -437,22 +434,10 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
           </section>
         </div>
       )}
-      <div style={{ padding: "0 20px 8px", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <label htmlFor="harmonia-model" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Modèle</label>
-        <select id="harmonia-model" value={selectedModel} onChange={(event) => setSelectedModel(event.target.value)} disabled={sending || modelsLoading} style={{ maxWidth: 220, minWidth: 120, padding: "7px 10px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg-raised)", color: "var(--text-primary)", fontSize: 12 }}>
-          <option value="">Automatique (Harmonia)</option>
-          {aiModels.map((model) => <option key={model.id} value={model.id}>{model.name} · {model.provider}</option>)}
-        </select>
-        <label htmlFor="harmonia-reasoning" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Puissance</label>
-        <select id="harmonia-reasoning" value={reasoningEffort} onChange={(event) => setReasoningEffort(event.target.value)} disabled={sending || !aiModels.find((model) => model.id === selectedModel)?.supports_reasoning} style={{ padding: "7px 10px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg-raised)", color: "var(--text-primary)", fontSize: 12 }}>
-          <option value="low">Faible</option><option value="medium">Moyenne</option><option value="high">Élevée</option><option value="xhigh">Extrême</option>
-        </select>
-        {selectedModel && (() => { const model = aiModels.find((item) => item.id === selectedModel); return model ? <span style={{ fontSize: 10.5, color: "var(--text-faint)" }}>Entrée: {model.input_price_per_million == null ? "n/d" : "$" + model.input_price_per_million + "/M"} · Sortie: {model.output_price_per_million == null ? "n/d" : "$" + model.output_price_per_million + "/M"}</span> : null; })()}
-        {!modelsLoading && aiModels.length === 0 && <span style={{ fontSize: 10.5, color: "var(--text-faint)" }}>Catalogue indisponible — mode automatique actif.</span>}
+            <div style={{ padding: "0 20px 20px" }}>
+        <MessageInputBar value={input} onChange={setInput} onSubmit={handleSend} disabled={sending} sending={sending} onStop={cancelCurrentMission} stopDisabled={cancellingMission} modelLabel={selectedModel ? (aiModels.find((model) => model.id === selectedModel)?.name || selectedModel) : "Automatique"} onOpenModels={() => setModelPickerOpen(true)} />
       </div>
-      <div style={{ padding: "0 20px 20px" }}>
-        <MessageInputBar value={input} onChange={setInput} onSubmit={handleSend} disabled={sending} sending={sending} onStop={cancelCurrentMission} stopDisabled={cancellingMission} />
-      </div>
+    {modelPickerOpen && <ModelPicker models={aiModels} loading={modelsLoading} selectedModel={selectedModel} effort={reasoningEffort} onSelectModel={(id) => { setSelectedModel(id); setModelPickerOpen(false); }} onSelectEffort={setReasoningEffort} onClose={() => setModelPickerOpen(false)} />}
     </div>
   );
 }
