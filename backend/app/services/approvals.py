@@ -25,7 +25,7 @@ def list_approvals(conn: Connection, actor: AuthUser, organization_id: UUID, sta
         """
         select a.id, a.task_id, t.mission_id, t.agent_key, t.title as task_title,
                a.status, a.action_summary, a.requested_by, a.decided_by,
-               a.decision_note, a.created_at, a.decided_at
+               a.decision_note, a.created_at, a.decided_at,\n               coalesce(t.output->'draft'->'actions', '[]'::jsonb) as action_payload
         from public.approvals a
         join public.tasks t on t.id = a.task_id
         where a.organization_id = %s and a.status = %s
