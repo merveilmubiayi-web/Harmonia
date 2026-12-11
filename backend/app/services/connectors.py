@@ -86,6 +86,28 @@ OAUTH = {
     },
 }
 
+# Connectors are exposed by least privilege to the specialist that needs them.
+# This registry currently enables read/search context only; write actions require
+# a separate provider action handler and an explicit approval.
+AGENT_CONNECTOR_ACCESS: dict[str, frozenset[str]] = {
+    "research": frozenset({"google_drive", "gmail", "google_calendar", "microsoft_365", "slack", "notion", "hubspot", "github"}),
+    "business": frozenset({"gmail", "google_drive", "microsoft_365", "slack", "notion", "hubspot"}),
+    "analyst": frozenset({"google_drive", "google_calendar", "microsoft_365", "notion"}),
+    "support": frozenset({"gmail", "microsoft_365", "slack", "hubspot", "google_drive"}),
+    "writer": frozenset({"gmail", "google_drive", "notion"}),
+    "coder": frozenset({"github", "google_drive"}),
+    "code_auditor": frozenset({"github", "google_drive"}),
+    "security_auditor": frozenset({"github", "google_drive"}),
+    "auditor": frozenset({"google_drive", "gmail", "google_calendar", "microsoft_365", "slack", "notion", "hubspot", "github"}),
+    "legal_advisor": frozenset({"google_drive", "notion"}),
+}
+
+
+def agent_can_access_connector(agent_key: str, provider: str) -> bool:
+    """Return whether a specialist is allowed to receive read/search results from a provider."""
+    return provider in AGENT_CONNECTOR_ACCESS.get(agent_key, frozenset())
+
+
 CONNECTORS = (
     {"provider": "google_drive", "name": "Google Drive", "category": "knowledge", "actions": ["search", "read"]},
     {"provider": "gmail", "name": "Gmail", "category": "communication", "actions": ["search", "read"]},
@@ -734,8 +756,14 @@ def _refresh_access_token(conn: Connection, connection_id: UUID, provider: str, 
         return None
 
 
-def search_available_sources(conn: Connection, actor: AuthUser, organization_id: UUID, query: str) -> list[dict]:
-    """Tool read-only called by ATLAS before delegating a task."""
+def search_available_sources(
+    conn: Connection,
+    actor: AuthUser,
+    organization_id: UUID,
+    query: str,
+    agent_key: str | None = None,
+) -> list[dict]:
+    """Search connected providers in read-only mode, filtered by the specialist allowlist."""
     if get_active_membership(conn, actor.id, organization_id) is None:
         return []
     rows = conn.execute(
@@ -749,6 +777,8 @@ def search_available_sources(conn: Connection, actor: AuthUser, organization_id:
     results: list[dict] = []
     for row in rows:
         provider = row["provider"]
+        if agent_key is not None and not agent_can_access_connector(agent_key, provider):
+            continue
         required = {
             "google_drive": "https://www.googleapis.com/auth/drive.readonly",
             "gmail": "https://www.googleapis.com/auth/gmail.readonly",
