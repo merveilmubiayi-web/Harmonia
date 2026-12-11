@@ -91,7 +91,7 @@ export interface PendingApproval {
   mission_id?: string;
   agent_key?: string;
   task_title?: string;
-  action_summary: string;
+  action_summary: string;\n  action_payload?: Array<{ provider: string; operation: string; to: string[]; cc?: string[]; bcc?: string[]; subject: string; body: string }>; 
   status: "pending" | "approved" | "rejected" | "expired";
   requested_by?: string;
   decided_by?: string | null;
