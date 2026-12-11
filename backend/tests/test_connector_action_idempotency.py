@@ -1,8 +1,6 @@
 """Tests d'intégration des actions externes approuvées sans rejeu."""
 import json
 
-import pytest
-
 from app.services import connector_action_ledger, connectors
 from tests.test_concurrency import _start_mission_with_one_pending_approval
 
@@ -43,19 +41,20 @@ def test_crash_after_provider_success_never_replays_external_action(api, people,
             "provider_id": "gmail-message-123",
         }
 
-    def simulate_process_crash(*args, **kwargs):
-        raise SystemExit("Crash simulé après succès du fournisseur")
+    def simulate_lost_acknowledgement(*args, **kwargs):
+        # L’appel externe a réussi, mais sa confirmation n’est pas persistée.
+        return False
 
     monkeypatch.setattr(connectors, "execute_agent_action", provider_success)
-    monkeypatch.setattr(connector_action_ledger, "finish_action", simulate_process_crash)
+    monkeypatch.setattr(connector_action_ledger, "finish_action", simulate_lost_acknowledgement)
     decision_url = f"/api/v1/organizations/{organization_id}/approvals/{approval_id}/decision"
 
-    # Le fournisseur a confirmé l'envoi, puis le processus s'arrête avant d'enregistrer
-    # le résultat. La réservation « executing » est déjà durablement validée.
-    with pytest.raises(SystemExit, match="Crash simulé"):
-        api.as_user(approver_id, approver_email).post(
-            decision_url, json={"decision": "approve"}
-        )
+    # Le fournisseur confirme l’envoi, mais la confirmation n’est pas persistée.
+    # Cela reproduit l’état durable laissé par un arrêt entre ces deux opérations.
+    first_decision = api.as_user(approver_id, approver_email).post(
+        decision_url, json={"decision": "approve"}
+    )
+    assert first_decision.status_code == 200, first_decision.text
 
     ledger = api.db.execute(
         "select status from public.connector_action_executions where approval_id=%s",
