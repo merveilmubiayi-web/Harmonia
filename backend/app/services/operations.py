@@ -161,7 +161,7 @@ def update_task_management(
         reason = payload.blocked_reason.strip() if payload.blocked_reason else None
         assignments.extend([
             "blocked_reason=%s",
-            "blocked_at=case when %s is null then null else coalesce(blocked_at, clock_timestamp()) end",
+            "blocked_at=case when %s::text is null then null else coalesce(blocked_at, clock_timestamp()) end",
         ])
         values.extend([reason, reason])
 
