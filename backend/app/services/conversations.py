@@ -22,6 +22,7 @@ from app.services import memory as memory_service
 from app.services import management_insights
 from app.services import mission_queue
 from app.config import get_settings
+from app.agents.llm import get_selected_llm
 
 logger = logging.getLogger(__name__)
 
@@ -362,6 +363,8 @@ def post_message(
     content: str,
     attachments: list[MessageAttachment],
     llm: LLMClient | None,
+    model_id: str | None = None,
+    reasoning_effort: str | None = None,
 ) -> dict:
     membership = require_capability(conn, actor, organization_id, Capability.MISSION_CREATE)
     _get_conversation(conn, organization_id, conversation_id)
@@ -453,6 +456,18 @@ def post_message(
         clean_content
         + ("\n\n" + "\n\n".join(attachment_context) if attachment_context else "")
     )
+    if paused_mission:
+        saved_preference = conn.execute(
+            "select model_id, reasoning_effort from public.missions where id=%s and organization_id=%s",
+            (paused_mission["id"], organization_id),
+        ).fetchone()
+        if model_id:
+            conn.execute(
+                "update public.missions set model_id=%s, reasoning_effort=%s where id=%s and organization_id=%s",
+                (model_id, reasoning_effort, paused_mission["id"], organization_id),
+            )
+        elif saved_preference and saved_preference["model_id"]:
+            llm = get_selected_llm(saved_preference["model_id"], saved_preference["reasoning_effort"], get_settings())
     if (
         os.getenv("ATLAS_CONVERSATION_MODE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
         and not paused_mission
