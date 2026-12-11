@@ -12,12 +12,13 @@ function safeHttpUrl(value: string): boolean {
 }
 
 function inline(text: string, keyPrefix: string): ReactNode[] {
-  const token = /(!\\[([^\\]]*)\\]\\((https?:\\/\\/[^)\\s]+)\\)|\\[([^\\]]+)\\]\\((https?:\\/\\/[^)\\s]+)\\)|(https?:\\/\\/[^\\s<>()]+)|\\*\\*([^*]+)\\*\\*|\\*([^*]+)\\*|\x60([^\x60]+)\x60)/g;
+  const token = String.raw\`(!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>()]+)|\*\*([^*]+)\*\*|\*([^*]+)\*|(\x60[^\x60]+\x60))\`;
+  const pattern = new RegExp(token, "g");
   const nodes: ReactNode[] = [];
   let cursor = 0;
   let match: RegExpExecArray | null;
   let index = 0;
-  while ((match = token.exec(text)) !== null) {
+  while ((match = pattern.exec(text)) !== null) {
     if (match.index > cursor) nodes.push(text.slice(cursor, match.index));
     const key = keyPrefix + "-" + index++;
     if (match[3] && safeHttpUrl(match[3])) {
@@ -30,9 +31,9 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
       if (url !== match[6]) nodes.push(match[6].slice(url.length));
     } else if (match[7]) nodes.push(<strong key={key}>{match[7]}</strong>);
     else if (match[8]) nodes.push(<em key={key}>{match[8]}</em>);
-    else if (match[9]) nodes.push(<code key={key} style={{ padding: "2px 5px", borderRadius: 5, background: "var(--bg-raised)", fontSize: "0.92em" }}>{match[9]}</code>);
+    else if (match[9]) nodes.push(<code key={key} style={{ padding: "2px 5px", borderRadius: 5, background: "var(--bg-raised)", fontSize: "0.92em" }}>{match[9].slice(1, -1)}</code>);
     else nodes.push(match[0]);
-    cursor = token.lastIndex;
+    cursor = pattern.lastIndex;
   }
   if (cursor < text.length) nodes.push(text.slice(cursor));
   return nodes;
