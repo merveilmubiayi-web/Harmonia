@@ -38,16 +38,16 @@ def test_recruitment_watch_settings_are_private_and_opt_in(api, people):
     assert initial.status_code == 200
     assert initial.json()["enabled"] is False
     assert initial.json()["frequency"] == "twice_daily"
-    assert initial.json()["min_fit_score"] == 90
+    assert initial.json()["min_fit_score"] == 75
 
     updated = owner.client.put(
         "/api/v1/me/recruitment-watch",
-        json={"enabled": True, "min_fit_score": 90},
+        json={"enabled": True, "min_fit_score": 75},
         headers=owner.headers,
     )
     assert updated.status_code == 200
     assert updated.json()["enabled"] is True
-    assert updated.json()["min_fit_score"] == 90
+    assert updated.json()["min_fit_score"] == 75
 
     invalid = owner.client.put(
         "/api/v1/me/recruitment-watch",
