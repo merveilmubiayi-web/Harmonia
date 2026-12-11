@@ -3,7 +3,7 @@ import pytest
 
 from app.agents.base import AgentActionProposal
 from app.orchestrator import graph
-from app.services import approvals, connector_action_ledger, connectors
+from app.services import connector_action_ledger, connectors
 from tests.test_api import _org_setup
 
 
