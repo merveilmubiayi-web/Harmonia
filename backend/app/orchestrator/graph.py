@@ -452,9 +452,10 @@ def _still_waiting(ctx: MissionContext, mission_id: UUID, task: dict) -> bool:
         return True
     draft = (task["output"] or {}).get("draft")
     if approval["status"] == "approved":
+        existing_execution = (task["output"] or {}).get("execution")
         _set_task(ctx, mission_id, task, "completed", {
             "draft": draft,
-            "execution": {"executed": False, "reason": NOT_EXECUTED_REASON},
+            "execution": existing_execution or {"executed": False, "reason": NOT_EXECUTED_REASON},
         })
     else:
         _set_task(ctx, mission_id, task, "cancelled", {
