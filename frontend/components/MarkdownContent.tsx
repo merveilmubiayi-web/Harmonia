@@ -40,7 +40,7 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
 
 function collectSources(content: string) {
   const found = new Map<string, { url: string; domain: string; label: string }>();
-  const pattern = /\[([^]]+)\]((https?://[^)s]+))|(https?://[^s<>()]+)/g;
+  const pattern = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>()]+)/g;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(content)) !== null) {
     const rawUrl = (match[2] || match[3] || "").replace(/[.,;!?]+$/, "");
