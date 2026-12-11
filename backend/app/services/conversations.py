@@ -282,22 +282,42 @@ def _persist_execution_failure(
     else:
         current = mission["status"]
         if current in {"queued", "running"}:
-            conn.execute(
-                """update public.tasks
-                   set status='failed',
-                       output=coalesce(output, '{}'::jsonb) ||
-                         jsonb_build_object('error', 'mission_execution_failed', 'message', %s)
-                   where mission_id=%s and status in ('queued','running')""",
-                (f"Mission interrompue par une erreur technique ({error_label}).", mission["id"]),
-            )
-            conn.execute(
-                """update public.missions set status='failed'
-                   where id=%s and organization_id=%s and status in ('queued','running')""",
-                (mission["id"], organization_id),
-            )
-            current = "failed"
+            # Une erreur avant la première persistance des tâches signifie que le
+            # planificateur a été interrompu. Ne pas rendre la mission terminale :
+            # « continuer » doit pouvoir relancer le plan sur la même mission.
+            task_count = conn.execute(
+                "select count(*) as total from public.tasks where mission_id=%s",
+                (mission["id"],),
+            ).fetchone()["total"]
+            if task_count == 0:
+                conn.execute(
+                    """update public.missions set status='paused'
+                       where id=%s and organization_id=%s and status in ('queued','running')""",
+                    (mission["id"], organization_id),
+                )
+                current = "paused"
+            else:
+                conn.execute(
+                    """update public.tasks
+                       set status='failed',
+                           output=coalesce(output, '{}'::jsonb) ||
+                             jsonb_build_object('error', 'mission_execution_failed', 'message', %s)
+                       where mission_id=%s and status in ('queued','running')""",
+                    (f"Mission interrompue par une erreur technique ({error_label}).", mission["id"]),
+                )
+                conn.execute(
+                    """update public.missions set status='failed'
+                       where id=%s and organization_id=%s and status in ('queued','running')""",
+                    (mission["id"], organization_id),
+                )
+                current = "failed"
         if current == "paused":
-            message = "La mission a été interrompue. Les résultats déjà enregistrés sont conservés et la reprise reste possible."
+            message = (
+                "La planification a été interrompue avant l'enregistrement des tâches. "
+                "Votre demande est conservée : écrivez « continue » pour reprendre cette même mission."
+                if task_count == 0 and mission["status"] in {"queued", "running"}
+                else "La mission a été interrompue. Les résultats déjà enregistrés sont conservés et la reprise reste possible."
+            )
         elif current == "waiting_approval":
             message = "La mission attend toujours votre validation. Les étapes déjà terminées sont conservées."
         else:
