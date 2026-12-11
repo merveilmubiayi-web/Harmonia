@@ -39,7 +39,7 @@ OAUTH = {
         "client": ("google_client_id", "google_client_secret"),
         "authorize": "https://accounts.google.com/o/oauth2/v2/auth",
         "token": "https://oauth2.googleapis.com/token",
-        "scopes": ["https://www.googleapis.com/auth/calendar.events.readonly", "https://www.googleapis.com/auth/calendar.events"],
+        "scopes": ["https://www.googleapis.com/auth/calendar.events"],
         "pkce": True,
     },
     "microsoft_365": {
@@ -927,7 +927,7 @@ def search_available_sources(
         required = {
             "google_drive": "https://www.googleapis.com/auth/drive.readonly",
             "gmail": "https://www.googleapis.com/auth/gmail.readonly",
-            "google_calendar": "https://www.googleapis.com/auth/calendar.events.readonly",
+            "google_calendar": "https://www.googleapis.com/auth/calendar.events",
             "microsoft_365": "Mail.Read",
             "slack": "search:read",
             "notion": "read_content",
