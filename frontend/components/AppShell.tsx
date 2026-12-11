@@ -270,7 +270,13 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
           <SettingsPanel org={org} onOrgRenamed={(name) => setOrg((prev) => ({ ...prev, name }))} />
         )}
       </main>
-
+      </div>
+      <aside className="desktop-work-preview" aria-label="Aperçu du travail">
+        <div className="desktop-preview-heading">Aperçu du travail</div>
+        <div className="desktop-preview-card"><span className="desktop-preview-kicker">ATLAS • EN DIRECT</span><strong>{selectedConversation?.title || "Espace de travail"}</strong><p>{chatMissionStatus ? MISSION_LABEL[chatMissionStatus] : latestMission ? latestMission.title : "Les missions, résultats et fichiers traités apparaîtront ici."}</p>{latestMission && <div className="desktop-preview-status"><span style={{ width: `${latestMission.status === "completed" ? 100 : latestMission.status === "running" ? 58 : 18}%` }} /></div>}</div>
+        <div className="desktop-preview-card"><strong>Activité récente</strong><p>{inProgressMissions.length ? `${inProgressMissions.length} mission(s) en cours` : "Aucune tâche en cours"}</p></div>
+        <div className="desktop-preview-card"><strong>Validations</strong><p>{pendingCount} en attente</p></div>
+      </aside>
       <Drawer
         org={org}
         me={me}
