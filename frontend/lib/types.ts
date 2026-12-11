@@ -311,6 +311,12 @@ export interface ConnectorCatalogItem {
   setup_note?: string | null;
 }
 
+export interface ConnectorAgentAccess {
+  agent_key: string;
+  read_providers: string[];
+  write_actions: Array<{ provider: string; operation: string; approval_required: boolean }>;
+}
+
 export interface ConnectorConnection {
   id: string;
   provider: string;
