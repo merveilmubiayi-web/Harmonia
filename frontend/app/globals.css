@@ -28,9 +28,6 @@ h1,h2,h3{font-family:var(--font-display);font-weight:600;margin:0}button,textare
 .auth-top-actions{display:flex;gap:22px;color:#aaa;font-size:12px}
 .auth-layout{min-height:calc(100svh - 69px);display:grid;grid-template-columns:1.05fr .95fr;max-width:1240px;margin:auto}
 .auth-story{min-height:590px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:45px 28px;border-right:1px solid rgba(255,255,255,.08);background:radial-gradient(ellipse at 50% 38%,rgba(102,42,138,.16),transparent 48%)}
-.atlas-orb{width:clamp(170px,23vw,270px);aspect-ratio:1;position:relative;margin-bottom:26px;border-radius:50%;background:radial-gradient(ellipse at 40% 38%,rgba(164,68,255,.12),transparent 48%),radial-gradient(ellipse at 58% 65%,rgba(240,164,75,.14),transparent 50%);filter:drop-shadow(0 0 22px rgba(163,79,255,.38))}
-.atlas-orb:before,.atlas-orb:after,.atlas-orb span,.atlas-orb i,.atlas-orb b{content:"";position:absolute;inset:12%;border-radius:42% 58% 55% 45% / 48% 42% 58% 52%;border:2px solid transparent;background:linear-gradient(135deg,rgba(255,194,99,.92),rgba(183,71,255,.9),rgba(255,174,80,.72)) border-box;-webkit-mask:linear-gradient(#000 0 0) padding-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;box-shadow:0 0 24px rgba(187,95,255,.4);transform:rotate(24deg)}
-.atlas-orb:after{inset:18%;transform:rotate(86deg);opacity:.75}.atlas-orb span{inset:24%;transform:rotate(145deg);opacity:.7}.atlas-orb i{inset:7%;transform:rotate(205deg);opacity:.45}.atlas-orb b{inset:30%;transform:rotate(275deg);opacity:.8}
 .auth-eyebrow{color:#dcb46b;letter-spacing:.22em;font-size:13px;margin:0 0 2px}.auth-story h1{font-family:Georgia,serif;font-size:clamp(40px,5vw,58px);letter-spacing:.05em}.auth-story h2{font:400 19px var(--font-body);color:#d8c4e9;margin:4px 0 10px}.auth-description{color:#a7a4ad;line-height:1.7;font-size:14px}
 .auth-form-side{display:flex;align-items:center;justify-content:center;padding:44px clamp(18px,5vw,76px)}
 .auth-card{width:100%;max-width:430px;padding:26px 24px;border:1px solid rgba(230,195,133,.2);border-radius:17px;background:linear-gradient(145deg,rgba(39,40,50,.94),rgba(23,23,31,.96));box-shadow:0 24px 70px rgba(0,0,0,.34);display:flex;flex-direction:column;gap:13px}
@@ -40,19 +37,6 @@ h1,h2,h3{font-family:var(--font-display);font-weight:600;margin:0}button,textare
 .chat-panel{height:100%;min-height:0;display:flex;flex-direction:column;background:radial-gradient(ellipse at 50% 0%,rgba(90,45,117,.12),transparent 48%),var(--bg)}.chat-topbar{padding:15px 24px;border-bottom:1px solid var(--border-soft);display:flex;align-items:center;gap:12px}.chat-topbar h2{font-size:16px}.chat-topbar p{font-size:11px;color:var(--text-muted);margin:1px 0 0}.chat-stream{flex:1;min-height:0;overflow-y:auto;padding:24px;display:flex;flex-direction:column;gap:16px}.chat-composer{display:flex;gap:10px;align-items:flex-end;margin:0 24px 22px;padding:10px;border:1px solid var(--border);border-radius:16px;background:var(--bg-raised);box-shadow:0 10px 35px rgba(0,0,0,.18)}.chat-composer textarea{flex:1;min-width:0;resize:none;background:transparent;border:0;outline:0;padding:9px;min-height:42px;max-height:140px}.chat-send{min-width:88px}.mission-result{align-self:flex-start;width:min(100%,540px);padding:16px;border:1px solid rgba(218,169,77,.42);border-radius:14px;background:linear-gradient(145deg,rgba(44,39,48,.92),rgba(23,23,31,.96));box-shadow:0 8px 28px rgba(0,0,0,.16)}.mission-result h3{font:600 14px var(--font-body);color:#eacb8a;margin-bottom:12px}.mission-task{padding:10px 12px;margin-top:8px;border-radius:8px;background:rgba(255,255,255,.055);font-size:13px}.mission-task small{display:block;color:var(--text-muted);margin-top:4px}
 @media(max-width:760px){.auth-shell{padding:0 14px}.auth-topbar{height:56px}.auth-layout{min-height:calc(100svh - 57px);display:block}.auth-story{display:none}.auth-form-side{min-height:calc(100svh - 57px);padding:28px 0;align-items:center}.auth-card{padding:22px 18px;max-width:430px}.workspace-shell{display:flex;flex-direction:column}.workspace-mobilebar{display:flex;align-items:center;justify-content:space-between;padding:11px 15px;border-bottom:1px solid var(--border-soft);background:var(--bg-sunken)}.workspace-sidebar{display:none}.workspace-sidebar.mobile-open{display:flex;position:absolute;z-index:30;inset:54px 0 0;width:min(86vw,320px);flex-basis:auto;box-shadow:20px 0 60px rgba(0,0,0,.55)}.workspace-main{flex:1;min-height:0;overflow:hidden}.chat-panel{height:100%;height:calc(100svh - 55px)}.chat-topbar{padding:11px 14px;min-height:58px}.chat-topbar h2{font-size:14px}.chat-stream{padding:16px 13px;gap:13px}.chat-composer{margin:0 10px max(10px,env(safe-area-inset-bottom));padding:7px;border-radius:22px;gap:6px}.chat-composer textarea{font-size:14px;padding:8px;min-height:38px}.chat-send{min-width:42px;width:42px;height:42px;padding:0;border-radius:50%;font-size:0}.chat-send:after{content:"➤";font-size:17px}.mission-result{width:100%;padding:13px}.chat-message{max-width:88%!important;padding:11px 13px!important}.desktop-only{display:none}}
 
-
-/* Animated Atlas energy core: layered orbital motion and breathing glow */
-.atlas-orb{isolation:isolate;animation:atlas-float 6s ease-in-out infinite,atlas-glow 4s ease-in-out infinite}
-.atlas-orb:before{animation:atlas-orbit-a 13s linear infinite}
-.atlas-orb:after{animation:atlas-orbit-b 9s linear infinite reverse}
-.atlas-orb span{animation:atlas-orbit-a 7s linear infinite reverse}
-.atlas-orb i{animation:atlas-orbit-b 18s linear infinite}
-.atlas-orb b{animation:atlas-orbit-a 11s linear infinite}
-@keyframes atlas-float{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-9px) scale(1.025)}}
-@keyframes atlas-glow{0%,100%{filter:drop-shadow(0 0 18px rgba(163,79,255,.32))}50%{filter:drop-shadow(0 0 34px rgba(231,157,82,.48))}}
-@keyframes atlas-orbit-a{from{rotate:0deg}to{rotate:360deg}}
-@keyframes atlas-orbit-b{from{rotate:0deg}to{rotate:360deg}}
-@media(prefers-reduced-motion:reduce){.atlas-orb,.atlas-orb:before,.atlas-orb:after,.atlas-orb span,.atlas-orb i,.atlas-orb b{animation:none!important}}
 
 /* OAuth buttons: icon and label share a true centered flex axis */
 .auth-social button{min-height:46px;display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 14px;line-height:1;white-space:nowrap;text-align:center}
@@ -149,7 +133,7 @@ h1,h2,h3{font-family:var(--font-display);font-weight:600;margin:0}button,textare
 .conversation-context-menu button.danger{color:var(--danger)}
 .harmonia-splash-content{animation:none!important}
 .harmonia-splash-logo{width:min(420px,84vw)!important;max-height:310px!important}
-@media(max-width:1050px){.desktop-work-preview{display:none}.desktop-nav{width:220px;flex-basis:220px}}
+@media(max-width:900px){.desktop-work-preview{display:none}.desktop-nav{width:220px;flex-basis:220px}}
 @media(max-width:760px){.harmonia-app-layout{flex-direction:column!important}.desktop-nav,.desktop-work-preview{display:none!important}.workspace-center{flex:1;width:100%;height:100%;min-height:0}.conversation-context-menu{position:fixed;left:16px;right:16px;top:auto;bottom:18px}}
 
 .message-context-menu{position:absolute;z-index:45;right:8px;bottom:calc(100% - 5px);min-width:190px;padding:6px;border:1px solid var(--border);border-radius:12px;background:var(--bg-raised);box-shadow:0 14px 38px rgba(0,0,0,.42)}
