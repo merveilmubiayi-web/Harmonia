@@ -158,7 +158,7 @@ export function DashboardPanel({
             <div className="card" style={{ padding: 16 }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 12 }}>
                 <h2 style={{ fontSize: 15, margin: 0 }}>Échéances</h2>
-                <span style={{ color: "var(--text-faint)", fontSize: 11.5 }}>7 prochains jours</span>
+                <span style={{ color: "var(--text-faint)", fontSize: 11.5 }}>En retard et 7 jours à venir</span>
               </div>
               {data.upcoming_tasks.length === 0 ? (
                 <p style={{ color: "var(--text-muted)", fontSize: 12.5, margin: 0 }}>Aucune échéance enregistrée sur cette période.</p>
