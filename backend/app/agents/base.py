@@ -28,7 +28,7 @@ class AgentActionProposal(BaseModel):
     @classmethod
     def validate_addresses(cls, values: list[str]) -> list[str]:
         import re
-        if any(not re.fullmatch(r"[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+", value.strip()) for value in values):
+        if any(not re.fullmatch(r"[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+", value.strip()) for value in values):
             raise ValueError("Adresse e-mail invalide dans l'action proposée.")
         return [value.strip() for value in values]
 
@@ -40,7 +40,8 @@ class AgentOutput(BaseModel):
     missing_data: list[str] = Field(default_factory=list)
     risks: list[str] = Field(default_factory=list)
     opportunities: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
-    visuals: list[dict[str, Any]] = Field(default_factory=list, max_length=6)\n    actions: list[AgentActionProposal] = Field(default_factory=list, max_length=1)
+    visuals: list[dict[str, Any]] = Field(default_factory=list, max_length=6)
+    actions: list[AgentActionProposal] = Field(default_factory=list, max_length=1)
 
     def clipped(self) -> "AgentOutput":
         return AgentOutput(
@@ -50,5 +51,6 @@ class AgentOutput(BaseModel):
             missing_data=self.missing_data[:20],
             risks=self.risks[:20],
             opportunities=self.opportunities[:20],
-            visuals=self.visuals[:6],\n            actions=self.actions[:1],
+            visuals=self.visuals[:6],
+            actions=self.actions[:1],
         )
