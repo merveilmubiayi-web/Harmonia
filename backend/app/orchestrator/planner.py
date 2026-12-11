@@ -122,7 +122,7 @@ def _is_job_search_request(message: str) -> bool:
     """Les recherches d'emploi sont toujours routées vers Recherche, jamais vers Codeur."""
     normalized = " ".join(message.casefold().split())
     return bool(re.search(
-        r"\\b(?:offres?\\s+(?:d['’ ]emploi|de travail)|emplois?|jobs?|postes?|recrutements?|candidatures?|freelances?|stages?)\\b",
+        r"\b(?:offres?\s+(?:d['’ ]emploi|de travail)|emplois?|jobs?|postes?|recrutements?|candidatures?|freelances?|stages?)\b",
         normalized,
     ))
 
