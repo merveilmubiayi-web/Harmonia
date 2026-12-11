@@ -50,6 +50,7 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
   const [members, setMembers] = useState<Member[] | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [deletingConversation, setDeletingConversation] = useState(false);
 
   const refreshMissions = useCallback(async () => {
     try {
@@ -151,6 +152,29 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
     }
   }
 
+  async function deleteConversation(conversation: Conversation) {
+    if (deletingConversation) return;
+    const confirmed = window.confirm(`Supprimer définitivement « ${conversation.title} » et son historique ?`);
+    if (!confirmed) return;
+    setDeletingConversation(true);
+    setActionError(null);
+    try {
+      await api.deleteConversation(org.id, conversation.id);
+      const remaining = (conversations || []).filter((item) => item.id !== conversation.id);
+      setConversations(remaining);
+      if (selectedConversation?.id === conversation.id) {
+        const next = remaining[0] || await api.createConversation(org.id);
+        if (!remaining.length) setConversations([next]);
+        setSelectedConversation(next);
+        setView("chat");
+      }
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Suppression impossible.");
+    } finally {
+      setDeletingConversation(false);
+    }
+  }
+
   function goBack() {
     if (view === "chat") {
       setView("conversations");
@@ -207,7 +231,7 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
   })();
 
   return (
-    <div onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd} style={{ position: "fixed", inset: 0, width: "100%", height: "100dvh", display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden", overscrollBehavior: "none", touchAction: "pan-y" }}>
+    <div onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd} className="harmonia-app-layout" style={{ position: "fixed", inset: 0, width: "100%", height: "100dvh", display: "flex", flexDirection: "row", minHeight: 0, overflow: "hidden", overscrollBehavior: "none", touchAction: "pan-y" }}>
       <TopBar {...topBarProps} />
 
       <main style={{ flex: 1, minHeight: 0, overflow: "hidden", position: "relative" }}>
@@ -220,7 +244,7 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
           />
         )}
         {view === "conversations" && (
-          <ConversationsList conversations={conversations} onSelect={openConversation} />
+          <ConversationsList conversations={conversations} onSelect={openConversation} onDelete={deleteConversation} />
         )}
         {view === "chat" && (selectedConversation ? (
           <ChatPanel
