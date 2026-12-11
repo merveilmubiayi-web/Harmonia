@@ -436,10 +436,21 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
 function MessageBubble({ message, onDelete, onRate }: { message: DisplayMessage; onDelete: () => void; onRate: (rating: 1 | -1) => void }) {
   const [rating, setRating] = useState<1 | -1 | null>(message.my_rating === 1 || message.my_rating === -1 ? message.my_rating : null);
   const [shareState, setShareState] = useState("");
-  const [menuOpen, setMenuOpen] = useState(false);\n  const [speaking, setSpeaking] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressed = useRef(false);
-  useEffect(() => () => { if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.cancel(); }, []);\n  function toggleSpeech() {\n    if (typeof window === "undefined" || !("speechSynthesis" in window)) { setShareState("Lecture vocale non prise en charge par ce navigateur"); return; }\n    if (speaking) { window.speechSynthesis.cancel(); setSpeaking(false); return; }\n    window.speechSynthesis.cancel();\n    const utterance = new SpeechSynthesisUtterance(message.content.replace(/https?:\\/\\/\\S+/g, "lien"));\n    utterance.lang = "fr-FR"; utterance.rate = 1;\n    utterance.onend = () => setSpeaking(false); utterance.onerror = () => setSpeaking(false);\n    setSpeaking(true); window.speechSynthesis.speak(utterance);\n  }\n  async function shareAnswer() {
+  useEffect(() => () => { if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.cancel(); }, []);
+  function toggleSpeech() {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) { setShareState("Lecture vocale non prise en charge par ce navigateur"); return; }
+    if (speaking) { window.speechSynthesis.cancel(); setSpeaking(false); return; }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(message.content);
+    utterance.lang = "fr-FR"; utterance.rate = 1;
+    utterance.onend = () => setSpeaking(false); utterance.onerror = () => setSpeaking(false);
+    setSpeaking(true); window.speechSynthesis.speak(utterance);
+  }
+  async function shareAnswer() {
     try {
       if (navigator.share) await navigator.share({ title: "Réponse de Harmonia", text: message.content });
       else if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(message.content); setShareState("Copié"); }
@@ -465,7 +476,8 @@ function MessageBubble({ message, onDelete, onRate }: { message: DisplayMessage;
       style={{ position: "relative", alignSelf: isUser ? "flex-end" : "flex-start", maxWidth: "82%", background: isUser ? "var(--bg-raised)" : "var(--bg-sunken)", border: `1px solid ${isUser ? "var(--border)" : "var(--border-soft)"}`, borderRadius: isUser ? "16px 16px 4px 16px" : "16px 16px 16px 4px", padding: "11px 15px" }}>
       {!isUser && <div className="brand-wordmark" style={{ fontSize: 10, color: "var(--accent-strong)", marginBottom: 6 }}><span className="brand-mark" style={{ width: 12, height: 12, borderRadius: 4 }} /> ATLAS</div>}
       <div style={{ fontSize: 14.5 }}><MarkdownContent content={message.content} /></div>
-      <div style={{ display: "flex", alignItems: "center", gap: 9, marginTop: 7, opacity: 0.82 }}>\n        {!isUser && <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); toggleSpeech(); }} aria-label={speaking ? "Arrêter la lecture" : "Écouter la réponse"} title={speaking ? "Arrêter la lecture" : "Écouter la réponse"} className="btn-ghost" style={{ border: 0, padding: "3px 4px", color: speaking ? "var(--accent-strong)" : "var(--text-faint)" }}>{speaking ? "■" : "🔊"}</button>}
+      <div style={{ display: "flex", alignItems: "center", gap: 9, marginTop: 7, opacity: 0.82 }}>
+        {!isUser && <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); toggleSpeech(); }} aria-label={speaking ? "Arrêter la lecture" : "Écouter la réponse"} title={speaking ? "Arrêter la lecture" : "Écouter la réponse"} className="btn-ghost" style={{ border: 0, padding: "3px 4px", color: speaking ? "var(--accent-strong)" : "var(--text-faint)" }}>{speaking ? "■" : "🔊"}</button>}
         {!isUser && !message.id.startsWith("local-") && <>
           <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); void shareAnswer(); }} aria-label="Partager la réponse" title="Partager" className="btn-ghost" style={{ border: 0, padding: "3px 4px", display: "inline-flex", alignItems: "center" }}>↗</button>
           <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setRating(1); onRate(1); }} aria-label="Réponse utile" aria-pressed={rating === 1} title="Utile" className="btn-ghost" style={{ border: 0, padding: "2px 4px", fontSize: 11, opacity: rating === 1 ? 1 : 0.65 }}>👍</button>
