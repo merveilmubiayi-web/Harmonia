@@ -12,8 +12,9 @@ import { SettingsPanel } from "./SettingsPanel";
 import { DevelopmentStudioBatch } from "./DevelopmentStudioBatch";
 import { DashboardPanel } from "./DashboardPanel";
 import { OperationsPanel } from "./OperationsPanel";
+import { ReportsPanel } from "./ReportsPanel";
 
-type Tab = "dashboard" | "chat" | "approvals" | "members" | "missions" | "operations" | "studio" | "settings";
+type Tab = "dashboard" | "reports" | "chat" | "approvals" | "members" | "missions" | "operations" | "studio" | "settings";
 
 export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; onLeaveOrg: () => void }) {
   const { signOut, session } = useAuth();
@@ -97,6 +98,7 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
 
         <nav style={{ display: "flex", flexDirection: "column", padding: 12, gap: 4 }}>
           <TabButton active={tab === "dashboard"} onClick={() => { setTab("dashboard"); setMobileOpen(false); }} label="Tableau de bord" />
+          <TabButton active={tab === "reports"} onClick={() => { setTab("reports"); setMobileOpen(false); }} label="Rapports" />
           <TabButton active={tab === "chat"} onClick={() => { setTab("chat"); setMobileOpen(false); }} label="Conversations" />
           <TabButton
             active={tab === "approvals"}
@@ -172,6 +174,7 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
           </div>
         )}
 
+        {tab === "reports" && <ReportsPanel orgId={org.id} />}
         {tab === "dashboard" && (
           <DashboardPanel
             orgId={org.id}
