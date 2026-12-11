@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     tavily_api_key: str | None = None
     exa_api_key: str | None = None
 
+    # CinetPay : clés serveur uniquement (sandbox d'abord, sk_live_ seulement après validation).
+    cinetpay_api_key: str | None = None
+    cinetpay_api_password: str | None = None
+    cinetpay_webhook_base_url: str = "https://harmonia-api-r502.onrender.com"
+
     # Shared secret used only by the scheduled Render recruitment scan.
     recruitment_watch_token: str | None = None
 
