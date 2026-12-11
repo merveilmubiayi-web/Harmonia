@@ -40,6 +40,7 @@ from app.services import connectors as connector_service
 from app.services import integrations as integration_service
 from app.services import missions as mission_service
 from app.services import operations as operations_service
+from app.services import reports as reports_service
 from app.services import organizations as organization_service
 from app.services import profiles as profile_service
 from app.services import cv as cv_service
@@ -305,6 +306,15 @@ def get_dashboard(organization_id: UUID, user: AuthUser = Depends(get_current_us
 @router.get("/organizations/{organization_id}/operations")
 def get_operations(organization_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> dict:
     return operations_service.get_operations(conn, user, organization_id)
+
+@router.get("/organizations/{organization_id}/reports")
+def get_management_report(
+    organization_id: UUID,
+    period: Literal["week", "month"] = Query(default="week"),
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    return reports_service.get_management_report(conn, user, organization_id, period)
 
 
 @router.patch("/organizations/{organization_id}/missions/{mission_id}/management")
