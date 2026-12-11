@@ -55,6 +55,7 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
   const [reasoningEffort, setReasoningEffort] = useState("medium");
   const [modelsLoading, setModelsLoading] = useState(false);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [upgradeInfoOpen, setUpgradeInfoOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [decidingApprovalId, setDecidingApprovalId] = useState<string | null>(null);
   const [cancellingMission, setCancellingMission] = useState(false);
@@ -369,7 +370,7 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
         ) : messages.length === 0 ? (
           <div style={{ maxWidth: 620, margin: "auto", textAlign: "center", padding: "48px 20px" }}>
             <h1 style={{ fontFamily: "Georgia, serif", fontSize: "clamp(30px,5vw,44px)", letterSpacing: "-.04em", fontWeight: 600, margin: "0 0 46px" }}>Allez, on repart, {displayName} !</h1>
-            <div style={{ display: "inline-flex", alignItems: "center", gap: 8, borderRadius: 999, padding: "12px 20px", background: "var(--bg-raised)", color: "var(--text-muted)", fontSize: 14, fontWeight: 600 }}><span>Forfait Free</span><span style={{ opacity: .5 }}>·</span><button type="button" onClick={() => setModelPickerOpen(true)} style={{ border: 0, background: "transparent", padding: 0, color: "var(--text)", fontWeight: 700 }}>Mettre à niveau</button></div>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 8, borderRadius: 999, padding: "12px 20px", background: "var(--bg-raised)", color: "var(--text-muted)", fontSize: 14, fontWeight: 600 }}><span>Forfait Free</span><span style={{ opacity: .5 }}>·</span><button type="button" onClick={() => setUpgradeInfoOpen(true)} style={{ border: 0, background: "transparent", padding: 0, color: "var(--text)", fontWeight: 700 }}>Mettre à niveau</button></div>
           </div>
         ) : (
           messages.map((m) => <MessageBubble key={m.id} message={m} onDelete={() => setMessagePendingDelete(m)} onRate={async (rating) => { try { await api.rateMessage(orgId, conversation.id, m.id, rating); } catch (err) { setError(err instanceof ApiError ? err.message : "Évaluation impossible."); } }} />)
@@ -438,6 +439,7 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
         <MessageInputBar value={input} onChange={setInput} onSubmit={handleSend} disabled={sending} sending={sending} onStop={cancelCurrentMission} stopDisabled={cancellingMission} modelLabel={selectedModel ? (aiModels.find((model) => model.id === selectedModel)?.name || selectedModel) : "Automatique"} onOpenModels={() => setModelPickerOpen(true)} />
       </div>
     {modelPickerOpen && <ModelPicker models={aiModels} loading={modelsLoading} selectedModel={selectedModel} effort={reasoningEffort} onSelectModel={(id) => { setSelectedModel(id); setModelPickerOpen(false); }} onSelectEffort={setReasoningEffort} onClose={() => setModelPickerOpen(false)} />}
+    {upgradeInfoOpen && <div role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setUpgradeInfoOpen(false); }} style={{ position: "fixed", inset: 0, zIndex: 1201, display: "grid", placeItems: "center", padding: 20, background: "rgba(0,0,0,.58)" }}><section role="dialog" aria-modal="true" aria-labelledby="upgrade-title" style={{ width: "min(100%, 390px)", padding: 22, borderRadius: 18, background: "var(--bg-raised)", border: "1px solid var(--border)" }}><h2 id="upgrade-title" style={{ margin: "0 0 10px", fontSize: 19 }}>Offres Harmonia</h2><p style={{ color: "var(--text-muted)", fontSize: 13.5, lineHeight: 1.6 }}>La gestion des abonnements et des paiements n’est pas encore activée. Vous pouvez déjà choisir les modèles disponibles dans le catalogue, selon le crédit configuré sur le compte IA de Harmonia.</p><button type="button" onClick={() => setUpgradeInfoOpen(false)} style={{ width: "100%", marginTop: 12, padding: 12, border: 0, borderRadius: 12, background: "var(--bg-sunken)", color: "var(--text)", fontWeight: 650 }}>Compris</button></section></div>}
     </div>
   );
 }
