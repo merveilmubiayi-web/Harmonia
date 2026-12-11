@@ -44,3 +44,18 @@ Harmonia dispose déjà d'un moteur IA spécialisé, d'un système de missions p
 ## Limites de l'audit
 
 Cette cartographie est fondée sur l'inspection du dépôt GitHub et des tests présents. Elle ne prouve pas à elle seule l'état réel de toutes les variables Render, des migrations déjà appliquées en production, ni l'activation de chaque fournisseur OAuth. Ces éléments nécessitent une vérification de l'environnement déployé.
+
+
+## H-01.1 — Reprise après interruption de la planification
+
+Statut : implémenté sur la branche de travail, non fusionné.
+
+- Si la planification échoue avant la première persistance des tâches, la mission reste en pause et réutilisable ; le message original est conservé.
+- La commande « continue » reprend la même mission au lieu d'en créer une nouvelle.
+- La décision de reprise se fonde sur la présence réelle des tâches métier : un checkpoint technique isolé ne suffit plus à sauter le nœud de planification.
+- Si le plan métier existe déjà mais que le checkpoint manque, l'exécution reprend à partir des tâches persistées.
+- Un test d'intégration simule l'interruption du planificateur, puis vérifie la reprise, la conservation de l'objectif et l'absence de mission/tâches dupliquées.
+
+Validation GitHub Actions : run 48772489490 — build frontend réussi, compilation backend réussie, tests backend réussis (301 passed, 6 warnings).
+
+Cette validation porte sur la branche isolée. Aucune fusion ni mise en production n'a été effectuée.
