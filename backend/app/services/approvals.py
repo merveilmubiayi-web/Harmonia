@@ -96,7 +96,7 @@ def decide_approval(
     if decision == "approve" and proposals:
         try:
             execution = connector_service.execute_agent_action(
-                conn, actor, organization_id, row["agent_key"], proposals[0]
+                conn, actor, organization_id, row["agent_key"], proposals[0], row["requested_by"]
             )
         except HTTPException as exc:
             execution = {"executed": False, "error": exc.detail}
