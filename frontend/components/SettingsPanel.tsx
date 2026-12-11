@@ -167,6 +167,8 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
                       <button key={c.id} type="button" className="btn btn-ghost" style={{ fontSize: 11 }} disabled={!!busy} onClick={() => revoke(c.id)}>Déconnecter</button>
                     ))}
                   </div>
+                ) : item.configured === false ? (
+                  <span title={item.setup_note || "Identifiants OAuth à configurer côté serveur"} style={{ fontSize: 11, color: "var(--text-faint)", whiteSpace: "nowrap" }}>À configurer</span>
                 ) : needsScopeUpgrade ? (
                   <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
                     <span style={{ fontSize: 10.5, color: "var(--warning, #b7791f)" }}>Autorisation à actualiser</span>
@@ -174,8 +176,6 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
                       {busy === item.provider ? "Connexion…" : "Reconnecter"}
                     </button>
                   </div>
-                ) : item.configured === false ? (
-                  <span title={item.setup_note || "Identifiants OAuth à configurer côté serveur"} style={{ fontSize: 11, color: "var(--text-faint)", whiteSpace: "nowrap" }}>À configurer</span>
                 ) : (
                   <button type="button" className="btn btn-primary" style={{ minWidth: 100 }} disabled={!!busy || (scope === "organization" && !canShare)} onClick={() => connect(item.provider)}>
                     {busy === item.provider ? "Connexion…" : "Connecter"}
