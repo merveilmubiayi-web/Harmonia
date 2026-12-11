@@ -52,6 +52,7 @@ def test_atlas_decision_routes_to_finish_when_tasks_are_failed(monkeypatch):
         organization_id="org",
         actor=SimpleNamespace(id="actor"),
     )
+    monkeypatch.setattr(graph.mission_db, "get_mission_status", lambda *args, **kwargs: "running")
     monkeypatch.setattr(
         graph.mission_db,
         "list_tasks",
@@ -71,10 +72,11 @@ def test_atlas_decision_routes_to_finish_when_tasks_are_failed(monkeypatch):
 
 def test_atlas_decision_routes_back_to_execute_when_queued_tasks_remain(monkeypatch):
     ctx = SimpleNamespace(
-        conn=object(),
+        conn=SimpleNamespace(commit=lambda: None),
         organization_id="org",
         actor=SimpleNamespace(id="actor"),
     )
+    monkeypatch.setattr(graph.mission_db, "get_mission_status", lambda *args, **kwargs: "running")
     monkeypatch.setattr(
         graph.mission_db,
         "list_tasks",
@@ -89,7 +91,7 @@ def test_atlas_decision_routes_back_to_execute_when_queued_tasks_remain(monkeypa
 
 def test_atlas_decision_does_not_restart_a_paused_mission(monkeypatch):
     ctx = SimpleNamespace(
-        conn=object(),
+        conn=SimpleNamespace(commit=lambda: None),
         organization_id="org",
         actor=SimpleNamespace(id="actor"),
     )
