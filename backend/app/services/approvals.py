@@ -16,7 +16,7 @@ from app.agents.base import LLMClient
 from app.audit import record_event
 from app.auth import AuthUser
 from app.orchestrator.graph import resume_mission
-from app.permissions import Capability
+from app.permissions import Capability\nfrom app.services import connectors as connector_service\nfrom app.services import missions as mission_db
 
 
 def list_approvals(conn: Connection, actor: AuthUser, organization_id: UUID, status: str) -> list[dict]:
@@ -47,7 +47,7 @@ def decide_approval(
     membership = require_capability(conn, actor, organization_id, Capability.APPROVAL_DECIDE)
     row = conn.execute(
         """
-        select a.id, a.status, a.requested_by, a.task_id, t.mission_id
+        select a.id, a.status, a.requested_by, a.task_id, t.mission_id, t.agent_key, t.output
         from public.approvals a
         join public.tasks t on t.id = a.task_id
         where a.id = %s and a.organization_id = %s
