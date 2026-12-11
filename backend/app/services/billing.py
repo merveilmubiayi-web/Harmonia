@@ -269,6 +269,7 @@ def get_subscription(conn: Connection, user: AuthUser, organization_id) -> dict 
         from public.billing_subscriptions s
         join public.billing_plans p on p.id = s.plan_id
         where s.organization_id = %s and s.status = 'active'
+          and s.expires_at > now()
         order by s.expires_at desc limit 1
         """,
         (organization_id,),
