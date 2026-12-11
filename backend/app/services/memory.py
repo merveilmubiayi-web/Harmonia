@@ -61,9 +61,9 @@ def save_memory_candidates(
     *,
     user_id: UUID,
     organization_id: UUID,
+    candidates: list[dict],
     conversation_id: UUID | None = None,
     mission_id: UUID | None = None,
-    candidates: list[dict],
     limit: int = 4,
 ) -> int:
     """Persist a few durable, non-sensitive facts extracted from a conversation."""
