@@ -207,6 +207,25 @@ def decrypt_token(ciphertext: bytes, *, associated_data: bytes) -> str:
     return _cipher().decrypt(ciphertext[:12], ciphertext[12:], associated_data).decode()
 
 
+def _extract_granted_scopes(provider: str, payload: dict[str, Any]) -> list[str]:
+    """Extract scopes actually reported by OAuth; never infer Google write grants."""
+    granted: list[str] = []
+    for raw_scopes in (
+        payload.get("scope"),
+        payload.get("scopes"),
+        (payload.get("authed_user") or {}).get("scope"),
+    ):
+        if isinstance(raw_scopes, str):
+            granted.extend(raw_scopes.replace(",", " ").split())
+        elif isinstance(raw_scopes, list):
+            granted.extend(raw_scopes)
+    if not granted and provider not in {"google_drive", "gmail", "google_calendar"}:
+        # Some read-only providers do not return scope metadata in token responses.
+        # Google write actions require an explicit grant from the provider.
+        granted = list(OAUTH[provider]["scopes"])
+    return sorted(set(granted))
+
+
 def hash_oauth_state(state: str) -> str:
     return hashlib.sha256(state.encode()).hexdigest()
 
@@ -359,15 +378,7 @@ async def finish_oauth(conn: Connection, provider: str, code: str, state: str) -
         access = payload["authed_user"].get("access_token") or access
     expires = payload.get("expires_in")
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=int(expires)) if expires else None
-    granted_scopes: list[str] = []
-    for raw_scopes in (payload.get("scope"), payload.get("scopes"), (payload.get("authed_user") or {}).get("scope")):
-        if isinstance(raw_scopes, str):
-            granted_scopes.extend(raw_scopes.replace(",", " ").split())
-        elif isinstance(raw_scopes, list):
-            granted_scopes.extend(raw_scopes)
-    if not granted_scopes:
-        granted_scopes = list(OAUTH[provider]["scopes"])
-    granted_scopes = sorted(set(granted_scopes))
+    granted_scopes = _extract_granted_scopes(provider, payload)
     label = payload.get("workspace_name") or payload.get("team", {}).get("name") if isinstance(payload.get("team"), dict) else payload.get("workspace_name")
     # Retrieve a non-secret account label for providers exposing a profile endpoint.
     try:
