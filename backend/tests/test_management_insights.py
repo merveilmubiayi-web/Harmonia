@@ -2,6 +2,7 @@
 from app.orchestrator.planner import build_plan
 from app.services.management_insights import is_management_question
 from app.orchestrator import graph
+from app.auth import AuthUser
 from tests.test_api import _org_setup
 
 
@@ -115,7 +116,7 @@ def test_resumed_management_mission_is_excluded_from_its_own_snapshot(api, peopl
     from app.services.management_insights import get_management_context
 
     organization_id, _ = _org_setup(api, people)
-    owner_id, _ = people["owner"]
+    owner_id, owner_email = people["owner"]
     member_id, _ = people["member"]
     mission_id = api.db.execute(
         """
@@ -146,7 +147,7 @@ def test_resumed_management_mission_is_excluded_from_its_own_snapshot(api, peopl
     )
 
     snapshot = get_management_context(
-        api.db, api.user(owner_id, people["owner"][1]), organization_id,
+        api.db, AuthUser(id=owner_id, email=owner_email), organization_id,
         exclude_mission_id=mission_id,
     )
     assert snapshot["metrics"]["active_missions"] == 0
@@ -156,5 +157,4 @@ def test_resumed_management_mission_is_excluded_from_its_own_snapshot(api, peopl
     assert snapshot["metrics"]["tasks_created_30d"] == 0
     assert snapshot["recent_missions"] == []
     assert snapshot["upcoming_and_overdue_tasks"] == []
-    member = next(person for person in snapshot["team_workload"] if person["display_name"] != "Membre 1")
-    assert member["assigned_task_count"] == 0
+    assert all(person["assigned_task_count"] == 0 for person in snapshot["team_workload"])
