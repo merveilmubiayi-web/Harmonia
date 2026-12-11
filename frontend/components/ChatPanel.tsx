@@ -436,6 +436,9 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
 function MessageBubble({ message, onDelete, onRate }: { message: DisplayMessage; onDelete: () => void; onRate: (rating: 1 | -1) => void }) {
   const [rating, setRating] = useState<1 | -1 | null>(message.my_rating === 1 || message.my_rating === -1 ? message.my_rating : null);
   const [shareState, setShareState] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressed = useRef(false);
   async function shareAnswer() {
     try {
       if (navigator.share) await navigator.share({ title: "Réponse de Harmonia", text: message.content });
@@ -443,44 +446,41 @@ function MessageBubble({ message, onDelete, onRate }: { message: DisplayMessage;
       else setShareState("Partage indisponible");
     } catch (error) { if (error instanceof Error && error.name !== "AbortError") setShareState("Partage impossible"); }
   }
-
+  async function copyMessage() {
+    try { await navigator.clipboard.writeText(message.content); setShareState("Copié"); }
+    catch { setShareState("Copie indisponible"); }
+    setMenuOpen(false);
+  }
+  function startLongPress() {
+    longPressed.current = false;
+    if (pressTimer.current) clearTimeout(pressTimer.current);
+    pressTimer.current = setTimeout(() => { longPressed.current = true; setMenuOpen(true); }, 520);
+  }
+  function endLongPress() { if (pressTimer.current) clearTimeout(pressTimer.current); pressTimer.current = null; }
   const isUser = message.role === "user";
   return (
-    <div
-      style={{
-        alignSelf: isUser ? "flex-end" : "flex-start",
-        maxWidth: "82%",
-        background: isUser ? "var(--bg-raised)" : "var(--bg-sunken)",
-        border: `1px solid ${isUser ? "var(--border)" : "var(--border-soft)"}`,
-        borderRadius: isUser ? "16px 16px 4px 16px" : "16px 16px 16px 4px",
-        padding: "11px 15px",
-      }}
-    >
-      {!isUser && (
-        <div className="brand-wordmark" style={{ fontSize: 10, color: "var(--accent-strong)", marginBottom: 6 }}>
-          <span className="brand-mark" style={{ width: 12, height: 12, borderRadius: 4 }} />
-          ATLAS
-        </div>
-      )}
+    <div onPointerDown={startLongPress} onPointerUp={endLongPress} onPointerLeave={endLongPress} onPointerCancel={endLongPress}
+      onContextMenu={(event) => { event.preventDefault(); setMenuOpen(true); }}
+      onClick={() => { if (longPressed.current) longPressed.current = false; }}
+      style={{ position: "relative", alignSelf: isUser ? "flex-end" : "flex-start", maxWidth: "82%", background: isUser ? "var(--bg-raised)" : "var(--bg-sunken)", border: `1px solid ${isUser ? "var(--border)" : "var(--border-soft)"}`, borderRadius: isUser ? "16px 16px 4px 16px" : "16px 16px 16px 4px", padding: "11px 15px" }}>
+      {!isUser && <div className="brand-wordmark" style={{ fontSize: 10, color: "var(--accent-strong)", marginBottom: 6 }}><span className="brand-mark" style={{ width: 12, height: 12, borderRadius: 4 }} /> ATLAS</div>}
       <div style={{ fontSize: 14.5 }}><MarkdownContent content={message.content} /></div>
       <div style={{ display: "flex", alignItems: "center", gap: 9, marginTop: 7, opacity: 0.72 }}>
         {!isUser && !message.id.startsWith("local-") && <>
-          <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); void shareAnswer(); }} aria-label="Partager la réponse" title="Partager" className="btn-ghost" style={{ border: 0, padding: "3px 4px", display: "inline-flex", alignItems: "center" }}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4"/></svg>
-          </button>
+          <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); void shareAnswer(); }} aria-label="Partager la réponse" title="Partager" className="btn-ghost" style={{ border: 0, padding: "3px 4px", display: "inline-flex", alignItems: "center" }}>↗</button>
           <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setRating(1); onRate(1); }} aria-label="Réponse utile" aria-pressed={rating === 1} title="Utile" className="btn-ghost" style={{ border: 0, padding: "2px 4px", fontSize: 11, opacity: rating === 1 ? 1 : 0.65 }}>👍</button>
           <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setRating(-1); onRate(-1); }} aria-label="Réponse à améliorer" aria-pressed={rating === -1} title="À améliorer" className="btn-ghost" style={{ border: 0, padding: "2px 4px", fontSize: 11, opacity: rating === -1 ? 1 : 0.65 }}>👎</button>
           {shareState && <span style={{ fontSize: 10, color: "var(--text-faint)" }}>{shareState}</span>}
         </>}
-        {!message.id.startsWith("local-") && <button type="button" onClick={onDelete} className="btn-ghost" title="Supprimer ce message" aria-label="Supprimer ce message" style={{ border: 0, padding: "2px 4px", fontSize: 10, color: "var(--text-faint)" }}>Supprimer</button>}
+        {!message.id.startsWith("local-") && <button type="button" onClick={(event) => { event.stopPropagation(); setMenuOpen(true); }} className="btn-ghost" title="Actions du message" aria-label="Actions du message" style={{ border: 0, padding: "2px 4px", fontSize: 15, color: "var(--text-faint)" }}>⋯</button>}
       </div>
-      {message.attachments && message.attachments.length > 0 && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginTop: 9 }}>
-          {message.attachments.map((attachment) => (
-            <AttachmentChip key={attachment.id} attachment={attachment} />
-          ))}
-        </div>
-      )}
+      {message.attachments && message.attachments.length > 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginTop: 9 }}>{message.attachments.map((attachment) => <AttachmentChip key={attachment.id} attachment={attachment} />)}</div>}
+      {menuOpen && <div className="message-context-menu" role="menu">
+        <button type="button" role="menuitem" onClick={() => void copyMessage()}>Copier</button>
+        <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void shareAnswer(); }}>Partager / transférer</button>
+        {!message.id.startsWith("local-") && <button type="button" role="menuitem" className="danger" onClick={() => { setMenuOpen(false); onDelete(); }}>Supprimer</button>}
+        <button type="button" role="menuitem" onClick={() => setMenuOpen(false)}>Fermer</button>
+      </div>}
     </div>
   );
 }
