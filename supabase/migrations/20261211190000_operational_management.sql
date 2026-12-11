@@ -83,6 +83,7 @@ $$;
 create or replace function public.validate_mission_responsible_member()
 returns trigger
 language plpgsql
+security definer
 set search_path = public, pg_temp
 as $$
 begin
@@ -101,6 +102,7 @@ for each row execute function public.validate_mission_responsible_member();
 create or replace function public.validate_task_assignee_member()
 returns trigger
 language plpgsql
+security definer
 set search_path = public, pg_temp
 as $$
 begin
