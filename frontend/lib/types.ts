@@ -132,6 +132,48 @@ export interface DashboardActivity {
   created_at: string;
 }
 
+export interface OperationsTeamMember {
+  user_id: string;
+  display_name: string;
+  email: string;
+  role: Role;
+  assigned_task_count: number;
+  overdue_task_count: number;
+  blocked_task_count: number;
+  responsible_mission_count: number;
+}
+
+export interface OperationsMission {
+  id: string;
+  title: string;
+  status: MissionStatus;
+  responsible_user_id: string;
+  responsible_name: string;
+  task_count: number;
+}
+
+export interface OperationsTask {
+  id: string;
+  mission_id: string;
+  mission_title: string;
+  title: string;
+  agent_key: string;
+  status: TaskStatus;
+  priority: "low" | "normal" | "high" | "urgent";
+  due_at: string | null;
+  assigned_to: string | null;
+  assigned_name: string | null;
+  blocked_reason: string | null;
+  blocked_at: string | null;
+  updated_at: string;
+}
+
+export interface OrganizationOperations {
+  team: OperationsTeamMember[];
+  missions: OperationsMission[];
+  tasks: OperationsTask[];
+}
+
 export interface OrganizationDashboard {
   metrics: DashboardMetrics;
   recent_missions: DashboardMission[];
