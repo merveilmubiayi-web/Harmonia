@@ -1,3 +1,6 @@
+import pytest
+from psycopg.errors import CheckViolation
+
 """Tests de gestion opérationnelle et de contrôle d'accès."""
 from tests.test_api import _org_setup
 
@@ -83,6 +86,21 @@ def test_owner_can_assign_prioritize_schedule_and_block_task(api, people):
     # Une personne extérieure à l'organisation ne peut jamais être affectée.
     invalid = api.as_user(owner_id, owner_email).patch(task_url, json={"assigned_to": str(outsider_id)})
     assert invalid.status_code == 422
+
+    # Defense in depth: direct SQL writes must also reject cross-tenant assignees.
+    with pytest.raises(CheckViolation):
+        with api.db.transaction():
+            api.db.execute(
+                "update public.tasks set assigned_to=%s where id=%s and organization_id=%s",
+                (outsider_id, task_id, organization_id),
+            )
+
+    with pytest.raises(CheckViolation):
+        with api.db.transaction():
+            api.db.execute(
+                "update public.missions set responsible_user_id=%s where id=%s and organization_id=%s",
+                (outsider_id, mission_id, organization_id),
+            )
 
     # Les champs explicitement null permettent de lever un blocage et d'effacer l'échéance.
     cleared = api.as_user(owner_id, owner_email).patch(
