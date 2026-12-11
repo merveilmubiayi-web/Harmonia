@@ -171,7 +171,8 @@ def _call_agent(
     original_request: str,
 ) -> tuple[AgentOutput | None, dict | None]:
     try:
-        return run_agent(agent_key, instruction, previous, ctx.llm, original_request), None
+        with traced_span("agent.run", **{"agent": agent_key, "operation": "agent"}):
+            return run_agent(agent_key, instruction, previous, ctx.llm, original_request), None
     except Exception as exc:
         # H-03 : conserver une erreur typée, sans exposer les détails techniques ou secrets.
         failure = classify_agent_error(exc)
@@ -580,7 +581,7 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
             instruction, web_sources = _exa_research(ctx, mission_id, task, instruction, original_objective)
         # Les connecteurs fournissent uniquement des éléments en lecture ; les jetons
         # restent dans le hub serveur et les contenus externes sont traités comme données.
-        with traced_span("connector.search_available_sources", **{"mission.id": str(mission_id), "operation": "connector"}):
+        with traced_span("connector.search_available_sources", **{"mission.id": str(mission_id), "task.id": str(task["id"]), "operation": "connector"}):
             connector_sources = connector_service.search_available_sources(
                 ctx.conn, ctx.actor, ctx.organization_id, original_objective[:300]
             )
@@ -839,8 +840,11 @@ def _build_graph(ctx: MissionContext, checkpointer=None):
             with traced_span(
                 f"graph.node.{name}",
                 **{"mission.id": state.get("mission_id", ""), "operation": name},
-            ):
-                return operation(ctx, state)
+            ) as span:
+                result = operation(ctx, state)
+                if isinstance(result, dict) and result.get("final_status"):
+                    span.set_attribute("result.status", result["final_status"])
+                return result
         return invoke
 
     graph.add_node("plan", traced_node("plan", _plan_node))
