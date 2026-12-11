@@ -25,7 +25,7 @@ def get_dashboard(conn: Connection, actor: AuthUser, organization_id: UUID) -> d
              and status not in ('completed','failed','cancelled')) as blocked_tasks,
           (select count(*) from public.missions
            where organization_id=%s and status='completed'
-             and created_at >= now() - interval '30 days') as completed_missions_30d,
+             and updated_at >= now() - interval '30 days') as completed_missions_30d,
           (select count(*) from public.tasks
            where organization_id=%s and status in ('queued','running')) as open_tasks,
           (select count(*) from public.tasks
