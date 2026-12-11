@@ -59,3 +59,15 @@ Statut : implémenté sur la branche de travail, non fusionné.
 Validation GitHub Actions : run 48772489490 — build frontend réussi, compilation backend réussie, tests backend réussis (301 passed, 6 warnings).
 
 Cette validation porte sur la branche isolée. Aucune fusion ni mise en production n'a été effectuée.
+
+## H-01.2 — Reprise après décision d'approbation
+
+Statut : couverture de reprise ajoutée et validée par test d'intégration.
+
+- Le test simule un arrêt du processus après l'enregistrement durable de la décision « approuvée », mais avant l'appel de reprise du graphe.
+- La reprise explicite retrouve la décision existante, termine la tâche correspondante, poursuit les étapes restantes et conserve le même identifiant de mission.
+- Aucun nouvel envoi externe n'est simulé ni déclenché par ce test : l'idempotence des effets externes reste traitée séparément dans H-01.4.
+
+Validation GitHub Actions : run 48772952255 — build frontend réussi, compilation backend réussie, tests backend réussis (302 passed, 6 warnings).
+
+Aucune fusion ni mise en production n'a été effectuée.
