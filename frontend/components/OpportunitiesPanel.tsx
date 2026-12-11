@@ -78,19 +78,23 @@ export function OpportunitiesPanel() {
       if (isAppleMobile && !isStandalone) {
         throw new Error("Sur iPhone, ajoutez d’abord Harmonia à l’écran d’accueil, puis ouvrez l’application depuis son icône pour activer les notifications.");
       }
-      const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
-      await navigator.serviceWorker.ready;
-      const existing = await registration.pushManager.getSubscription();
+      const existingRegistration = await navigator.serviceWorker.getRegistration("/");
+      const existing = await existingRegistration?.pushManager.getSubscription();
       if (pushEnabled && existing) {
         await api.deletePushSubscription(existing.endpoint);
         await existing.unsubscribe();
         setPushEnabled(false);
         return;
       }
-      const permission = await Notification.requestPermission();
+      // Safari iOS exige que la demande de permission parte directement du geste utilisateur.
+      const permissionRequest = Notification.requestPermission();
+      const permission = await permissionRequest;
       if (permission !== "granted") {
         throw new Error("Autorisez les notifications dans les réglages du navigateur pour continuer.");
       }
+      const registration = existingRegistration
+        || await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+      await navigator.serviceWorker.ready;
       let subscription = existing;
       if (!subscription) {
         const { public_key } = await api.getPushPublicKey();
