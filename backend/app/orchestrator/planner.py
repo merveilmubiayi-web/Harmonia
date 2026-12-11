@@ -36,6 +36,7 @@ SENSITIVE_KEYWORDS: dict[str, str] = {
     "envoie": "send_outreach", "envoyer": "send_outreach", "publie": "publish",
     "publier": "publish", "supprime": "delete_data", "supprimer": "delete_data",
     "paiement": "payment", "payer": "payment", "virement": "payment",
+    "crée un brouillon gmail": "external_write", "créer un brouillon gmail": "external_write", "enregistre dans gmail": "external_write",
 }
 
 KEYWORD_AGENTS: list[tuple[str, tuple[str, ...]]] = [
@@ -108,8 +109,12 @@ def _clean(tasks: list[PlannedTask], message: str) -> list[PlannedTask]:
         else:
             cleaned[-1] = reviewer
     sensitive = _sensitive_action(message)
-    if sensitive and not any(requires_approval(t.action) for t in cleaned):
-        cleaned.append(PlannedTask(agent_key="business", title=TASK_TITLES["business"], instruction=message, action=sensitive))
+    if sensitive:
+        business_index = next((i for i, task in enumerate(cleaned) if task.agent_key == "business"), None)
+        if business_index is not None:
+            cleaned[business_index] = cleaned[business_index].model_copy(update={"action": sensitive})
+        elif not any(requires_approval(t.action) for t in cleaned):
+            cleaned.append(PlannedTask(agent_key="business", title=TASK_TITLES["business"], instruction=message, action=sensitive))
     return cleaned
 
 

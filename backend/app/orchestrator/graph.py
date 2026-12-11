@@ -452,9 +452,10 @@ def _still_waiting(ctx: MissionContext, mission_id: UUID, task: dict) -> bool:
         return True
     draft = (task["output"] or {}).get("draft")
     if approval["status"] == "approved":
+        existing_execution = (task["output"] or {}).get("execution")
         _set_task(ctx, mission_id, task, "completed", {
             "draft": draft,
-            "execution": {"executed": False, "reason": NOT_EXECUTED_REASON},
+            "execution": existing_execution or {"executed": False, "reason": NOT_EXECUTED_REASON},
         })
     else:
         _set_task(ctx, mission_id, task, "cancelled", {
@@ -720,7 +721,7 @@ def _task_for_synthesis(task: dict) -> dict:
         "agent": AGENT_SPECS[task["agent_key"]].label,
         "titre": task["title"],
         "statut": STATUS_LABELS.get(task["status"], task["status"]),
-        "resultat": output.get("draft", _agent_result_payload(output)) if task["status"] == "completed" else None,
+        "resultat": {**output.get("draft", _agent_result_payload(output)), "execution": output.get("execution")} if task["status"] == "completed" else None,
         "erreur": output.get("message") if task["status"] == "failed" else None,
     }
 

@@ -66,6 +66,18 @@ export function ApprovalsPanel({ orgId, onCountChange }: ApprovalsPanelProps) {
                 {a.task_title || a.agent_key || "Tâche"}
               </div>
               <p style={{ margin: "0 0 14px" }}>{a.action_summary}</p>
+              {a.action_payload?.map((action, index) => (
+                <div key={index} style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 12, marginBottom: 14 }}>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 8 }}>
+                    Gmail · {action.operation === "send_email" ? "Envoi d'e-mail" : "Création d'un brouillon"}
+                  </div>
+                  <div style={{ fontSize: 13, marginBottom: 5 }}><strong>À :</strong> {action.to.join(", ")}</div>
+                  {action.cc?.length ? <div style={{ fontSize: 13, marginBottom: 5 }}><strong>Cc :</strong> {action.cc.join(", ")}</div> : null}
+                  {action.bcc?.length ? <div style={{ fontSize: 13, marginBottom: 5 }}><strong>Cci :</strong> {action.bcc.join(", ")}</div> : null}
+                  <div style={{ fontSize: 13, marginBottom: 8 }}><strong>Objet :</strong> {action.subject}</div>
+                  <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", font: "inherit", fontSize: 13, margin: 0 }}>{action.body}</pre>
+                </div>
+              ))}
               <div style={{ display: "flex", gap: 10 }}>
                 <button
                   className="btn btn-primary"
