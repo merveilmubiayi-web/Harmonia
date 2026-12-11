@@ -61,6 +61,17 @@ def _heartbeat_loop(job: dict, worker_id: str, stop: threading.Event) -> None:
 
 def process_claimed_job(conn, job: dict, worker_id: str, llm=None) -> None:
     """Exécute le graphe et ne valide le job que si son bail est toujours détenu."""
+    mission_state = conn.execute(
+        "select status from public.missions where id=%s and organization_id=%s",
+        (job["mission_id"], job["organization_id"]),
+    ).fetchone()
+    if mission_state is None:
+        raise RuntimeError("La mission associée au job n'existe plus.")
+    if mission_state["status"] in {"completed", "failed", "cancelled", "waiting_approval"}:
+        if not mission_queue.complete_job(conn, job["id"], worker_id, job["lease_generation"]):
+            raise RuntimeError("Le bail du job a changé avant son acquittement.")
+        return
+
     identity = conn.execute(
         """
         select u.email, m.role, m.status as membership_status
