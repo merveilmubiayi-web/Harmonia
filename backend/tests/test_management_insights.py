@@ -239,10 +239,13 @@ def test_management_snapshot_excludes_waiting_approval_and_terminal_blockers_cor
     assert metrics["overdue_tasks"] == 0
     assert metrics["blocked_tasks"] == 1
     assert metrics["pending_approvals"] == 0
-    assert snapshot["team_workload"][0]["assigned_task_count"] == 1
-    assert snapshot["team_workload"][0]["overdue_task_count"] == 0
-    assert snapshot["team_workload"][0]["blocked_task_count"] == 1
-    assert snapshot["team_workload"][0]["responsible_mission_count"] == 0
+    member_workload = next(
+        person for person in snapshot["team_workload"]
+        if person["assigned_task_count"] == 1
+    )
+    assert member_workload["overdue_task_count"] == 0
+    assert member_workload["blocked_task_count"] == 1
+    assert member_workload["responsible_mission_count"] == 0
     assert all(task["title"] != "Validation du bilan" for task in snapshot["active_tasks"])
 
 
