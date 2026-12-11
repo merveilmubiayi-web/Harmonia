@@ -79,6 +79,67 @@ export interface Task {
   output?: (Record<string, unknown> & { activity?: AgentActivity[] }) | null;
 }
 
+export interface DashboardMetrics {
+  active_missions: number;
+  waiting_approval_missions: number;
+  blocked_missions: number;
+  completed_missions_30d: number;
+  open_tasks: number;
+  overdue_tasks: number;
+  due_soon_tasks: number;
+  pending_approvals: number;
+}
+
+export interface DashboardMission {
+  id: string;
+  title: string;
+  status: MissionStatus;
+  created_at: string;
+  updated_at: string;
+  task_count: number;
+  completed_task_count: number;
+}
+
+export interface DashboardAttentionMission {
+  id: string;
+  title: string;
+  status: MissionStatus;
+  updated_at: string;
+  pending_approval_count: number;
+}
+
+export interface DashboardUpcomingTask {
+  id: string;
+  mission_id: string;
+  mission_title: string;
+  title: string;
+  agent_key: string;
+  status: TaskStatus;
+  priority: "low" | "normal" | "high" | "urgent";
+  due_at: string;
+}
+
+export interface DashboardActivity {
+  id: string;
+  kind: "audit" | "task";
+  event_type?: string;
+  payload?: Record<string, unknown>;
+  title?: string;
+  agent_key?: string;
+  status?: string;
+  mission_id?: string;
+  mission_title?: string;
+  created_at: string;
+}
+
+export interface OrganizationDashboard {
+  metrics: DashboardMetrics;
+  recent_missions: DashboardMission[];
+  attention_missions: DashboardAttentionMission[];
+  upcoming_tasks: DashboardUpcomingTask[];
+  recent_activity: DashboardActivity[];
+}
+
 export interface MissionDetail {
   mission: Mission;
   tasks: Task[];
