@@ -299,7 +299,14 @@ def post_message(
     llm: LLMClient | None = Depends(get_llm),
 ) -> dict:
     try:
-        selected_llm = get_selected_llm(payload.model_id, payload.reasoning_effort, get_settings())
+        # Sans sélection explicite, conserver le client injecté (tests, configuration
+        # OpenAI/OpenRouter par défaut). Ne construire un client OpenRouter que si
+        # l'utilisateur a réellement choisi un modèle dans le catalogue.
+        selected_llm = (
+            get_selected_llm(payload.model_id, payload.reasoning_effort, get_settings())
+            if payload.model_id
+            else llm
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return conversation_service.post_message(
