@@ -132,3 +132,27 @@ def test_only_organization_owner_can_manage_billing():
     with pytest.raises(HTTPException) as error:
         _require_owner(Conn(), User(), "00000000-0000-0000-0000-000000000002")
     assert error.value.status_code == 403
+
+
+def test_expired_subscription_is_not_reported_as_active():
+    from app.services.billing import get_subscription
+
+    class Conn:
+        def __init__(self):
+            self.calls = 0
+            self.subscription_query = ""
+
+        def execute(self, query, params=()):
+            self.calls += 1
+            if self.calls == 1:
+                return FakeResult({"role": "owner"})
+            self.subscription_query = query
+            assert "expires_at > now()" in query
+            return None
+
+    class User:
+        id = "00000000-0000-0000-0000-000000000001"
+
+    conn = Conn()
+    assert get_subscription(conn, User(), "00000000-0000-0000-0000-000000000002") is None
+    assert "status = 'active'" in conn.subscription_query
