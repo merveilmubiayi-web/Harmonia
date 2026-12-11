@@ -232,7 +232,14 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
 
   return (
     <div onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd} className="harmonia-app-layout" style={{ position: "fixed", inset: 0, width: "100%", height: "100dvh", display: "flex", flexDirection: "row", minHeight: 0, overflow: "hidden", overscrollBehavior: "none", touchAction: "pan-y" }}>
-      <aside className="desktop-nav" aria-label="Navigation principale">\n        <div className="desktop-nav-brand"><img src="/brand/harmonia-mark.webp" alt="" /><span>HARMONIA<small>ATLAS • Intelligence in Harmony</small></span></div>\n        <div className="desktop-nav-user">{displayName}<small>{org.name}</small></div>\n        {[{id:"home",label:"Tableau de bord"},{id:"chat",label:"Conversation"},{id:"conversations",label:"Conversations"},{id:"approvals",label:"Validations"},{id:"members",label:"Membres"},{id:"missions",label:"Missions"},{id:"opportunities",label:"Opportunités"},{id:"studio",label:"Atelier de code"},{id:"settings",label:"Paramètres"}].map((item) => <button key={item.id} type="button" className={view === item.id ? "active" : ""} onClick={() => setView(item.id as View)}>{item.label}</button>)}\n        <button type="button" className="desktop-nav-new" onClick={() => startConversation()}>＋ Nouvelle conversation</button>\n      </aside>\n      <div className="workspace-center">\n      <TopBar {...topBarProps} />
+      <aside className="desktop-nav" aria-label="Navigation principale">
+        <div className="desktop-nav-brand"><img src="/brand/harmonia-mark.webp" alt="" /><span>HARMONIA<small>ATLAS • Intelligence in Harmony</small></span></div>
+        <div className="desktop-nav-user">{displayName}<small>{org.name}</small></div>
+        {[{id:"home",label:"Tableau de bord"},{id:"chat",label:"Conversation"},{id:"conversations",label:"Conversations"},{id:"approvals",label:"Validations"},{id:"members",label:"Membres"},{id:"missions",label:"Missions"},{id:"opportunities",label:"Opportunités"},{id:"studio",label:"Atelier de code"},{id:"settings",label:"Paramètres"}].map((item) => <button key={item.id} type="button" className={view === item.id ? "active" : ""} onClick={() => setView(item.id as View)}>{item.label}</button>)}
+        <button type="button" className="desktop-nav-new" onClick={() => startConversation()}>＋ Nouvelle conversation</button>
+      </aside>
+      <div className="workspace-center">
+      <TopBar {...topBarProps} />
 
       <main style={{ flex: 1, minHeight: 0, overflow: "hidden", position: "relative" }}>
         {actionError && <div style={{ padding: "12px 16px 0" }}><div className="error-banner" role="alert">{actionError}</div></div>}

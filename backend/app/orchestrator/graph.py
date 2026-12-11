@@ -376,6 +376,31 @@ def _restrict_agent_sources(output: AgentOutput, trusted_urls: set[str]) -> tupl
     rejected = len(output.sources) - len(accepted)
     return output.model_copy(update={"sources": accepted}), rejected
 
+def _verified_source_records(*payloads: Any) -> list[dict[str, str]]:
+    """Retourne les références structurées réellement fournies aux agents, sans doublons."""
+    from urllib.parse import urlsplit
+
+    records: dict[str, dict[str, str]] = {}
+
+    def visit(value: Any) -> None:
+        if isinstance(value, dict):
+            raw_url = value.get("url")
+            if isinstance(raw_url, str):
+                url = raw_url.strip()
+                parsed = urlsplit(url)
+                if parsed.scheme in {"http", "https"} and parsed.netloc and url == url.rstrip(".,;:"):
+                    title = value.get("title") or value.get("name") or parsed.netloc
+                    records.setdefault(url, {"url": url, "title": str(title)[:300], "domain": parsed.netloc.removeprefix("www.")})
+            for item in value.values():
+                visit(item)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                visit(item)
+
+    for payload in payloads:
+        visit(payload)
+    return list(records.values())
+
 
 def _sanitize_synthesis_links(message: str, trusted_urls: set[str]) -> str:
     """Retire des liens finaux toute URL absente des preuves réellement collectées."""
@@ -628,7 +653,11 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
             _set_task(ctx, mission_id, task, "failed", error)
         else:
             _activity(ctx, mission_id, task, f"{label} a reçu une réponse structurée du modèle IA. Le résultat est en cours d'enregistrement.", "response_received")
-            _set_task(ctx, mission_id, task, "completed", output.model_dump())
+            persisted_output = output.model_dump()
+            # Conserver les références sources brutes réellement consultées ; la synthèse
+            # finale pourra les afficher même si le modèle oublie de les citer dans son texte.
+            persisted_output["evidence_sources"] = [*web_sources, *connector_sources]
+            _set_task(ctx, mission_id, task, "completed", persisted_output)
             if task["agent_key"] in {"research", "recruiter"} and output.opportunities:
                 saved = opportunity_service.save_research_results(
                     ctx.conn,
@@ -759,8 +788,15 @@ def _synthesize(ctx: MissionContext, objective: str, tasks: list[dict], status: 
                 logger.warning("Mémoire de mission non enregistrée (%s)", type(memory_error).__name__)
         text = data.get("message")
         if isinstance(text, str) and text.strip():
-            trusted_urls = _trusted_source_urls([task.get("output") or {} for task in tasks])
-            return _sanitize_synthesis_links(text.strip(), trusted_urls)[:4500]
+            evidence = [task.get("output") or {} for task in tasks]
+            trusted_urls = _trusted_source_urls(evidence)
+            message = _sanitize_synthesis_links(text.strip(), trusted_urls)
+            source_records = _verified_source_records(evidence)
+            if source_records:
+                message = message.rstrip() + "\\n\\n### Sources vérifiées\\n" + "\\n".join(
+                    f"- [{record['title']}]({record['url']})" for record in source_records[:12]
+                )
+            return message[:4500]
     except Exception as exc:
         logger.error("Échec de la synthèse ATLAS (%s)", type(exc).__name__)
     return _plain_summary(tasks)
