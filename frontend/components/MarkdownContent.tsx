@@ -12,7 +12,7 @@ function safeHttpUrl(value: string): boolean {
 }
 
 function inline(text: string, keyPrefix: string): ReactNode[] {
-  const token = /(!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|\*\*([^*]+)\*\*|\*([^*]+)\*|`([^`]+)`)/g;
+  const token = new RegExp("(!\\[([^\\]]*)\\]\\((https?:\\/\\/[^)\\s]+)\\)|\\[([^\\]]+)\\]\\((https?:\\/\\/[^)\\s]+)\\)|(https?:\\/\\/[^\\s<>()]+)|\\*\\*([^*]+)\\*\\*|\\*([^*]+)\\*|(\\x60[^\\x60]+\\x60))", "g");
   const nodes: ReactNode[] = [];
   let cursor = 0;
   let match: RegExpExecArray | null;
@@ -21,29 +21,17 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
     if (match.index > cursor) nodes.push(text.slice(cursor, match.index));
     const key = keyPrefix + "-" + index++;
     if (match[3] && safeHttpUrl(match[3])) {
-      nodes.push(
-        <span key={key} style={{ display: "block", margin: "12px 0" }}>
-          <img
-            src={match[3]}
-            alt={match[2] || "Illustration"}
-            loading="lazy"
-            referrerPolicy="no-referrer"
-            style={{ display: "block", width: "100%", maxWidth: 720, maxHeight: 420, objectFit: "contain", borderRadius: 12, border: "1px solid var(--border-soft)" }}
-          />
-          {match[2] && <span style={{ display: "block", marginTop: 5, fontSize: 11, color: "var(--text-muted)" }}>{match[2]}</span>}
-        </span>
-      );
+      nodes.push(<span key={key} style={{ display: "block", margin: "12px 0" }}><img src={match[3]} alt={match[2] || "Illustration"} loading="lazy" referrerPolicy="no-referrer" style={{ display: "block", width: "100%", maxWidth: 720, maxHeight: 420, objectFit: "contain", borderRadius: 12, border: "1px solid var(--border-soft)" }} />{match[2] && <span style={{ display: "block", marginTop: 5, fontSize: 11, color: "var(--text-muted)" }}>{match[2]}</span>}</span>);
     } else if (match[5] && safeHttpUrl(match[5])) {
       nodes.push(<a key={key} href={match[5]} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-strong)", textDecoration: "underline", textUnderlineOffset: 3 }}>{match[4]}</a>);
-    } else if (match[6]) {
-      nodes.push(<strong key={key}>{match[6]}</strong>);
-    } else if (match[7]) {
-      nodes.push(<em key={key}>{match[7]}</em>);
-    } else if (match[8]) {
-      nodes.push(<code key={key} style={{ padding: "2px 5px", borderRadius: 5, background: "var(--bg-raised)", fontSize: "0.92em" }}>{match[8]}</code>);
-    } else {
-      nodes.push(match[0]);
-    }
+    } else if (match[6] && safeHttpUrl(match[6].replace(/[.,;!?]+$/, ""))) {
+      const url = match[6].replace(/[.,;!?]+$/, "");
+      nodes.push(<a key={key} href={url} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-strong)", textDecoration: "underline", textUnderlineOffset: 3 }}>{url}</a>);
+      if (url !== match[6]) nodes.push(match[6].slice(url.length));
+    } else if (match[7]) nodes.push(<strong key={key}>{match[7]}</strong>);
+    else if (match[8]) nodes.push(<em key={key}>{match[8]}</em>);
+    else if (match[9]) nodes.push(<code key={key} style={{ padding: "2px 5px", borderRadius: 5, background: "var(--bg-raised)", fontSize: "0.92em" }}>{match[9].slice(1, -1)}</code>);
+    else nodes.push(match[0]);
     cursor = token.lastIndex;
   }
   if (cursor < text.length) nodes.push(text.slice(cursor));

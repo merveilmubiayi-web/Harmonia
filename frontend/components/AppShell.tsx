@@ -50,6 +50,7 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
   const [members, setMembers] = useState<Member[] | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [deletingConversation, setDeletingConversation] = useState(false);
 
   const refreshMissions = useCallback(async () => {
     try {
@@ -151,6 +152,29 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
     }
   }
 
+  async function deleteConversation(conversation: Conversation) {
+    if (deletingConversation) return;
+    const confirmed = window.confirm(`Supprimer définitivement « ${conversation.title} » et son historique ?`);
+    if (!confirmed) return;
+    setDeletingConversation(true);
+    setActionError(null);
+    try {
+      await api.deleteConversation(org.id, conversation.id);
+      const remaining = (conversations || []).filter((item) => item.id !== conversation.id);
+      setConversations(remaining);
+      if (selectedConversation?.id === conversation.id) {
+        const next = remaining[0] || await api.createConversation(org.id);
+        if (!remaining.length) setConversations([next]);
+        setSelectedConversation(next);
+        setView("chat");
+      }
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Suppression impossible.");
+    } finally {
+      setDeletingConversation(false);
+    }
+  }
+
   function goBack() {
     if (view === "chat") {
       setView("conversations");
@@ -207,8 +231,8 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
   })();
 
   return (
-    <div onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd} style={{ position: "fixed", inset: 0, width: "100%", height: "100dvh", display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden", overscrollBehavior: "none", touchAction: "pan-y" }}>
-      <TopBar {...topBarProps} />
+    <div onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd} className="harmonia-app-layout" style={{ position: "fixed", inset: 0, width: "100%", height: "100dvh", display: "flex", flexDirection: "row", minHeight: 0, overflow: "hidden", overscrollBehavior: "none", touchAction: "pan-y" }}>
+      <aside className="desktop-nav" aria-label="Navigation principale">\n        <div className="desktop-nav-brand"><img src="/brand/harmonia-mark.webp" alt="" /><span>HARMONIA<small>ATLAS • Intelligence in Harmony</small></span></div>\n        <div className="desktop-nav-user">{displayName}<small>{org.name}</small></div>\n        {[{id:"home",label:"Tableau de bord"},{id:"chat",label:"Conversation"},{id:"conversations",label:"Conversations"},{id:"approvals",label:"Validations"},{id:"members",label:"Membres"},{id:"missions",label:"Missions"},{id:"opportunities",label:"Opportunités"},{id:"studio",label:"Atelier de code"},{id:"settings",label:"Paramètres"}].map((item) => <button key={item.id} type="button" className={view === item.id ? "active" : ""} onClick={() => setView(item.id as View)}>{item.label}</button>)}\n        <button type="button" className="desktop-nav-new" onClick={() => startConversation()}>＋ Nouvelle conversation</button>\n      </aside>\n      <div className="workspace-center">\n      <TopBar {...topBarProps} />
 
       <main style={{ flex: 1, minHeight: 0, overflow: "hidden", position: "relative" }}>
         {actionError && <div style={{ padding: "12px 16px 0" }}><div className="error-banner" role="alert">{actionError}</div></div>}
@@ -220,7 +244,7 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
           />
         )}
         {view === "conversations" && (
-          <ConversationsList conversations={conversations} onSelect={openConversation} />
+          <ConversationsList conversations={conversations} onSelect={openConversation} onDelete={deleteConversation} />
         )}
         {view === "chat" && (selectedConversation ? (
           <ChatPanel
@@ -246,7 +270,13 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
           <SettingsPanel org={org} onOrgRenamed={(name) => setOrg((prev) => ({ ...prev, name }))} />
         )}
       </main>
-
+      </div>
+      <aside className="desktop-work-preview" aria-label="Aperçu du travail">
+        <div className="desktop-preview-heading">Aperçu du travail</div>
+        <div className="desktop-preview-card"><span className="desktop-preview-kicker">ATLAS • EN DIRECT</span><strong>{selectedConversation?.title || "Espace de travail"}</strong><p>{chatMissionStatus ? MISSION_LABEL[chatMissionStatus] : latestMission ? latestMission.title : "Les missions, résultats et fichiers traités apparaîtront ici."}</p>{latestMission && <div className="desktop-preview-status"><span style={{ width: `${latestMission.status === "completed" ? 100 : latestMission.status === "running" ? 58 : 18}%` }} /></div>}</div>
+        <div className="desktop-preview-card"><strong>Activité récente</strong><p>{inProgressMissions.length ? `${inProgressMissions.length} mission(s) en cours` : "Aucune tâche en cours"}</p></div>
+        <div className="desktop-preview-card"><strong>Validations</strong><p>{pendingCount} en attente</p></div>
+      </aside>
       <Drawer
         org={org}
         me={me}

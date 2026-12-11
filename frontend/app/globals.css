@@ -122,3 +122,35 @@ h1,h2,h3{font-family:var(--font-display);font-weight:600;margin:0}button,textare
 .workspace-menu-logo{display:block;width:164px;height:48px;object-fit:contain;object-position:left center;filter:drop-shadow(0 0 12px rgba(154,105,255,.16))}
 .workspace-mobilebar .workspace-menu-logo{width:142px;height:36px}
 @media(max-width:760px){.workspace-menu-logo{width:150px;height:42px}}
+
+/* Desktop: persistent three-zone workspace inspired by the approved reference. */
+.harmonia-app-layout{flex-direction:row!important;background:var(--bg)}
+.workspace-center{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column;overflow:hidden}
+.desktop-nav{width:248px;flex:0 0 248px;display:flex;flex-direction:column;gap:7px;padding:22px 15px;background:#0b0a12;border-right:1px solid var(--border-soft);overflow-y:auto}
+.desktop-nav-brand{display:flex;align-items:center;gap:10px;padding:4px 7px 22px;border-bottom:1px solid var(--border-soft);font-weight:700;letter-spacing:.12em}
+.desktop-nav-brand img{width:38px;height:38px;object-fit:contain}
+.desktop-nav-brand small,.desktop-nav-user small{display:block;color:var(--text-muted);font-size:10px;letter-spacing:0;font-weight:400}
+.desktop-nav-user{padding:17px 9px;color:var(--text);font-size:13px}
+.desktop-nav>button{border:1px solid transparent;background:transparent;color:var(--text-muted);padding:11px 12px;border-radius:10px;text-align:left;font-size:13px}
+.desktop-nav>button:hover,.desktop-nav>button.active{background:rgba(192,132,252,.12);border-color:rgba(192,132,252,.24);color:var(--text)}
+.desktop-nav>button.desktop-nav-new{margin-top:auto;background:var(--bg-raised);border-color:var(--border);color:var(--text)}
+.desktop-work-preview{width:250px;flex:0 0 250px;padding:22px 15px;background:#0b0a12;border-left:1px solid var(--border-soft);overflow-y:auto}
+.desktop-preview-heading{font-size:13px;font-weight:650;margin:2px 4px 17px}
+.desktop-preview-card{padding:14px;margin-bottom:11px;border:1px solid var(--border-soft);border-radius:13px;background:var(--bg-raised);display:grid;gap:8px}
+.desktop-preview-card strong{font-size:12px}
+.desktop-preview-card p{margin:0;color:var(--text-muted);font-size:11px;line-height:1.55}
+.desktop-preview-kicker{font-size:9px;letter-spacing:.12em;color:var(--accent-strong)}
+.desktop-preview-status{height:4px;border-radius:9px;background:var(--bg-sunken);overflow:hidden}
+.desktop-preview-status span{display:block;height:100%;background:var(--gradient-brand);border-radius:9px}
+.conversation-list-item{position:relative}
+.conversation-context-menu{position:absolute;z-index:40;right:8px;top:calc(100% - 4px);min-width:220px;padding:6px;border:1px solid var(--border);border-radius:12px;background:var(--bg-raised);box-shadow:0 14px 38px rgba(0,0,0,.42)}
+.conversation-context-menu button{display:block;width:100%;padding:10px 12px;text-align:left;border:0;border-radius:7px;background:transparent;color:var(--text);font-size:13px}
+.conversation-context-menu button:hover{background:rgba(255,255,255,.06)}
+.conversation-context-menu button.danger{color:var(--danger)}
+.harmonia-splash-content{animation:none!important}
+.harmonia-splash-logo{width:min(420px,84vw)!important;max-height:310px!important}
+@media(max-width:1050px){.desktop-work-preview{display:none}.desktop-nav{width:220px;flex-basis:220px}}
+@media(max-width:760px){.harmonia-app-layout{flex-direction:column!important}.desktop-nav,.desktop-work-preview{display:none!important}.workspace-center{flex:1;width:100%;height:100%;min-height:0}.conversation-context-menu{position:fixed;left:16px;right:16px;top:auto;bottom:18px}}
+
+.message-context-menu{position:absolute;z-index:45;right:8px;bottom:calc(100% - 5px);min-width:190px;padding:6px;border:1px solid var(--border);border-radius:12px;background:var(--bg-raised);box-shadow:0 14px 38px rgba(0,0,0,.42)}
+.message-context-menu button{display:block;width:100%;padding:10px 12px;text-align:left;border:0;border-radius:7px;background:transparent;color:var(--text);font-size:13px}.message-context-menu button:hover{background:rgba(255,255,255,.06)}.message-context-menu button.danger{color:var(--danger)}
