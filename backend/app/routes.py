@@ -41,6 +41,7 @@ from app.services import profiles as profile_service
 from app.services import cv as cv_service
 from app.services import opportunities as opportunity_service
 from app.services import recruitment_watch as recruitment_watch_service
+from app.services import web_push as web_push_service
 from app.services import workspace as workspace_service
 
 router = APIRouter()
@@ -105,10 +106,37 @@ def read_recruitment_watch(user: AuthUser = Depends(get_current_user), conn=Depe
 @router.put("/me/recruitment-watch")
 def update_recruitment_watch(payload: dict, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> dict:
     enabled = payload.get("enabled")
-    threshold = payload.get("min_fit_score", 90)
+    threshold = payload.get("min_fit_score", 75)
     if not isinstance(enabled, bool) or not isinstance(threshold, int) or isinstance(threshold, bool):
         raise HTTPException(status_code=422, detail="Paramètres de veille invalides.")
     return recruitment_watch_service.update_watch_settings(conn, user.id, enabled=enabled, min_fit_score=threshold)
+
+
+@router.get("/me/push/public-key")
+def read_web_push_public_key(user: AuthUser = Depends(get_current_user)) -> dict:
+    return {"public_key": web_push_service.public_key()}
+
+
+@router.post("/me/push/subscription")
+def save_web_push_subscription(
+    payload: dict,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+    user_agent: str | None = Header(default=None),
+) -> dict:
+    return web_push_service.save_subscription(conn, user.id, payload, user_agent)
+
+
+@router.delete("/me/push/subscription")
+def remove_web_push_subscription(
+    payload: dict,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    endpoint = payload.get("endpoint")
+    if not isinstance(endpoint, str) or not endpoint.startswith("https://"):
+        raise HTTPException(status_code=422, detail="Adresse de notification invalide.")
+    return web_push_service.delete_subscription(conn, user.id, endpoint)
 
 
 @router.get("/me/notifications")
