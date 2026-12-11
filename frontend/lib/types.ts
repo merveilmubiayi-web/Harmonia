@@ -169,6 +169,74 @@ export interface OperationsTask {
   updated_at: string;
 }
 
+export interface ManagementReportMetrics {
+  missions_created: number;
+  missions_completed: number;
+  missions_failed: number;
+  tasks_created: number;
+  tasks_completed: number;
+  tasks_failed: number;
+  open_tasks: number;
+  overdue_tasks: number;
+  blocked_tasks: number;
+  pending_approvals: number;
+  task_resolution_rate_pct: number | null;
+}
+
+export interface ManagementReport {
+  period: {
+    type: "week" | "month";
+    label: string;
+    from: string;
+    to: string;
+    generated_at: string;
+  };
+  metrics: ManagementReportMetrics;
+  by_agent: Array<{
+    agent_key: string;
+    created: number;
+    completed: number;
+    failed: number;
+    active: number;
+    overdue: number;
+    blocked: number;
+  }>;
+  by_member: Array<{
+    display_name: string;
+    role: Role;
+    active_tasks: number;
+    completed_tasks: number;
+    overdue_tasks: number;
+    blocked_tasks: number;
+  }>;
+  recent_missions: Array<{
+    id: string;
+    title: string;
+    status: MissionStatus;
+    task_count: number;
+    completed_task_count: number;
+    updated_at: string;
+  }>;
+  overdue_tasks: Array<{
+    title: string;
+    mission_title: string;
+    priority: string;
+    due_at: string;
+  }>;
+  blocked_tasks: Array<{
+    title: string;
+    mission_title: string;
+    blocked_reason: string | null;
+  }>;
+  activity: Array<{ type: string; created_at: string }>;
+  recommendations: Array<{
+    priority: "high" | "medium" | "low";
+    title: string;
+    description: string;
+    evidence: string[];
+  }>;
+}
+
 export interface OrganizationOperations {
   team: OperationsTeamMember[];
   missions: OperationsMission[];
