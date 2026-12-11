@@ -27,7 +27,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command
 from psycopg import Connection
 
-from app.agents.base import AgentOutput, LLMClient, LLMNotConfiguredError
+from app.agents.base import AgentOutput, LLMClient
 from app.agents.specialists import AGENT_SPECS, run_agent
 from app.audit import record_event
 from app.auth import AuthUser
