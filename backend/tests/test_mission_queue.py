@@ -60,3 +60,38 @@ def test_enqueue_is_idempotent_while_job_is_queued_or_running(api, people):
         "select count(*) as total from public.mission_jobs where mission_id=%s",
         (mission_id,),
     ).fetchone()["total"] == 1
+
+
+def test_worker_executes_queued_mission_and_acknowledges_job(api, people):
+    from app.mission_worker import process_claimed_job
+    from tests.test_mission_planning_recovery import RecoveryLLM
+
+    organization_id, conversation_id = _org_setup(api, people)
+    owner_id, _ = people["owner"]
+    mission_id = api.db.execute(
+        """
+        insert into public.missions
+          (organization_id, conversation_id, created_by, title, objective, status)
+        values (%s, %s, %s, 'Mission worker', 'Analyse les ventes du trimestre', 'running')
+        returning id
+        """,
+        (organization_id, conversation_id, owner_id),
+    ).fetchone()["id"]
+    mission_queue.enqueue_mission(
+        api.db, mission_id=mission_id, organization_id=organization_id, created_by=owner_id
+    )
+    job = mission_queue.claim_next_job(api.db, "integration-worker", lease_seconds=60)
+    assert job is not None
+
+    process_claimed_job(api.db, job, "integration-worker", llm=RecoveryLLM())
+
+    assert api.db.execute(
+        "select status from public.missions where id=%s", (mission_id,)
+    ).fetchone()["status"] == "completed"
+    assert api.db.execute(
+        "select status from public.mission_jobs where id=%s", (job["id"],)
+    ).fetchone()["status"] == "completed"
+    assert api.db.execute(
+        "select count(*) as total from public.messages where conversation_id=%s and role='assistant'",
+        (conversation_id,),
+    ).fetchone()["total"] == 1
