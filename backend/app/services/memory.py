@@ -11,7 +11,7 @@ ALLOWED_CATEGORIES = {
 SENSITIVE_MARKERS = re.compile(
     r"\b(?:password|mot de passe|secret|api[_ -]?key|token|clé privée|"
     r"diagnostic médical|maladie|religion|orientation sexuelle|"
-    r"opinions politiques|numéro de carte bancaire)\b",
+    r"opinions politiques|numéro de carte bancaire)\b|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}",
     re.IGNORECASE,
 )
 
