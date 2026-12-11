@@ -85,6 +85,12 @@ async function authedFetch<T>(path: string, init: RequestInit = {}): Promise<T> 
 }
 
 export const api = {
+  transcribeAudio: async (audio: Blob) => {
+    const form = new FormData();
+    const extension = audio.type.includes("mp4") ? "m4a" : audio.type.includes("ogg") ? "ogg" : "webm";
+    form.append("audio", audio, `harmonia-voice.${extension}`);
+    return authedFetch<{ text: string }>("/speech/transcriptions", { method: "POST", body: form });
+  },
   me: () => authedFetch<{ id: string; email: string | null }>("/me"),
 
   myProfile: () => authedFetch<UserProfile>("/me/profile"),
