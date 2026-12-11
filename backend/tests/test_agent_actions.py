@@ -40,7 +40,7 @@ def test_email_subject_rejects_header_injection():
             provider="gmail",
             operation="send_email",
             to=["client@example.com"],
-            subject="Bonjour\\r\\nBcc: attacker@example.com",
+            subject="Bonjour\r\nBcc: attacker@example.com",
             body="Contenu",
         )
 
