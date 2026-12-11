@@ -749,8 +749,84 @@ def _provider_search(provider: str, token: str, query: str) -> list[dict]:
             data = client.get("https://www.googleapis.com/calendar/v3/calendars/primary/events", params={"q": q, "maxResults": 5, "orderBy": "startTime", "singleEvents": "true"}).json()
             return [{"id": x.get("id"), "title": x.get("summary", "Événement"), "url": x.get("htmlLink"), "excerpt": f"{x.get('start',{}).get('dateTime') or x.get('start',{}).get('date','')} — {x.get('description','')}"[:1200]} for x in data.get("items", [])]
         if provider == "microsoft_365":
-            data = client.get("https://graph.microsoft.com/v1.0/me/messages", params={"$search": f'"{q}"', "$top": 5, "$select": "id,subject,from,receivedDateTime,bodyPreview,webLink"}).json()
-            return [{"title": x.get("subject", "E-mail"), "url": x.get("webLink"), "excerpt": f"{x.get('from',{}).get('emailAddress',{}).get('address','')} — {x.get('bodyPreview','')}"[:1200]} for x in data.get("value", [])]
+            graph = "https://graph.microsoft.com/v1.0"
+            found: list[dict] = []
+
+            # Outlook: Graph requires ConsistencyLevel for message $search.
+            try:
+                mail = client.get(
+                    f"{graph}/me/messages",
+                    params={
+                        "$search": f'"{q}"',
+                        "$top": 5,
+                        "$select": "id,subject,from,receivedDateTime,bodyPreview,webLink",
+                    },
+                    headers={"ConsistencyLevel": "eventual"},
+                )
+                mail.raise_for_status()
+                for item in mail.json().get("value", [])[:5]:
+                    sender = item.get("from", {}).get("emailAddress", {}).get("address", "")
+                    found.append({
+                        "title": item.get("subject") or "E-mail Outlook",
+                        "url": item.get("webLink"),
+                        "excerpt": f"{sender} — {item.get('bodyPreview', '')}"[:1200],
+                    })
+            except httpx.HTTPStatusError:
+                # A missing delegated permission for one Microsoft product must not
+                # prevent results from the other Microsoft 365 products.
+                pass
+
+            # OneDrive: search files in the signed-in user's drive.
+            try:
+                safe = q.replace("'", "''")
+                encoded_query = quote(safe, safe="")
+                drive = client.get(
+                    f"{graph}/me/drive/root/search(q='{encoded_query}')",
+                    params={"$top": 5, "$select": "id,name,webUrl,lastModifiedDateTime,file,folder"},
+                )
+                drive.raise_for_status()
+                for item in drive.json().get("value", [])[:5]:
+                    kind = "Dossier" if item.get("folder") is not None else "Fichier"
+                    found.append({
+                        "title": item.get("name") or "Élément OneDrive",
+                        "url": item.get("webUrl"),
+                        "excerpt": f"{kind} OneDrive — modifié {item.get('lastModifiedDateTime', '')}"[:1200],
+                    })
+            except httpx.HTTPStatusError:
+                pass
+
+            # Calendar: search a bounded window and filter locally; no calendar writes.
+            try:
+                now = datetime.now(timezone.utc)
+                calendar = client.get(
+                    f"{graph}/me/calendarView",
+                    params={
+                        "startDateTime": (now - timedelta(days=90)).isoformat(),
+                        "endDateTime": (now + timedelta(days=365)).isoformat(),
+                        "$top": 50,
+                        "$select": "id,subject,start,end,bodyPreview,webLink,location",
+                        "$orderby": "start/dateTime",
+                    },
+                )
+                calendar.raise_for_status()
+                needle = q.casefold()
+                for item in calendar.json().get("value", []):
+                    location = item.get("location", {}).get("displayName", "")
+                    preview = item.get("bodyPreview", "")
+                    subject = item.get("subject", "")
+                    if needle not in f"{subject} {location} {preview}".casefold():
+                        continue
+                    start = item.get("start", {}).get("dateTime", "")
+                    found.append({
+                        "title": subject or "Événement Outlook",
+                        "url": item.get("webLink"),
+                        "excerpt": f"{start} — {location} — {preview}"[:1200],
+                    })
+                    if len(found) >= 15:
+                        break
+            except httpx.HTTPStatusError:
+                pass
+            return found[:15]
         if provider == "slack":
             data = client.get("https://slack.com/api/search.messages", params={"query": q, "count": 5, "highlight": "false"}).json()
             if not data.get("ok"):
