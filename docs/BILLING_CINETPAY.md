@@ -35,4 +35,5 @@ Prices are stored independently in each currency. There is no automatic exchange
 ## Important limitations
 - No customer card data is stored by Harmonia.
 - No payout/withdrawal API is implemented. CinetPay merchant settlement and withdrawal availability, fees, currency settlement and KYC must be confirmed in the merchant account.
+- The currently integrated Python SDK exposes the payment status and transaction identifiers, but its typed `PaymentStatus` does not expose the amount or currency returned by the provider. Therefore this integration cannot yet independently compare the provider-confirmed amount/currency with the stored order. Do not enable real billing until CinetPay confirms the raw status response contract and the backend adds a verified amount/currency comparison (or an equivalent provider-supported control).
 - This PR does not configure prices, credentials, live billing, or production deployment.
