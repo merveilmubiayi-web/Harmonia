@@ -1,12 +1,12 @@
-"use client";
-
-import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 
-export default function BillingResultPage() {
-  const params = useSearchParams();
-  const status = params.get("status");
-  const failed = status === "failed";
+export default async function BillingResultPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ status?: string }>;
+}) {
+  const params = await searchParams;
+  const failed = params.status === "failed";
 
   return (
     <main style={{ minHeight: "100dvh", display: "grid", placeItems: "center", padding: 24, background: "var(--bg, #0b0b0c)", color: "var(--text, #fff)" }}>
