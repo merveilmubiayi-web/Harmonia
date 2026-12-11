@@ -110,6 +110,15 @@ export const api = {
   updateRecruitmentWatch: (payload: { enabled: boolean; min_fit_score: number }) =>
     authedFetch<RecruitmentWatchSettings>("/me/recruitment-watch", { method: "PUT", body: JSON.stringify(payload) }),
   listNotifications: () => authedFetch<UserNotification[]>("/me/notifications?limit=30"),
+  getPushPublicKey: () => authedFetch<{ public_key: string }>("/me/push/public-key"),
+  savePushSubscription: (subscription: Record<string, unknown>) =>
+    authedFetch<{ id: string; saved: boolean }>("/me/push/subscription", {
+      method: "POST", body: JSON.stringify(subscription),
+    }),
+  deletePushSubscription: (endpoint: string) =>
+    authedFetch<{ deleted: boolean }>("/me/push/subscription", {
+      method: "DELETE", body: JSON.stringify({ endpoint }),
+    }),
   markNotificationRead: (id: string) =>
     authedFetch<{ id: string; read_at: string }>(`/me/notifications/${id}/read`, { method: "POST" }),
 

@@ -18,6 +18,8 @@ export function OpportunitiesPanel() {
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingWatch, setSavingWatch] = useState(false);
+  const [pushEnabled, setPushEnabled] = useState<boolean | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [updating, setUpdating] = useState<string | null>(null);
   const [filter, setFilter] = useState<OpportunityStatus | "all">("all");
@@ -48,6 +50,71 @@ export function OpportunitiesPanel() {
     }, 60000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.getRegistration("/").then((registration) =>
+      registration?.pushManager.getSubscription().then((subscription) => setPushEnabled(Boolean(subscription)))
+    ).catch(() => undefined);
+  }, []);
+
+  function decodeVapidKey(value: string): Uint8Array {
+    const padding = "=".repeat((4 - value.length % 4) % 4);
+    const base64 = (value + padding).replace(/-/g, "+").replace(/_/g, "/");
+    const raw = window.atob(base64);
+    return Uint8Array.from(raw, (character) => character.charCodeAt(0));
+  }
+
+  async function togglePush() {
+    setPushBusy(true);
+    setError(null);
+    try {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+        throw new Error("Ce navigateur ne prend pas en charge les notifications push.");
+      }
+      const isStandalone = window.matchMedia("(display-mode: standalone)").matches
+        || Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+      const isAppleMobile = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (isAppleMobile && !isStandalone) {
+        throw new Error("Sur iPhone, ajoutez d’abord Harmonia à l’écran d’accueil, puis ouvrez l’application depuis son icône pour activer les notifications.");
+      }
+      if (pushEnabled) {
+        const currentRegistration = await navigator.serviceWorker.getRegistration("/");
+        const currentSubscription = await currentRegistration?.pushManager.getSubscription();
+        if (currentSubscription) {
+          await api.deletePushSubscription(currentSubscription.endpoint);
+          await currentSubscription.unsubscribe();
+          setPushEnabled(false);
+          return;
+        }
+      }
+      // Safari iOS exige que la demande de permission parte directement du geste utilisateur.
+      const permissionRequest = Notification.requestPermission();
+      const permission = await permissionRequest;
+      if (permission !== "granted") {
+        throw new Error("Autorisez les notifications dans les réglages du navigateur pour continuer.");
+      }
+      const registration = await navigator.serviceWorker.getRegistration("/")
+        || await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+      await navigator.serviceWorker.ready;
+      const existing = await registration.pushManager.getSubscription();
+      let subscription = existing;
+      if (!subscription) {
+        const { public_key } = await api.getPushPublicKey();
+        const applicationServerKey = decodeVapidKey(public_key);
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: applicationServerKey.buffer as ArrayBuffer,
+        });
+      }
+      await api.savePushSubscription(subscription.toJSON() as Record<string, unknown>);
+      setPushEnabled(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Impossible de configurer les notifications push.");
+    } finally {
+      setPushBusy(false);
+    }
+  }
 
   async function toggleWatch() {
     if (!watch) return;
@@ -121,7 +188,7 @@ export function OpportunitiesPanel() {
             <label style={{ fontSize: 13, color: "var(--text-muted)" }}>
               Alerte immédiate à partir de
               <select value={watch.min_fit_score} disabled={savingWatch} onChange={(event) => void changeThreshold(Number(event.target.value))} style={{ display: "block", marginTop: 5, background: "var(--bg-sunken)", border: "1px solid var(--border)", color: "var(--text)", padding: "8px 10px", borderRadius: 8 }}>
-                {[80, 85, 90, 95, 100].map((value) => <option key={value} value={value}>{value}%</option>)}
+                {[75, 80, 85, 90, 95, 100].map((value) => <option key={value} value={value}>{value}%</option>)}
               </select>
             </label>
             <button className="btn btn-primary" disabled={savingWatch} onClick={() => void toggleWatch()}>
@@ -134,6 +201,16 @@ export function OpportunitiesPanel() {
           </p>
         </div>
       )}
+
+      <div className="card" style={{ padding: 16, marginBottom: 18, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <div>
+          <h3 style={{ fontSize: 15, marginBottom: 4 }}>Notifications sur cet appareil</h3>
+          <p style={{ color: "var(--text-muted)", fontSize: 12.5 }}>Recevez les nouvelles offres même lorsque Harmonia n’est pas ouverte.</p>
+        </div>
+        <button className="btn btn-secondary" disabled={pushBusy} onClick={() => void togglePush()}>
+          {pushBusy ? "Configuration…" : pushEnabled ? "Désactiver les notifications" : "Activer les notifications"}
+        </button>
+      </div>
 
       <div style={{ marginBottom: 20 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>

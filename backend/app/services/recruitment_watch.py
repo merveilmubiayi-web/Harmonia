@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from functools import lru_cache
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 from uuid import UUID
@@ -14,8 +15,48 @@ from psycopg.types.json import Jsonb
 
 from app.agents.base import LLMClient
 from app.config import get_settings
+from app.services.web_push import send_to_user
 
 logger = logging.getLogger(__name__)
+
+GITHUB_ACTIONS_ISSUER = "https://token.actions.githubusercontent.com"
+GITHUB_ACTIONS_AUDIENCE = "harmonia-recruitment-watch"
+GITHUB_ACTIONS_WORKFLOW = "merveilmubiayi-web/Harmonia/.github/workflows/recruitment-watch.yml@refs/heads/main"
+
+
+def validate_github_actions_claims(claims: dict) -> bool:
+    """Accept only scheduled/manual runs of this repository's production workflow."""
+    return (
+        claims.get("repository") == "merveilmubiayi-web/Harmonia"
+        and claims.get("ref") == "refs/heads/main"
+        and claims.get("workflow_ref") == GITHUB_ACTIONS_WORKFLOW
+        and claims.get("event_name") in {"schedule", "workflow_dispatch"}
+    )
+
+
+@lru_cache(maxsize=1)
+def _github_actions_jwks():
+    from jwt import PyJWKClient
+    return PyJWKClient(f"{GITHUB_ACTIONS_ISSUER}/.well-known/jwks")
+
+
+def verify_github_actions_token(token: str) -> bool:
+    """Verify a short-lived GitHub OIDC token and tightly scope its repository claims."""
+    try:
+        import jwt
+        signing_key = _github_actions_jwks().get_signing_key_from_jwt(token).key
+        claims = jwt.decode(
+            token,
+            signing_key,
+            algorithms=["RS256"],
+            audience=GITHUB_ACTIONS_AUDIENCE,
+            issuer=GITHUB_ACTIONS_ISSUER,
+            options={"require": ["exp", "iat", "nbf", "sub"]},
+        )
+        return validate_github_actions_claims(claims)
+    except Exception as exc:
+        logger.warning("GitHub Actions OIDC authentication rejected (%s)", type(exc).__name__)
+        return False
 WEIGHTS = {"skills": 0.30, "experience": 0.20, "education": 0.15, "location_mode": 0.15, "languages": 0.10, "other": 0.10}
 
 
@@ -109,7 +150,7 @@ def get_watch_settings(conn: Connection, user_id: UUID) -> dict:
         "select enabled, frequency, min_fit_score, timezone, last_run_at, last_error, updated_at from public.recruitment_watches where user_id = %s",
         (user_id,),
     ).fetchone()
-    return row or {"enabled": False, "frequency": "twice_daily", "min_fit_score": 90, "timezone": "Africa/Kinshasa", "last_run_at": None, "last_error": None, "updated_at": None}
+    return row or {"enabled": False, "frequency": "twice_daily", "min_fit_score": 75, "timezone": "Africa/Kinshasa", "last_run_at": None, "last_error": None, "updated_at": None}
 
 
 def update_watch_settings(conn: Connection, user_id: UUID, *, enabled: bool, min_fit_score: int) -> dict:
@@ -225,6 +266,13 @@ def run_scheduled_watch(conn: Connection, llm: LLMClient | None) -> dict:
                         ).fetchone()
                         if notification:
                             stats["notifications"] += 1
+                            send_to_user(
+                                conn,
+                                user_id,
+                                title="Nouvelle offre compatible",
+                                body=f"{title} — {score}% de compatibilité",
+                                url="/?section=opportunities",
+                            )
             conn.execute(
                 "update public.recruitment_watches set last_run_at = %s, last_error = null, updated_at = clock_timestamp() where user_id = %s",
                 (datetime.now(timezone.utc), user_id),
