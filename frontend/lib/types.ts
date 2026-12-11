@@ -264,7 +264,26 @@ export interface PendingApproval {
   agent_key?: string;
   task_title?: string;
   action_summary: string;
-  action_payload?: Array<{ provider: string; operation: string; to: string[]; cc?: string[]; bcc?: string[]; subject: string; body: string }>; 
+  action_payload?: Array<{
+    provider: string;
+    operation: string;
+    to?: string[];
+    cc?: string[];
+    bcc?: string[];
+    subject?: string;
+    body?: string;
+    name?: string;
+    mime_type?: string;
+    content?: string;
+    file_id?: string;
+    summary?: string;
+    description?: string;
+    start?: string;
+    end?: string;
+    time_zone?: string;
+    attendees?: string[];
+    event_id?: string;
+  }>;
   status: "pending" | "approved" | "rejected" | "expired";
   requested_by?: string;
   decided_by?: string | null;
