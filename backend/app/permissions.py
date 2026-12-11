@@ -20,6 +20,7 @@ class Capability(StrEnum):
     AUDIT_READ = "audit:read"
     INTEGRATIONS_READ = "integrations:read"
     INTEGRATIONS_MANAGE = "integrations:manage"
+    OPERATIONS_MANAGE = "operations:manage"
 
 
 ROLE_CAPABILITIES: dict[Role, frozenset[Capability]] = {
@@ -28,6 +29,7 @@ ROLE_CAPABILITIES: dict[Role, frozenset[Capability]] = {
         Capability.ORG_UPDATE, Capability.MEMBERS_READ, Capability.MEMBERS_MANAGE,
         Capability.MISSION_CREATE, Capability.MISSION_READ, Capability.APPROVAL_DECIDE,
         Capability.AUDIT_READ, Capability.INTEGRATIONS_READ, Capability.INTEGRATIONS_MANAGE,
+        Capability.OPERATIONS_MANAGE,
     }),
     Role.APPROVER: frozenset({Capability.MEMBERS_READ, Capability.MISSION_CREATE, Capability.MISSION_READ, Capability.APPROVAL_DECIDE}),
     Role.MEMBER: frozenset({Capability.MEMBERS_READ, Capability.MISSION_CREATE, Capability.MISSION_READ}),
