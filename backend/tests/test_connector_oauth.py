@@ -295,3 +295,23 @@ def test_scope_upgrade_keeps_existing_connected_credentials_until_callback(monke
     params = parse_qs(urlparse(result["authorization_url"]).query)
     assert params["prompt"] == ["consent"]
     assert "https://www.googleapis.com/auth/gmail.compose" in params["scope"][0]
+
+
+@pytest.mark.parametrize("provider", ["google_drive", "gmail", "google_calendar"])
+def test_google_oauth_missing_scope_metadata_grants_no_assumed_permissions(provider):
+    assert connectors._extract_granted_scopes(provider, {"access_token": "opaque"}) == []
+
+
+@pytest.mark.parametrize("provider,scope", [
+    ("gmail", "https://www.googleapis.com/auth/gmail.readonly"),
+    ("google_drive", "https://www.googleapis.com/auth/drive.file"),
+    ("google_calendar", "https://www.googleapis.com/auth/calendar.events"),
+])
+def test_google_oauth_persists_only_explicitly_reported_scopes(provider, scope):
+    granted = connectors._extract_granted_scopes(provider, {"scope": scope})
+    assert granted == [scope]
+    assert len(granted) == 1
+
+
+def test_non_google_provider_without_scope_metadata_keeps_read_only_compatibility():
+    assert connectors._extract_granted_scopes("notion", {"access_token": "opaque"}) == ["read_content"]
