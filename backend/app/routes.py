@@ -156,7 +156,10 @@ def run_recruitment_watch(
     llm: LLMClient | None = Depends(get_llm),
 ) -> dict:
     expected = get_settings().recruitment_watch_token
-    if not expected or not hmac.compare_digest(authorization or "", f"Bearer {expected}"):
+    static_token_valid = bool(expected) and hmac.compare_digest(authorization or "", f"Bearer {expected}")
+    bearer_token = (authorization or "").removeprefix("Bearer ").strip()
+    oidc_token_valid = bool(bearer_token) and recruitment_watch_service.verify_github_actions_token(bearer_token)
+    if not (static_token_valid or oidc_token_valid):
         raise HTTPException(status_code=401, detail="Non autorisé.")
     return recruitment_watch_service.run_scheduled_watch(conn, llm)
 
