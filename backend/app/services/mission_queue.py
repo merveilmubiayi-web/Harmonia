@@ -29,6 +29,8 @@ def enqueue_mission(
         set status = 'queued',
             attempt_count = 0,
             priority = greatest(public.mission_jobs.priority, excluded.priority),
+            model_id = excluded.model_id,
+            reasoning_effort = excluded.reasoning_effort,
             available_at = clock_timestamp(),
             locked_by = null,
             locked_at = null,
