@@ -137,3 +137,52 @@ def test_operations_cannot_be_read_or_changed_across_organizations(api, people):
         f"/api/v1/organizations/{organization_id}/dashboard"
     )
     assert forbidden_dashboard.status_code == 404
+
+
+
+def test_member_with_active_assignments_cannot_be_suspended_until_reassigned(api, people):
+    organization_id, _ = _org_setup(api, people)
+    owner_id, owner_email = people["owner"]
+    member_id, member_email = people["member"]
+
+    mission_id = api.db.execute(
+        """
+        insert into public.missions
+          (organization_id, created_by, responsible_user_id, title, objective, status)
+        values (%s, %s, %s, 'Mission attribuée', 'Suivi de projet', 'running')
+        returning id
+        """,
+        (organization_id, owner_id, member_id),
+    ).fetchone()["id"]
+    api.db.execute(
+        """
+        insert into public.tasks
+          (organization_id, mission_id, position, agent_key, title, status, assigned_to)
+        values (%s, %s, 0, 'analyst', 'Tâche attribuée', 'queued', %s)
+        """,
+        (organization_id, mission_id, member_id),
+    )
+
+    member_url = f"/api/v1/organizations/{organization_id}/members/{member_id}"
+    blocked = api.as_user(owner_id, owner_email).patch(member_url, json={"status": "suspended"})
+    assert blocked.status_code == 409, blocked.text
+    assert "Réaffectez d'abord" in blocked.json()["detail"]
+
+    # Après réaffectation explicite, la suspension peut être effectuée.
+    api.db.execute(
+        "update public.missions set responsible_user_id=%s where id=%s",
+        (owner_id, mission_id),
+    )
+    api.db.execute(
+        "update public.tasks set assigned_to=%s where mission_id=%s",
+        (owner_id, mission_id),
+    )
+    suspended = api.as_user(owner_id, owner_email).patch(member_url, json={"status": "suspended"})
+    assert suspended.status_code == 200, suspended.text
+    assert suspended.json()["status"] == "suspended"
+
+    # Le membre suspendu ne peut plus accéder à l'organisation.
+    forbidden = api.as_user(member_id, member_email).get(
+        f"/api/v1/organizations/{organization_id}/operations"
+    )
+    assert forbidden.status_code == 404
