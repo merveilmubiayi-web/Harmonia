@@ -229,17 +229,21 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
                 },
                 timeout=httpx.Timeout(20.0, connect=5.0),
             )
-        response = call_with_breaker(
-            f"search:{provider.lower()}",
-            lambda: retry_transient(
+        def request_with_status():
+            response = retry_transient(
                 request,
                 retry_exceptions=(httpx.NetworkError, httpx.TimeoutException, ConnectionError, TimeoutError),
                 max_attempts=3,
                 initial_interval=0.5,
                 backoff=2.0,
-            ),
+            )
+            response.raise_for_status()
+            return response
+
+        response = call_with_breaker(
+            f"search:{provider.lower()}",
+            request_with_status,
         )
-        response.raise_for_status()
         payload = response.json()
         raw_results = payload.get("results", [])
         results: list[dict] = []
