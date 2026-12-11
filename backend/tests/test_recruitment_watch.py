@@ -63,7 +63,7 @@ def test_notification_inbox_is_scoped_to_authenticated_user(api, people, db):
     db.execute(
         """insert into public.user_notifications
            (user_id, notification_type, title, body, dedupe_key)
-           values (%s, 'recruitment_match', 'Offre', 'Correspondance 94%', 'recruitment:test-url')""",
+           values (%s, 'recruitment_match', 'Offre', 'Correspondance 94 points', 'recruitment:test-url')""",
         (owner_id,),
     )
 
