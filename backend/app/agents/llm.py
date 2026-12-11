@@ -83,7 +83,8 @@ def list_available_models(settings: Settings) -> list[dict[str, Any]]:
             "context_length": item.get("context_length"),
             "input_price_per_million": _price_per_million(pricing.get("prompt")),
             "output_price_per_million": _price_per_million(pricing.get("completion")),
-            "supports_reasoning": "reasoning" in params,
+            "supports_reasoning": bool({"reasoning", "reasoning_effort"} & set(params)),
+            "supports_reasoning_effort": "reasoning_effort" in params,
         })
     return sorted(models, key=lambda model: (model["provider"], model["name"]))
 
