@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from app.services import connectors
@@ -316,8 +318,7 @@ def test_google_oauth_persists_only_explicitly_reported_scopes(provider, scope):
 def test_non_google_provider_without_scope_metadata_keeps_read_only_compatibility():
     assert connectors._extract_granted_scopes("notion", {"access_token": "opaque"}) == ["read_content"]
 
-@pytest.mark.asyncio
-async def test_oauth_callback_commits_state_consumption_before_token_exchange(monkeypatch):
+def test_oauth_callback_commits_state_consumption_before_token_exchange(monkeypatch):
     from types import SimpleNamespace
     from uuid import uuid4
 
@@ -391,7 +392,7 @@ async def test_oauth_callback_commits_state_consumption_before_token_exchange(mo
     monkeypatch.setattr(connectors, "encrypt_token", lambda *args, **kwargs: b"encrypted")
     monkeypatch.setattr(connectors, "record_event", lambda *args, **kwargs: None)
 
-    await connectors.finish_oauth(FakeConnection(), "gmail", "authorization-code", "one-time-state")
+    asyncio.run(connectors.finish_oauth(FakeConnection(), "gmail", "authorization-code", "one-time-state"))
 
     assert events.index("commit") < events.index("token_exchange")
 
