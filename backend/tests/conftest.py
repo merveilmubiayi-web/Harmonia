@@ -76,6 +76,9 @@ def migrated_db_url() -> str:
 
 
 TEST_TABLES = (
+    "public.billing_payments",
+    "public.billing_subscriptions",
+    "public.billing_plans",
     "public.agent_memories",
     "public.workspace_code_drafts",
     "public.audit_logs",
