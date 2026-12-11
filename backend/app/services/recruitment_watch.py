@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from functools import lru_cache
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 from uuid import UUID
@@ -33,7 +34,7 @@ def validate_github_actions_claims(claims: dict) -> bool:
     )
 
 
-@__import__("functools").lru_cache(maxsize=1)
+@lru_cache(maxsize=1)
 def _github_actions_jwks():
     from jwt import PyJWKClient
     return PyJWKClient(f"{GITHUB_ACTIONS_ISSUER}/.well-known/jwks")
