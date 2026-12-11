@@ -2,7 +2,6 @@
 
 import json
 import urllib.request
-from functools import lru_cache
 from typing import Any
 
 from fastapi import Depends
