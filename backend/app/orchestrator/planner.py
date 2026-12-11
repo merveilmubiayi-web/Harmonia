@@ -86,7 +86,7 @@ def _sensitive_action(text: str) -> str | None:
 
 def keyword_plan(message: str) -> list[PlannedTask]:
     lowered = message.lower()
-    selected = [key for key, words in KEYWORD_AGENTS if any(word in lowered for word in words)]
+    selected = [key for key, words in KEYWORD_AGENTS if any((re.search(r"\\bloi\\b", lowered) is not None) if word == "loi" else word in lowered for word in words)]
     # Une intention de recrutement relève du spécialiste dédié ; évite le doublon
     # avec Recherche, sauf si une autre tâche métier est explicitement nécessaire.
     if "recruiter" in selected and "research" in selected:
