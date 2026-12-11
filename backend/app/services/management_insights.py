@@ -80,7 +80,9 @@ def get_management_context(
         # déjà. On l'exclut pour qu'ATLAS ne la compte pas dans son propre bilan.
         mission = conn.execute(
             """
-            select responsible_user_id from public.missions
+            select responsible_user_id, status,
+                   (status='completed' and updated_at >= now() - interval '30 days') as completed_recently
+            from public.missions
             where id=%s and organization_id=%s
             """,
             (exclude_mission_id, organization_id),
@@ -88,7 +90,7 @@ def get_management_context(
         excluded = conn.execute(
             """
             select
-              count(*) filter (where status in ('queued','running'))::integer as open_tasks,
+              count(*) filter (where status in ('queued','running','waiting_approval'))::integer as open_tasks,
               count(*) filter (where due_at < now()
                 and status not in ('completed','failed','cancelled'))::integer as overdue_tasks,
               count(*) filter (where due_at >= now()
@@ -115,7 +117,16 @@ def get_management_context(
             """,
             (organization_id, exclude_mission_id),
         ).fetchone()["pending_approvals"]
-        metrics["active_missions"] = max(0, metrics["active_missions"] - 1)
+        if mission:
+            mission_status = mission["status"]
+            if mission_status in {"queued", "running"}:
+                metrics["active_missions"] = max(0, metrics["active_missions"] - 1)
+            elif mission_status == "waiting_approval":
+                metrics["waiting_approval_missions"] = max(0, metrics["waiting_approval_missions"] - 1)
+            elif mission_status in {"paused", "failed"}:
+                metrics["blocked_missions"] = max(0, metrics["blocked_missions"] - 1)
+            if mission["completed_recently"]:
+                metrics["completed_missions_30d"] = max(0, metrics["completed_missions_30d"] - 1)
         for key in (
             "open_tasks", "overdue_tasks", "due_soon_tasks", "blocked_tasks",
         ):
@@ -140,7 +151,8 @@ def get_management_context(
               count(*) filter (where status in ('queued','running','waiting_approval'))::integer as assigned_task_count,
               count(*) filter (where due_at < now()
                 and status not in ('completed','failed','cancelled'))::integer as overdue_task_count,
-              count(*) filter (where blocked_at is not null)::integer as blocked_task_count
+              count(*) filter (where blocked_at is not null
+                and status not in ('completed','failed','cancelled'))::integer as blocked_task_count
             from public.tasks
             where organization_id=%s and mission_id=%s and assigned_to is not null
             group by assigned_to
