@@ -199,8 +199,10 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
     _activity(ctx, mission_id, task, f"{provider} lance la recherche sur le Web.", "search_started")
     try:
         if provider == "Tavily":
-            response = retry_transient(
-                lambda: httpx.post(
+            response = call_with_breaker(
+                f"search:{provider.lower()}",
+                lambda: retry_transient(
+                    lambda: httpx.post(
                     "https://api.tavily.com/search",
                     json={
                         "api_key": settings.tavily_api_key,
@@ -219,9 +221,12 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
                 max_attempts=3,
                 initial_interval=0.5,
                 backoff=2.0,
+                )
             )
         else:
-            response = retry_transient(
+            response = call_with_breaker(
+                f"search:{provider.lower()}",
+                lambda: retry_transient(
                 lambda: httpx.post(
                     "https://api.exa.ai/search",
                     headers={"x-api-key": settings.exa_api_key, "Content-Type": "application/json"},
@@ -238,6 +243,7 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
                 max_attempts=3,
                 initial_interval=0.5,
                 backoff=2.0,
+                )
             )
         response.raise_for_status()
         payload = response.json()
