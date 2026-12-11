@@ -340,3 +340,24 @@ export interface ConversationMessageResult {
   pending_approvals: PendingApproval[];
   planner_mode: string | null;
 }
+
+
+export interface RecruitmentWatchSettings {
+  enabled: boolean;
+  frequency: "twice_daily";
+  min_fit_score: number;
+  timezone: string;
+  last_run_at: string | null;
+  last_error: string | null;
+  updated_at: string | null;
+}
+
+export interface UserNotification {
+  id: string;
+  notification_type: string;
+  title: string;
+  body: string;
+  data: { source_url?: string; fit_score?: number; opportunity_id?: string };
+  read_at: string | null;
+  created_at: string;
+}
