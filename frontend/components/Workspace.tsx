@@ -11,14 +11,16 @@ import { MissionsPanel } from "./MissionsPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { DevelopmentStudioBatch } from "./DevelopmentStudioBatch";
 import { DashboardPanel } from "./DashboardPanel";
+import { OperationsPanel } from "./OperationsPanel";
 
-type Tab = "dashboard" | "chat" | "approvals" | "members" | "missions" | "studio" | "settings";
+type Tab = "dashboard" | "chat" | "approvals" | "members" | "missions" | "operations" | "studio" | "settings";
 
 export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; onLeaveOrg: () => void }) {
   const { signOut, session } = useAuth();
   const displayName = String(session?.user.user_metadata?.full_name || session?.user.email?.split("@")[0] || "là").trim();
   const [org, setOrg] = useState(initialOrg);
   const canManageOrg = org.role === "owner" || org.role === "admin";
+  const canManageOperations = org.role === "owner" || org.role === "admin";
   const [tab, setTab] = useState<Tab>("chat");
   const [conversations, setConversations] = useState<Conversation[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -104,6 +106,7 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
           />
           <TabButton active={tab === "members"} onClick={() => { setTab("members"); setMobileOpen(false); }} label="Membres" />
           <TabButton active={tab === "missions"} onClick={() => { setTab("missions"); setMobileOpen(false); }} label="Missions" />
+          <TabButton active={tab === "operations"} onClick={() => { setTab("operations"); setMobileOpen(false); }} label="Opérations" />
           <TabButton active={tab === "studio"} onClick={() => { setTab("studio"); setMobileOpen(false); }} label="Atelier de développement" />
           {canManageOrg && (
             <TabButton active={tab === "settings"} onClick={() => { setTab("settings"); setMobileOpen(false); }} label="Paramètres" />
@@ -189,6 +192,7 @@ export function Workspace({ org: initialOrg, onLeaveOrg }: { org: Organization; 
         {tab === "approvals" && <ApprovalsPanel orgId={org.id} onCountChange={setPendingCount} />}
         {tab === "members" && <MembersPanel orgId={org.id} />}
         {tab === "missions" && <MissionsPanel orgId={org.id} />}
+        {tab === "operations" && <OperationsPanel orgId={org.id} canManage={canManageOperations} />}
         {tab === "studio" && <DevelopmentStudioBatch orgId={org.id} canCommit={org.role === "owner" || org.role === "admin" || org.role === "approver"} />}
         {tab === "settings" && canManageOrg && (
           <SettingsPanel org={org} onOrgRenamed={(name) => setOrg((prev) => ({ ...prev, name }))} />
