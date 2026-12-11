@@ -9,7 +9,7 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 
-from app.agents.llm import OpenAIJSONClient
+from app.agents.llm import OpenAIJSONClient, get_selected_llm
 from app.auth import AuthUser
 from app.config import get_settings
 from app.orchestrator.graph import resume_mission
@@ -28,8 +28,10 @@ def _connect():
     return psycopg.connect(settings.database_url, row_factory=dict_row, connect_timeout=10)
 
 
-def _llm():
+def _llm(job: dict | None = None):
     settings = get_settings()
+    if job and job.get("model_id"):
+        return get_selected_llm(job["model_id"], job.get("reasoning_effort"), settings)
     provider = settings.llm_provider.strip().lower()
     if provider == "openrouter":
         if not settings.openrouter_api_key:
@@ -90,7 +92,7 @@ def process_claimed_job(conn, job: dict, worker_id: str, llm=None) -> None:
         actor=actor,
         actor_role=Role(identity["role"]),
         mission_id=UUID(str(job["mission_id"])),
-        llm=llm if llm is not None else _llm(),
+        llm=llm if llm is not None else _llm(job),
     )
     conversation_id = result["mission"].get("conversation_id")
     if conversation_id:
