@@ -26,11 +26,11 @@ def insert_mission(
 ) -> dict:
     return conn.execute(
         """
-        insert into public.missions (organization_id, conversation_id, created_by, title, objective, status)
-        values (%s, %s, %s, %s, %s, 'running')
+        insert into public.missions (organization_id, conversation_id, created_by, responsible_user_id, title, objective, status)
+        values (%s, %s, %s, %s, %s, %s, 'running')
         returning id, organization_id, conversation_id, title, objective, status, created_at
         """,
-        (organization_id, conversation_id, created_by, title, objective),
+        (organization_id, conversation_id, created_by, created_by, title, objective),
     ).fetchone()
 
 
