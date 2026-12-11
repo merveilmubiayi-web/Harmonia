@@ -14,9 +14,13 @@ def test_breaker_opens_after_three_consecutive_failures():
     def unavailable():
         raise ConnectionError("offline")
 
-    for _ in range(3):
+    for _ in range(2):
         with pytest.raises(ConnectionError):
             call_with_breaker("provider-a", unavailable)
+
+    # PyBreaker remplace l'exception du seuil par CircuitBreakerError.
+    with pytest.raises(pybreaker.CircuitBreakerError):
+        call_with_breaker("provider-a", unavailable)
 
     with pytest.raises(pybreaker.CircuitBreakerError):
         call_with_breaker("provider-a", lambda: "must not run")
@@ -37,7 +41,12 @@ def test_breaker_recovers_after_reset_timeout():
     def unavailable():
         raise TimeoutError("offline")
 
-    for _ in range(3):
+    for _ in range(2):
         with pytest.raises(TimeoutError):
             breaker.call(unavailable)
+
+    with pytest.raises(pybreaker.CircuitBreakerError):
+        breaker.call(unavailable)
+
+    # Après le délai (0 dans ce test), l'appel suivant passe en half-open.
     assert breaker.call(lambda: "recovered") == "recovered"
