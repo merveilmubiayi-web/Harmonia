@@ -80,6 +80,10 @@ class SupabaseTokenVerifier:
 
         if claims.get("role") != "authenticated":
             raise InvalidTokenError("rôle non autorisé")
+        # Supabase anonymous users receive role="authenticated" too; they must
+        # never be treated as signed-in Harmonia members.
+        if claims.get("is_anonymous") is True:
+            raise InvalidTokenError("session anonyme non autorisée")
         try:
             user_id = UUID(str(claims["sub"]))
         except ValueError as exc:
