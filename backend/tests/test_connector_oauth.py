@@ -245,3 +245,52 @@ def test_workspace_rejects_invalid_commit_sha_for_checks(monkeypatch):
             SimpleNamespace(), SimpleNamespace(id=uuid4()), uuid4(), "owner", "repo", "not-a-sha!"
         )
     assert error.value.status_code == 422
+
+
+def test_scope_upgrade_keeps_existing_connected_credentials_until_callback(monkeypatch):
+    from types import SimpleNamespace
+    from urllib.parse import parse_qs, urlparse
+    from uuid import uuid4
+
+    connection_id = uuid4()
+    calls = []
+
+    class Result:
+        def __init__(self, row=None):
+            self.row = row
+
+        def fetchone(self):
+            return self.row
+
+    class FakeConnection:
+        def execute(self, query, params=None):
+            normalized = " ".join(query.split()).lower()
+            calls.append(normalized)
+            if normalized.startswith("select id, status from public.connector_connections"):
+                return Result({"id": connection_id, "status": "connected"})
+            return Result()
+
+        def commit(self):
+            calls.append("commit")
+
+    actor = SimpleNamespace(id=uuid4())
+    monkeypatch.setattr(connectors, "get_active_membership", lambda *args: {"role": "owner"})
+    monkeypatch.setattr(connectors, "get_settings", lambda: SimpleNamespace(
+        google_client_id="google-client-id",
+        google_client_secret="google-client-secret",
+        connector_oauth_redirect_base_url="https://api.example.test",
+    ))
+
+    result = connectors.start_oauth(
+        FakeConnection(), actor, uuid4(), "gmail", "personal"
+    )
+
+    assert result["provider"] == "gmail"
+    assert "delete from public.connector_credentials" not in " ".join(calls)
+    assert not any(
+        query.startswith("update public.connector_connections set status='pending'")
+        for query in calls
+    )
+    params = parse_qs(urlparse(result["authorization_url"]).query)
+    assert params["prompt"] == ["consent"]
+    assert "https://www.googleapis.com/auth/gmail.compose" in params["scope"][0]
