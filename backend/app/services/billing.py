@@ -105,12 +105,12 @@ def create_checkout(
     inserted = conn.execute(
         """
         insert into public.billing_payments (
-          organization_id, plan_id, merchant_transaction_id, amount, currency,
+          organization_id, plan_id, billing_period, merchant_transaction_id, amount, currency,
           status, notify_token_sha256
-        ) values (%s, %s, %s, %s, %s, 'pending', %s)
+        ) values (%s, %s, %s, %s, %s, %s, 'pending', %s)
         returning id
         """,
-        (organization_id, plan_id, transaction_id, amount, normalized_currency, "pending"),
+        (organization_id, plan_id, plan["billing_period"], transaction_id, amount, normalized_currency, "pending"),
     ).fetchone()
     conn.commit()  # Do not hold a database transaction open during the provider request.
 
@@ -173,7 +173,7 @@ def process_webhook(conn: Connection, body: dict, settings: Settings) -> dict:
     payment_row = conn.execute(
         """
         select id, organization_id, plan_id, merchant_transaction_id,
-               provider_transaction_id, notify_token_sha256, status
+               provider_transaction_id, notify_token_sha256, billing_period, status
         from public.billing_payments
         where merchant_transaction_id = %s
         for update
@@ -203,22 +203,15 @@ def process_webhook(conn: Connection, body: dict, settings: Settings) -> dict:
 
     provider_status = str(status.status).upper()
     if provider_status == "SUCCESS":
-        plan = conn.execute(
-            "select billing_period from public.billing_plans where id = %s",
-            (payment_row["plan_id"],),
-        ).fetchone()
-        if plan is None:
-            raise HTTPException(status_code=409, detail="Offre associée introuvable.")
         subscription = conn.execute(
             """
             insert into public.billing_subscriptions (
               organization_id, plan_id, status, currency, expires_at
             )
             select p.organization_id, p.plan_id, 'active', p.currency,
-              case when bp.billing_period = 'year' then now() + interval '1 year'
+              case when p.billing_period = 'year' then now() + interval '1 year'
                    else now() + interval '1 month' end
             from public.billing_payments p
-            join public.billing_plans bp on bp.id = p.plan_id
             where p.id = %s
             on conflict (organization_id) where status = 'active'
             do update set
