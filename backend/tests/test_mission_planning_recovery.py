@@ -1,0 +1,68 @@
+"""Reprise des missions dont le processus meurt pendant la planification."""
+
+from tests.test_api import _org_setup
+
+
+def test_interrupted_planning_can_resume_same_mission_without_duplicate(api, people, monkeypatch):
+    """Un crash avant le premier commit des tâches doit rester reprenable.
+
+    Le premier appel simule une interruption de build_plan. Le message utilisateur
+    et la mission ont déjà été validés en base. « continue » doit reprendre cette
+    mission, réexécuter la planification, puis exécuter les tâches sans créer une
+    seconde mission ni perdre l'objectif original.
+    """
+    from app.orchestrator import graph
+
+    organization_id, conversation_id = _org_setup(api, people)
+    member_id, member_email = people["member"]
+    original_build_plan = graph.build_plan
+    calls = {"count": 0}
+
+    def interrupted_once(objective, llm):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise RuntimeError("simulated interruption during planning")
+        return original_build_plan(objective, llm)
+
+    monkeypatch.setattr(graph, "build_plan", interrupted_once)
+    member = api.as_user(member_id, member_email)
+
+    first = member.post(
+        f"/api/v1/organizations/{organization_id}/conversations/{conversation_id}/messages",
+        json={"content": "Analyse les ventes du trimestre"},
+    )
+    assert first.status_code == 201, first.text
+    first_body = first.json()
+    assert first_body["mission"]["status"] == "paused"
+    mission_id = first_body["mission"]["id"]
+    assert first_body["tasks"] == []
+    assert "continue" in first_body["message"].lower()
+
+    persisted = api.db.execute(
+        "select id, objective, status from public.missions where organization_id=%s and conversation_id=%s",
+        (organization_id, conversation_id),
+    ).fetchall()
+    assert len(persisted) == 1
+    assert str(persisted[0]["id"]) == mission_id
+    assert persisted[0]["objective"] == "Analyse les ventes du trimestre"
+    assert persisted[0]["status"] == "paused"
+
+    resumed = member.post(
+        f"/api/v1/organizations/{organization_id}/conversations/{conversation_id}/messages",
+        json={"content": "continue"},
+    )
+    assert resumed.status_code == 201, resumed.text
+    body = resumed.json()
+
+    assert str(body["mission"]["id"]) == mission_id
+    assert body["mission"]["status"] == "completed"
+    assert body["tasks"]
+    assert calls["count"] == 2
+    assert api.db.execute(
+        "select count(*) as total from public.missions where organization_id=%s and conversation_id=%s",
+        (organization_id, conversation_id),
+    ).fetchone()["total"] == 1
+    assert api.db.execute(
+        "select count(*) as total from public.tasks where mission_id=%s",
+        (mission_id,),
+    ).fetchone()["total"] == len(body["tasks"])
