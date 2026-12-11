@@ -12,12 +12,14 @@ from app.services.operations import get_operations
 
 MANAGEMENT_PHRASES = (
     "bilan de l entreprise", "etat de l entreprise", "etat des missions",
-    "missions en retard", "taches en retard", "en retard", "retard",
+    "missions en retard", "taches en retard", "missions actives", "missions en cours",
+    "taches en cours", "taches ouvertes", "missions terminees", "taches terminees",
+    "en retard", "retard",
     "echeance", "echeances", "activite de l entreprise", "activite de l equipe",
     "activites recentes", "performance", "kpi", "indicateur", "indicateurs",
     "charge de travail", "charge de l equipe", "equipe", "blocage", "bloque",
     "validation en attente", "validations en attente", "avancement",
-    "rapport d activite", "synthese de l entreprise", "synthese de l activite",
+    "rapport d activite", "synthese de l entreprise", "synthese de l activite", "progression",
     "pilotage", "tableau de bord", "comment se porte",
 )
 
