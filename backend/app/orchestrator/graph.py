@@ -1004,7 +1004,7 @@ def start_mission(
             mission_id=mission_id,
             organization_id=organization_id,
             created_by=actor.id,
-            model_id=getattr(llm, "_model", None),
+            model_id=getattr(llm, "_model", None) if settings.llm_provider.strip().lower() == "openrouter" else None,
             reasoning_effort=getattr(llm, "_reasoning_effort", None),
         )
         return {
