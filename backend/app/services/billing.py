@@ -97,7 +97,7 @@ def create_checkout(
         raise HTTPException(status_code=404, detail="Offre introuvable ou indisponible.")
 
     amount = plan["price_usd"] if normalized_currency == "USD" else plan["price_cdf"]
-    if not isinstance(amount, int) or amount < 100:
+    if not isinstance(amount, int) or amount < 100 or amount > 2_500_000:
         raise HTTPException(status_code=409, detail="Le tarif de cette offre n'est pas encore configuré pour cette devise.")
 
     transaction_id = f"HM{uuid4().hex}"  # 30 characters, unique per checkout
@@ -113,8 +113,8 @@ def create_checkout(
     ).fetchone()
     conn.commit()  # Do not hold a database transaction open during the provider request.
 
-    client = _client(settings)
     try:
+        client = _client(settings)
         with client:
             payment = client.payment.initialize(
                 PaymentRequest(
@@ -221,9 +221,9 @@ def process_webhook(conn: Connection, body: dict, settings: Settings) -> dict:
                 update public.billing_subscriptions
                 set plan_id = %s, currency = (
                     select currency from public.billing_payments where id = %s
-                ), started_at = now(),
-                expires_at = case when %s = 'year' then now() + interval '1 year'
-                                   else now() + interval '1 month' end,
+                ),
+                expires_at = case when %s = 'year' then greatest(expires_at, now()) + interval '1 year'
+                                   else greatest(expires_at, now()) + interval '1 month' end,
                 updated_at = now()
                 where id = %s
                 """,
