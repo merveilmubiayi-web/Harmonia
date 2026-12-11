@@ -88,7 +88,16 @@ async function authedFetch<T>(path: string, init: RequestInit = {}): Promise<T> 
   return (await response.json()) as T;
 }
 
+export interface BillingPlan { id: string; name: string; description: string; billing_period: "month" | "year"; price_usd: number; price_cdf: number; limits: Record<string, unknown>; }
+export interface BillingSubscription { id: string; plan_id: string; plan_name: string; status: string; currency: "USD" | "CDF"; started_at: string; expires_at: string; }
+
 export const api = {
+  listBillingPlans: () => authedFetch<BillingPlan[]>("/billing/plans"),
+  getBillingSubscription: (orgId: string) => authedFetch<BillingSubscription | null>(`/organizations/${orgId}/billing/subscription`),
+  createBillingCheckout: (orgId: string, planId: string, currency: "USD" | "CDF") =>
+    authedFetch<{ payment_id: string; merchant_transaction_id: string; checkout_url: string; amount: number; currency: "USD" | "CDF" }>(
+      `/organizations/${orgId}/billing/checkout`, { method: "POST", body: JSON.stringify({ plan_id: planId, currency }) }
+    ),
   transcribeAudio: async (audio: Blob) => {
     const form = new FormData();
     const extension = audio.type.includes("mp4") ? "m4a" : audio.type.includes("ogg") ? "ogg" : "webm";

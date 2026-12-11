@@ -17,6 +17,7 @@ from app.config import get_settings
 from app.permissions import Capability
 from app.schemas import (
     ApprovalDecision,
+    BillingCheckoutRequest,
     ConversationCreate,
     IntegrationCreate,
     IntegrationUpdate,
@@ -34,6 +35,7 @@ from app.schemas import (
     WorkspaceSuggestionRequest,
 )
 from app.services import approvals as approval_service
+from app.services import billing as billing_service
 from app.services import dashboard as dashboard_service
 from app.services import conversations as conversation_service
 from app.services import connectors as connector_service
@@ -52,6 +54,40 @@ from app.services import workspace as workspace_service
 router = APIRouter()
 
 ApprovalStatus = Literal["pending", "approved", "rejected", "expired"]
+
+
+@router.get("/billing/plans")
+def read_billing_plans(user: AuthUser = Depends(get_current_user), conn=Depends(get_conn)) -> list[dict]:
+    return billing_service.list_plans(conn)
+
+
+@router.post("/organizations/{organization_id}/billing/checkout", status_code=201)
+def create_billing_checkout(
+    organization_id: UUID,
+    payload: BillingCheckoutRequest,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    return billing_service.create_checkout(
+        conn, user, organization_id, payload.plan_id, payload.currency, get_settings()
+    )
+
+
+@router.get("/organizations/{organization_id}/billing/subscription")
+def read_billing_subscription(
+    organization_id: UUID,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict | None:
+    return billing_service.get_subscription(conn, user, organization_id)
+
+
+@router.post("/billing/cinetpay/webhook")
+def receive_cinetpay_webhook(
+    payload: dict,
+    conn=Depends(get_conn),
+) -> dict:
+    return billing_service.process_webhook(conn, payload, get_settings())
 
 
 @router.get("/me")
