@@ -14,6 +14,12 @@ MARKETPLACE_DOMAINS: dict[str, tuple[str, ...]] = {
     "malt": ("malt.com",),
     "peopleperhour": ("peopleperhour.com",),
     "contra": ("contra.com",),
+    "emploi_cd": ("emploi.cd",),
+    "tocongo": ("tocongo.com",),
+    "reliefweb": ("reliefweb.int",),
+    "impactpool": ("impactpool.org",),
+    "unjobs": ("unjobs.org",),
+    "careers_un": ("careers.un.org", "jobs.un.org"),
 }
 
 ALL_MARKETPLACE_DOMAINS = tuple(
@@ -25,8 +31,8 @@ def search_domains_for_query(query: str) -> list[str]:
     """Retourne des domaines ciblés pour une requête sans imposer de faux statut connecté."""
     lowered = query.casefold()
     selected: list[str] = []
-    if "linkedin" in lowered:
-        selected.append("linkedin.com")
+    if "linkedin" in lowered or any(term in lowered for term in ("emploi", "job", "recrut", "offre", "stage", "candidature")):
+        selected.extend(["linkedin.com", "emploi.cd", "tocongo.com", "reliefweb.int", "impactpool.org", "unjobs.org", "careers.un.org", "jobs.un.org"])
 
     named = [
         domain
