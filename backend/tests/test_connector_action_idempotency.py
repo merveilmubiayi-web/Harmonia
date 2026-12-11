@@ -1,30 +1,36 @@
 """Tests d'intégration des actions externes approuvées sans rejeu."""
+import json
+
 import pytest
 
-from app.agents.base import AgentActionProposal
-from app.orchestrator import graph
 from app.services import connector_action_ledger, connectors
-from tests.test_api import _org_setup
+from tests.test_concurrency import _start_mission_with_one_pending_approval
 
 
 def test_crash_after_provider_success_never_replays_external_action(api, people, monkeypatch):
-    organization_id, conversation_id = _org_setup(api, people)
-    member_id, member_email = people["member"]
+    organization_id, approval_id = _start_mission_with_one_pending_approval(api, people)
     approver_id, approver_email = people["approver"]
-
-    original_run_agent = graph.run_agent
-
-    def run_agent_with_action(agent_key, instruction, previous, llm, original_request):
-        output, error = original_run_agent(agent_key, instruction, previous, llm, original_request)
-        if agent_key == "business" and output is not None:
-            output.actions = [AgentActionProposal(
-                provider="gmail",
-                operation="send_email",
-                to=["client@example.com"],
-                subject="Proposition Harmonia",
-                body="Bonjour, voici notre proposition.",
-            )]
-        return output, error
+    action = {
+        "provider": "gmail",
+        "operation": "send_email",
+        "to": ["client@example.com"],
+        "cc": [],
+        "bcc": [],
+        "subject": "Proposition Harmonia",
+        "body": "Bonjour, voici notre proposition.",
+    }
+    task_id = api.db.execute(
+        "select task_id from public.approvals where id=%s",
+        (approval_id,),
+    ).fetchone()["task_id"]
+    api.db.execute(
+        """
+        update public.tasks
+        set output = jsonb_set(coalesce(output, '{}'::jsonb), '{draft,actions}', %s::jsonb, true)
+        where id=%s
+        """,
+        (json.dumps([action]), task_id),
+    )
 
     provider_calls = []
 
@@ -40,16 +46,8 @@ def test_crash_after_provider_success_never_replays_external_action(api, people,
     def simulate_process_crash(*args, **kwargs):
         raise RuntimeError("Crash simulé après succès du fournisseur")
 
-    monkeypatch.setattr(graph, "run_agent", run_agent_with_action)
     monkeypatch.setattr(connectors, "execute_agent_action", provider_success)
     monkeypatch.setattr(connector_action_ledger, "finish_action", simulate_process_crash)
-
-    started = api.as_user(member_id, member_email).post(
-        f"/api/v1/organizations/{organization_id}/conversations/{conversation_id}/messages",
-        json={"content": "Recherche des leads et envoie un email de prospection"},
-    )
-    assert started.status_code == 201, started.text
-    approval_id = started.json()["pending_approvals"][0]["id"]
     decision_url = f"/api/v1/organizations/{organization_id}/approvals/{approval_id}/decision"
 
     # Le fournisseur a confirmé l'envoi, puis le processus s'arrête avant d'enregistrer
