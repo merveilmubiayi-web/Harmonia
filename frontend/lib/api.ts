@@ -17,6 +17,7 @@ import type {
   ConversationMessageResult,
   MissionStatus,
   Organization,
+  OrganizationDashboard,
   PendingApproval,
   Role,
   UserProfile,
@@ -231,6 +232,8 @@ export const api = {
 
   auditLogs: (orgId: string, limit = 50) =>
     authedFetch<AuditEvent[]>(`/organizations/${orgId}/audit-logs?limit=${limit}`),
+
+  getDashboard: (orgId: string) => authedFetch<OrganizationDashboard>(`/organizations/${orgId}/dashboard`),
 
   listMissions: (orgId: string) => authedFetch<Mission[]>(`/organizations/${orgId}/missions`),
   getMission: (orgId: string, missionId: string) =>
