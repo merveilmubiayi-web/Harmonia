@@ -142,6 +142,7 @@ def create_checkout(
             "update public.billing_payments set status = 'failed', updated_at = now() where id = %s",
             (inserted["id"],),
         )
+        conn.commit()
         logger.warning("CinetPay checkout initialization failed (%s)", type(exc).__name__)
         raise HTTPException(status_code=502, detail="Impossible d'initialiser le paiement. Réessayez plus tard.") from exc
 
