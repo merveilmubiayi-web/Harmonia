@@ -1126,7 +1126,9 @@ def _execute_calendar_action(token: str, connection_id: UUID, action: dict[str, 
             end = action["end"]
             _validate_calendar_range(action["start"], end) if action.get("start") else None
             payload["end"] = {"dateTime": end, **({"timeZone": action["time_zone"]} if action.get("time_zone") else {})}
-        if action.get("attendees") is not None:
+        # AgentActionProposal fournit une liste vide par défaut. Ne pas interpréter
+        # cette valeur par défaut comme une demande de supprimer les participants.
+        if action.get("attendees"):
             payload["attendees"] = [{"email": email} for email in action["attendees"]]
         if not payload:
             raise HTTPException(status_code=422, detail="Aucun champ de l'événement à modifier.")
