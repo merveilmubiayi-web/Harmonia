@@ -952,7 +952,7 @@ def _execute_gmail_action(token: str, connection_id: UUID, action: dict[str, Any
     ):
         raise HTTPException(status_code=422, detail="Le contenu de l'e-mail est incomplet ou invalide.")
     addresses = recipients + cc + bcc
-    if any(not isinstance(address, str) or not re.fullmatch(r"[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+", address.strip()) for address in addresses):
+    if any(not isinstance(address, str) or not re.fullmatch(r"[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+", address.strip()) for address in addresses):
         raise HTTPException(status_code=422, detail="Une adresse e-mail est invalide.")
 
     message = EmailMessage()
@@ -992,10 +992,10 @@ def _execute_gmail_action(token: str, connection_id: UUID, action: dict[str, Any
 def _drive_multipart_body(metadata: dict[str, Any], mime_type: str, content: str) -> tuple[str, bytes]:
     boundary = f"harmonia_{secrets.token_hex(16)}"
     body = (
-        f"--{boundary}\\r\\nContent-Type: application/json; charset=UTF-8\\r\\n\\r\\n"
-        f"{json.dumps(metadata, ensure_ascii=False)}\\r\\n"
-        f"--{boundary}\\r\\nContent-Type: {mime_type}\\r\\n\\r\\n"
-    ).encode("utf-8") + content.encode("utf-8") + f"\\r\\n--{boundary}--".encode("ascii")
+        f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"
+        f"{json.dumps(metadata, ensure_ascii=False)}\r\n"
+        f"--{boundary}\r\nContent-Type: {mime_type}\r\n\r\n"
+    ).encode("utf-8") + content.encode("utf-8") + f"\r\n--{boundary}--".encode("ascii")
     return boundary, body
 
 
