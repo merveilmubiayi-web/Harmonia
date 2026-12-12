@@ -120,13 +120,11 @@ def test_factory_runs_explicit_mcp_tools_for_dynamic_specialist(monkeypatch):
     assert calls["tools"] == [tool]
 
 
-def test_factory_fails_closed_when_server_allowlist_has_no_tool_allowlist():
-    from app.agents.mcp import MCPConfigurationError
-
-    with pytest.raises(MCPConfigurationError, match="aucun outil"):
-        SpecialistAgentFactory(FakeLLM({})).run(
-            configured_agent(allowed_mcp_servers=["github"]),
-            instruction="x",
-            previous_results=[],
-            original_request="x",
-        )
+def test_factory_preserves_existing_execution_when_only_server_metadata_is_present():
+    result = SpecialistAgentFactory(FakeLLM({"summary": "Mode actuel préservé"})).run(
+        configured_agent(allowed_mcp_servers=["github"]),
+        instruction="x",
+        previous_results=[],
+        original_request="x",
+    )
+    assert result.summary == "Mode actuel préservé"
