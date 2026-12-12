@@ -22,7 +22,6 @@ MCP_OAUTH_PROVIDERS: dict[str, str] = {
     "github": "github",
     "slack": "slack",
     "hubspot": "hubspot",
-    "notion": "notion",
 }
 
 
