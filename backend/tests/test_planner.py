@@ -222,3 +222,57 @@ def test_registry_fallback_does_not_route_ambiguous_equal_specialist_matches():
     assert mode == "mots-cles"
     assert "finance" not in _keys(plan)
     assert "marketing" not in _keys(plan)
+
+
+def _marketing_registry_agent():
+    return {
+        "agent_key": "marketing",
+        "name": "Agent Marketing & Contenu",
+        "supervisor_description": "SEO, stratégie de marque, campagnes et communication.",
+        "execution_mode": "react",
+        "is_active": True,
+        "config": {"routing_keywords": ["marketing", "seo", "campagne"]},
+    }
+
+
+def test_website_creation_is_deterministically_routed_to_coder_even_if_llm_suggests_marketing():
+    llm = _ScriptedLLM({"tasks": [
+        {"agent_key": "marketing", "title": "Marketing", "instruction": "x", "action": "read"}
+    ]})
+    plan, mode = build_plan("Peux-tu me créer un site web vitrine ?", llm, registry_agents=[_marketing_registry_agent()])
+    assert mode == "regle:developpement"
+    assert "coder" in _keys(plan)
+    assert "code_auditor" in _keys(plan)
+    assert "marketing" not in _keys(plan)
+
+
+def test_repository_analysis_is_routed_to_codeur_and_reviewer():
+    plan, mode = build_plan("Analyse le dépôt merveilmubiayi-web/Harmonia", None)
+    assert mode == "regle:developpement"
+    assert _keys(plan)[:2] == ["coder", "code_auditor"]
+
+
+def test_named_company_analysis_does_not_default_to_marketing_agent():
+    llm = _ScriptedLLM({"tasks": [
+        {"agent_key": "marketing", "title": "Marketing", "instruction": "x", "action": "read"}
+    ]})
+    plan, mode = build_plan("Analyse Congo Zando", llm, registry_agents=[_marketing_registry_agent()])
+    assert mode == "regle:analyse_entreprise"
+    assert _keys(plan)[:2] == ["research", "analyst"]
+    assert "marketing" not in _keys(plan)
+
+
+def test_explicit_marketing_analysis_uses_research_before_marketing():
+    plan, mode = build_plan(
+        "Analyse la stratégie SEO et marketing de Congo Zando",
+        None,
+        registry_agents=[_marketing_registry_agent()],
+    )
+    assert mode == "regle:marketing"
+    assert _keys(plan)[:2] == ["research", "marketing"]
+
+
+def test_development_routing_does_not_capture_job_search():
+    plan, mode = build_plan("Trouve-moi des offres d'emploi de développeur web", None)
+    assert mode == "regle:recrutement"
+    assert _keys(plan) == ["recruiter"]
