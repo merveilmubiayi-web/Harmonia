@@ -69,7 +69,7 @@ def _search_provider(provider: str, credentials: dict[str, str], query: str) -> 
                     {
                         "title": " ".join(filter(None, [p.get("name"), p.get("title")])),
                         "url": p.get("linkedin_url"),
-                        "excerpt": " · ".join(filter(None, [p.get("organization", {}).get("name"), p.get("city"), p.get("country")])),
+                        "excerpt": " · ".join(filter(None, [(p.get("organization") or {}).get("name"), p.get("city"), p.get("country")])),
                     }
                     for p in people[:5]
                 ]}
