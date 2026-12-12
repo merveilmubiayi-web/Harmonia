@@ -47,11 +47,11 @@ def test_interrupted_planning_can_resume_same_mission_without_duplicate(api, peo
     calls = {"count": 0}
     api.llm_holder["llm"] = RecoveryLLM()
 
-    def interrupted_once(objective, llm):
+    def interrupted_once(objective, llm, registry_agents=None):
         calls["count"] += 1
         if calls["count"] == 1:
             raise RuntimeError("simulated interruption during planning")
-        return original_build_plan(objective, llm)
+        return original_build_plan(objective, llm, registry_agents=registry_agents)
 
     monkeypatch.setattr(graph, "build_plan", interrupted_once)
     member = api.as_user(member_id, member_email)
@@ -96,3 +96,65 @@ def test_interrupted_planning_can_resume_same_mission_without_duplicate(api, peo
         "select count(*) as total from public.tasks where mission_id=%s",
         (mission_id,),
     ).fetchone()["total"] == len(body["tasks"])
+
+
+class DynamicFinanceLLM:
+    def __init__(self):
+        self.prompts = []
+
+    def complete_json(self, *, system, user):
+        self.prompts.append(system)
+        if "[PLANIFICATION ATLAS]" in system:
+            return {"tasks": [{
+                "agent_key": "finance",
+                "title": "Préparation de devis et factures",
+                "instruction": "Prépare un devis et vérifie les montants.",
+                "action": "read",
+            }]}
+        if "[AGENT CONFIGURÉ : finance]" in system:
+            return {"summary": "Devis préparé par le spécialiste configuré.", "findings": ["Total vérifié : 100 USD"]}
+        if "[SYNTHÈSE FINALE — ATLAS]" in system:
+            return {"message": "# Devis\n\nLe devis a été préparé et vérifié."}
+        raise AssertionError(f"Prompt inattendu : {system[:100]}")
+
+
+def test_registry_specialist_is_routed_and_executed_end_to_end(api, people):
+    organization_id, conversation_id = _org_setup(api, people)
+    member_id, member_email = people["member"]
+    llm = DynamicFinanceLLM()
+    api.llm_holder["llm"] = llm
+    api.db.execute(
+        """
+        insert into public.agents_registry
+          (agent_key, organization_id, name, supervisor_description, system_prompt,
+           allowed_mcp_servers, requires_human_approval, is_active, execution_mode, config)
+        values (
+          'finance', null, 'Agent Finance & Facturation',
+          'Préparation de devis, factures et suivi de paiements.',
+          'Tu es un spécialiste finance. Vérifie les montants et explique les hypothèses.',
+          '[]'::jsonb, true, true, 'react',
+          '{"routing_keywords":["finance","facture","devis"]}'::jsonb
+        )
+        on conflict (agent_key) where organization_id is null do nothing
+        """
+    )
+    seeded = api.db.execute(
+        "select agent_key, is_active, execution_mode, config from public.agents_registry where organization_id is null"
+    ).fetchall()
+    assert any(row["agent_key"] == "finance" and row["is_active"] for row in seeded)
+    response = api.as_user(member_id, member_email).post(
+        f"/api/v1/organizations/{organization_id}/conversations/{conversation_id}/messages",
+        json={"content": "Prépare une facture avec un devis"},
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    planning_prompts = [prompt for prompt in llm.prompts if "[PLANIFICATION ATLAS]" in prompt]
+    assert planning_prompts
+    assert "finance" in planning_prompts[0]
+    assert body["mission"]["status"] == "completed"
+    assert len(body["tasks"]) == 1
+    task = body["tasks"][0]
+    assert task["agent_key"] == "finance"
+    assert task["status"] == "completed"
+    assert task["output"]["summary"] == "Devis préparé par le spécialiste configuré."
+    assert "devis a été préparé" in body["message"].lower()

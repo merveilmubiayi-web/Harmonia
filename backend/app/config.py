@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     connector_encryption_key: str | None = None
     connector_oauth_redirect_base_url: str = "https://harmonia-api-r502.onrender.com"
 
+    # MCP server catalog: deployment-managed JSON; never editable by organization members.
+    mcp_servers_json: str | None = None
+
     google_client_id: str | None = None
     google_client_secret: str | None = None
     microsoft_client_id: str | None = None

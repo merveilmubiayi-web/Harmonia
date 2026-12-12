@@ -94,3 +94,131 @@ def test_recruitment_keywords_do_not_route_to_coder_or_duplicate_research():
     plan = keyword_plan("Je cherche un emploi comme développeur full-stack")
     assert _keys(plan) == ["recruiter"]
     assert "coder" not in _keys(plan)
+
+
+def _finance_registry_agent():
+    return {
+        "agent_key": "finance",
+        "name": "Agent Finance & Facturation",
+        "supervisor_description": "Préparation de devis, factures, paiements et analyse de budget.",
+        "execution_mode": "react",
+        "is_active": True,
+        "config": {"routing_keywords": ["finance", "facture", "devis", "budget", "couts", "cout"]},
+    }
+
+
+def test_supervisor_prompt_includes_only_active_registry_specialists():
+    llm = _ScriptedLLM({"tasks": [
+        {"agent_key": "finance", "title": "Facturation", "instruction": "Prépare un devis", "action": "read"}
+    ]})
+    plan, mode = build_plan("Prépare un devis", llm, registry_agents=[
+        _finance_registry_agent(),
+        {**_finance_registry_agent(), "agent_key": "inactive", "is_active": False},
+    ])
+    assert mode == "llm"
+    assert _keys(plan) == ["finance"]
+
+
+def test_supervisor_rejects_registry_agent_not_in_tenant_catalog():
+    llm = _ScriptedLLM({"tasks": [
+        {"agent_key": "finance_hidden", "title": "Finance", "instruction": "x", "action": "read"}
+    ]})
+    plan, mode = build_plan("Bonjour", llm, registry_agents=[_finance_registry_agent()])
+    assert "finance_hidden" not in _keys(plan)
+    assert mode == "mots-cles"
+
+
+def test_registry_keyword_fallback_routes_to_configured_specialist():
+    plan, mode = build_plan("Prépare une facture avec un devis", None, registry_agents=[_finance_registry_agent()])
+    assert mode == "mots-cles"
+    assert _keys(plan) == ["finance"]
+
+
+def test_registry_inactive_and_workflow_agents_are_not_routable():
+    inactive = {**_finance_registry_agent(), "is_active": False}
+    workflow = {**_finance_registry_agent(), "agent_key": "tech_team", "execution_mode": "workflow"}
+    plan, _ = build_plan("Prépare une facture avec un devis", None, registry_agents=[inactive, workflow])
+    assert "finance" not in _keys(plan)
+    assert "tech_team" not in _keys(plan)
+
+def test_supervisor_receives_registry_descriptions_not_private_system_prompts():
+    class CaptureLLM:
+        system = ""
+
+        def complete_json(self, *, system, user):
+            self.system = system
+            return {"tasks": [
+                {"agent_key": "finance", "title": "Finance", "instruction": "Prépare le devis", "action": "read"}
+            ]}
+
+    llm = CaptureLLM()
+    registry = _finance_registry_agent()
+    registry["system_prompt"] = "SECRET_PROMPT_SHOULD_NOT_REACH_PLANNER"
+    plan, _ = build_plan("Prépare un devis", llm, registry_agents=[registry])
+    assert _keys(plan) == ["finance"]
+    assert "Préparation de devis" in llm.system or registry["supervisor_description"] in llm.system
+    assert "SECRET_PROMPT_SHOULD_NOT_REACH_PLANNER" not in llm.system
+
+def test_domain_specialist_can_override_generic_management_rule_when_signal_is_clear():
+    plan, mode = build_plan(
+        "Analyse le budget finance et prépare les prévisions",
+        None,
+        registry_agents=[{
+            **_finance_registry_agent(),
+            "config": {"routing_keywords": ["finance", "budget", "prévisions"]},
+        }],
+    )
+    assert mode == "mots-cles:registre"
+    assert _keys(plan) == ["finance"]
+
+def test_single_explicit_registry_keyword_routes_to_its_specialist():
+    plan, mode = build_plan("facture", None, [_finance_registry_agent()])
+    assert mode == "mots-cles"
+    assert _keys(plan) == ["finance"]
+
+
+def test_supervisor_can_decompose_one_request_across_multiple_configured_specialists():
+    class CaptureLLM:
+        def __init__(self):
+            self.system = ""
+
+        def complete_json(self, *, system, user):
+            self.system = system
+            return {"tasks": [
+                {"agent_key": "finance", "title": "Analyse financière", "instruction": "Vérifier les coûts", "action": "read"},
+                {"agent_key": "marketing", "title": "Analyse marketing", "instruction": "Étudier le marché", "action": "read"},
+            ]}
+
+    llm = CaptureLLM()
+    registry = [
+        _finance_registry_agent(),
+        {
+            "agent_key": "marketing",
+            "name": "Agent Marketing",
+            "supervisor_description": "Étude de marché, stratégie éditoriale et marketing digital.",
+            "execution_mode": "react",
+            "is_active": True,
+            "config": {"routing_keywords": ["marketing", "marché", "campagne"]},
+        },
+    ]
+    plan, mode = build_plan("Prépare un devis et une campagne de communication", llm, registry_agents=registry)
+    assert mode == "llm"
+    assert {"finance", "marketing"} <= set(_keys(plan))
+    assert _keys(plan)[-1] == "auditor"
+    assert "Agent Marketing" in llm.system
+
+
+def test_registry_fallback_does_not_route_ambiguous_equal_specialist_matches():
+    finance = _finance_registry_agent()
+    marketing = {
+        "agent_key": "marketing",
+        "name": "Agent Marketing",
+        "supervisor_description": "Prépare les campagnes et contenus marketing.",
+        "execution_mode": "react",
+        "is_active": True,
+        "config": {"routing_keywords": ["campagne", "contenu"]},
+    }
+    plan, mode = build_plan("budget contenu", None, registry_agents=[finance, marketing])
+    assert mode == "mots-cles"
+    assert "finance" not in _keys(plan)
+    assert "marketing" not in _keys(plan)

@@ -27,9 +27,11 @@ from pybreaker import CircuitBreakerError
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command
 from psycopg import Connection
+from psycopg.errors import UndefinedTable
 
 from app.agents.base import AgentOutput, LLMClient
 from app.agents.specialists import AGENT_SPECS, run_agent
+from app.agents.factory import SpecialistAgentFactory
 from app.audit import record_event
 from app.auth import AuthUser
 from app.config import get_settings
@@ -42,6 +44,7 @@ from app.services import profiles as profile_service
 from app.services import memory as memory_service
 from app.services import opportunities as opportunity_service
 from app.services import management_insights
+from app.services import agent_registry as agent_registry_service
 from app.services.marketplaces import search_domains_for_query
 from app.reliability.retry import retry_transient
 from app.reliability.breakers import call_with_breaker
@@ -168,27 +171,45 @@ def _set_task(ctx: MissionContext, mission_id: UUID, task: dict, status: str, ou
     )
 
 
+def _agent_label(ctx: MissionContext, agent_key: str) -> str:
+    spec = AGENT_SPECS.get(agent_key)
+    if spec is not None:
+        return spec.label
+    try:
+        config = agent_registry_service.get_agent(ctx.conn, ctx.organization_id, agent_key, active_only=False)
+        ctx.conn.commit()
+        if config and config.get("name"):
+            return str(config["name"])
+    except UndefinedTable:
+        ctx.conn.rollback()
+    return agent_key
+
+
 def _call_agent(
-    ctx: MissionContext,
-    agent_key: str,
-    instruction: str,
-    previous: list[dict],
-    original_request: str,
+    ctx: MissionContext, agent_key: str, instruction: str, previous: list[dict], original_request: str
 ) -> tuple[AgentOutput | None, dict | None]:
     try:
         with traced_span("agent.run", **{"agent": agent_key, "operation": "agent"}):
-            return run_agent(agent_key, instruction, previous, ctx.llm, original_request), None
+            if agent_key in AGENT_SPECS:
+                output = run_agent(agent_key, instruction, previous, ctx.llm, original_request)
+            else:
+                config = agent_registry_service.get_agent(ctx.conn, ctx.organization_id, agent_key, active_only=True)
+                ctx.conn.commit()
+                if config is None:
+                    raise LookupError("Le spécialiste configuré est introuvable ou désactivé.")
+                allowed_roles = (config.get("config") or {}).get(
+                    "allowed_roles", ["owner", "admin", "member", "approver"]
+                )
+                if ctx.actor_role.value not in allowed_roles:
+                    raise PermissionError("Le rôle de l'utilisateur ne permet plus d'utiliser ce spécialiste.")
+                output = SpecialistAgentFactory(ctx.llm).run(
+                    config, instruction=instruction, previous_results=previous, original_request=original_request
+                )
+            return output, None
     except Exception as exc:
-        # H-03 : conserver une erreur typée, sans exposer les détails techniques ou secrets.
         failure = classify_agent_error(exc)
-        logger.error(
-            "Échec de l'agent %s (category=%s, exception=%s)",
-            agent_key,
-            failure["category"],
-            type(exc).__name__,
-        )
+        logger.error("Échec de l'agent %s (category=%s, exception=%s)", agent_key, failure["category"], type(exc).__name__)
         return None, failure
-
 
 
 
@@ -196,7 +217,7 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
     """Recherche Web via Tavily (prioritaire) ou Exa ; normalise les sources."""
     settings = get_settings()
     provider = "Tavily" if settings.tavily_api_key else ("Exa" if settings.exa_api_key else None)
-    label = AGENT_SPECS[task["agent_key"]].label
+    label = _agent_label(ctx, task["agent_key"])
     if provider is None:
         _activity(ctx, mission_id, task, "Recherche web indisponible : configure TAVILY_API_KEY ou EXA_API_KEY sur le backend.", "search_unavailable")
         return instruction + "\n\nAucun résultat de recherche web n'est disponible. Ne prétends pas avoir consulté Internet.", []
@@ -429,8 +450,23 @@ def _plan_node(ctx: MissionContext, state: MissionState) -> dict:
     # inactive : start_mission() a déjà validé la création de la mission avant d'invoquer
     # le graphe, donc aucun verrou n'est tenu pendant cet appel.
     mission_id = UUID(state["mission_id"])
+    registry_agents: list[dict] = []
+    try:
+        registry_agents = agent_registry_service.list_agents(ctx.conn, ctx.organization_id, include_inactive=False)
+        registry_agents = [
+            item for item in registry_agents
+            if item.get("execution_mode", "react") == "react"
+            and item.get("is_active", True)
+            and ctx.actor_role.value in (item.get("config") or {}).get(
+                "allowed_roles", ["owner", "admin", "member", "approver"]
+            )
+        ]
+        ctx.conn.commit()  # Close registry read before the planning LLM call.
+    except UndefinedTable:
+        ctx.conn.rollback()
+        logger.warning("agents_registry absente ; utilisation du planificateur historique.")
     with traced_span("planner.build_plan", **{"mission.id": str(mission_id), "operation": "planner"}):
-        planned, mode = build_plan(state["objective"], ctx.llm)
+        planned, mode = build_plan(state["objective"], ctx.llm, registry_agents=registry_agents)
     for position, item in enumerate(planned):
         common = dict(
             organization_id=ctx.organization_id,
@@ -441,7 +477,9 @@ def _plan_node(ctx: MissionContext, state: MissionState) -> dict:
             instruction=item.instruction,
             action=item.action,
         )
-        if not can_use_agent(ctx.actor_role, item.agent_key):
+        registry_keys = {agent["agent_key"] for agent in registry_agents}
+        permitted = can_use_agent(ctx.actor_role, item.agent_key) if item.agent_key in AGENT_SPECS else item.agent_key in registry_keys
+        if not permitted:
             mission_db.insert_task(
                 ctx.conn,
                 **common,
@@ -514,7 +552,7 @@ def _request_approval(
     (brouillon + demande d'approbation, ou échec) est validé en un seul commit avant
     de rendre la main.
     """
-    label = AGENT_SPECS[task["agent_key"]].label
+    label = _agent_label(ctx, task["agent_key"])
     output, error = _call_agent(ctx, task["agent_key"], instruction, previous, original_request)
     if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "paused":
         _set_task(ctx, mission_id, task, "queued", {"message": "Étape mise en attente après interruption ; elle sera reprise."})
@@ -616,7 +654,7 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
         # n'existe encore, donc rejouer un agent est sans risque de duplication réelle.
         mission_db.set_task_state(ctx.conn, task_id=task["id"], status="running", output=task["output"])
         ctx.conn.commit()
-        label = AGENT_SPECS[task["agent_key"]].label
+        label = _agent_label(ctx, task["agent_key"])
         if task["agent_key"] in {"research", "recruiter"}:
             opening = ("Analyse le profil et recherche des offres professionnelles compatibles." if task["agent_key"] == "recruiter" else "Recherche les informations pertinentes sur le Web, puis vérifie et organise les sources obtenues.")
         elif task["agent_key"] == "analyst":
@@ -782,7 +820,7 @@ def _plain_summary(tasks: list[dict]) -> str:
 def _task_for_synthesis(task: dict) -> dict:
     output = task["output"] or {}
     return {
-        "agent": AGENT_SPECS[task["agent_key"]].label,
+        "agent": AGENT_SPECS[task["agent_key"]].label if task["agent_key"] in AGENT_SPECS else task["title"],
         "titre": task["title"],
         "statut": STATUS_LABELS.get(task["status"], task["status"]),
         "resultat": {**output.get("draft", _agent_result_payload(output)), "execution": output.get("execution")} if task["status"] == "completed" else None,
