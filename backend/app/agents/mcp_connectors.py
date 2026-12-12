@@ -1,8 +1,8 @@
-"""Tenant-scoped in-process MCP tools backed by Harmonia's encrypted OAuth vault.
+"""Tenant-scoped in-process MCP tools backed by Harmonia's encrypted connector vault.
 
-Only read/search operations are exposed in this first bridge. Every invocation
+Only bounded read/search operations are exposed. Every invocation
 opens its own database connection and resolves credentials for the requesting
-organization and user; Secrets never enter the model or tool schema.
+organization and user; secrets never enter the model or tool schema.
 """
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from uuid import UUID
 from app.auth import AuthUser
 from app.config import get_settings
 
-# Providers already implemented in connectors.py with OAuth storage, token
-# refresh, membership checks, and read-only search functions.
+# Providers already implemented in connectors.py with OAuth or API-key vault
+# storage, tenant membership checks, and read-only search functions.
 MCP_OAUTH_PROVIDERS: dict[str, str] = {
     "google_drive": "google_drive",
     "gmail": "gmail",
