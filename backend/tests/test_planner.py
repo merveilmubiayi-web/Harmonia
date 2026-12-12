@@ -175,3 +175,50 @@ def test_single_explicit_registry_keyword_routes_to_its_specialist():
     plan, mode = build_plan("facture", None, [_finance_registry_agent()])
     assert mode == "mots-cles"
     assert _keys(plan) == ["finance"]
+
+
+def test_supervisor_can_decompose_one_request_across_multiple_configured_specialists():
+    class CaptureLLM:
+        def __init__(self):
+            self.system = ""
+
+        def complete_json(self, *, system, user):
+            self.system = system
+            return {"tasks": [
+                {"agent_key": "finance", "title": "Analyse financière", "instruction": "Vérifier les coûts", "action": "read"},
+                {"agent_key": "marketing", "title": "Analyse marketing", "instruction": "Étudier le marché", "action": "read"},
+            ]}
+
+    llm = CaptureLLM()
+    registry = [
+        _finance_registry_agent(),
+        {
+            "agent_key": "marketing",
+            "name": "Agent Marketing",
+            "supervisor_description": "Étude de marché, stratégie éditoriale et marketing digital.",
+            "execution_mode": "react",
+            "is_active": True,
+            "config": {"routing_keywords": ["marketing", "marché", "campagne"]},
+        },
+    ]
+    plan, mode = build_plan("Analyse les coûts et le positionnement marketing", llm, registry_agents=registry)
+    assert mode == "llm"
+    assert {"finance", "marketing"} <= set(_keys(plan))
+    assert _keys(plan)[-1] == "auditor"
+    assert "Agent Marketing" in llm.system
+
+
+def test_registry_fallback_does_not_route_ambiguous_equal_specialist_matches():
+    finance = _finance_registry_agent()
+    marketing = {
+        "agent_key": "marketing",
+        "name": "Agent Marketing",
+        "supervisor_description": "Prépare les campagnes et contenus marketing.",
+        "execution_mode": "react",
+        "is_active": True,
+        "config": {"routing_keywords": ["campagne", "contenu"]},
+    }
+    plan, mode = build_plan("finance marketing", None, registry_agents=[finance, marketing])
+    assert mode == "mots-cles"
+    assert "finance" not in _keys(plan)
+    assert "marketing" not in _keys(plan)
