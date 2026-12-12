@@ -75,6 +75,8 @@ const CONNECTOR_LOGOS: Record<string, string> = {
   paystack: "paystack",
   hunter: "hunter",
   resend: "resend",
+  jira: "jira",
+  ayrshare: "ayrshare",
 };
 
 function OAuthConnectorsSection({ org }: { org: Organization }) {
@@ -85,6 +87,7 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
+  const [apiKeyMetadata, setApiKeyMetadata] = useState<Record<string, Record<string, string>>>({});
   const [error, setError] = useState<string | null>(null);
   const canShare = org.role === "owner" || org.role === "admin";
 
@@ -123,11 +126,24 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
   async function connectApiKey(provider: string) {
     const apiKey = (apiKeys[provider] || "").trim();
     if (!apiKey) { setError("Saisissez une clé API pour continuer."); return; }
+    const metadata = apiKeyMetadata[provider] || {};
+    let credential = apiKey;
+    let accountLabel: string | undefined;
+    if (provider === "jira") {
+      const siteUrl = (metadata.site_url || "").trim();
+      const email = (metadata.email || "").trim();
+      if (!siteUrl || !email) { setError("Pour Jira, indiquez l’URL du site Atlassian et l’e-mail du compte."); return; }
+      credential = JSON.stringify({ site_url: siteUrl, email, api_token: apiKey });
+      accountLabel = siteUrl;
+    } else if (provider === "ayrshare") {
+      credential = JSON.stringify({ api_key: apiKey, profile_key: (metadata.profile_key || "").trim() || null });
+    }
     setBusy(provider);
     setError(null);
     try {
-      await api.connectConnectorApiKey(org.id, provider, apiKey, scope);
+      await api.connectConnectorApiKey(org.id, provider, credential, scope, accountLabel);
       setApiKeys((current) => ({ ...current, [provider]: "" }));
+      setApiKeyMetadata((current) => ({ ...current, [provider]: {} }));
       await refresh();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Impossible d’enregistrer cette clé API.");
@@ -198,15 +214,24 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
                   </div>
                 ) : item.auth_type === "api_key" ? (
                   <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                    {item.provider === "jira" && (
+                      <>
+                        <input aria-label="URL du site Jira" type="url" value={apiKeyMetadata.jira?.site_url || ""} onChange={(event) => setApiKeyMetadata((current) => ({ ...current, jira: { ...current.jira, site_url: event.target.value } }))} placeholder="https://espace.atlassian.net" style={{ width: 170, minWidth: 0, padding: "7px 8px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 11.5 }} />
+                        <input aria-label="E-mail Jira" type="email" autoComplete="email" value={apiKeyMetadata.jira?.email || ""} onChange={(event) => setApiKeyMetadata((current) => ({ ...current, jira: { ...current.jira, email: event.target.value } }))} placeholder="E-mail Atlassian" style={{ width: 145, minWidth: 0, padding: "7px 8px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 11.5 }} />
+                      </>
+                    )}
                     <input
-                      aria-label={`Clé API ${item.name}`}
+                      aria-label={item.provider === "jira" ? "Jeton API Jira" : `Clé API ${item.name}`}
                       type="password"
                       autoComplete="off"
                       value={apiKeys[item.provider] || ""}
                       onChange={(event) => setApiKeys((current) => ({ ...current, [item.provider]: event.target.value }))}
-                      placeholder="Clé API"
+                      placeholder={item.provider === "jira" ? "Jeton API Jira" : "Clé API"}
                       style={{ width: 132, minWidth: 0, padding: "7px 8px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 11.5 }}
                     />
+                    {item.provider === "ayrshare" && (
+                      <input aria-label="Profile Key Ayrshare (facultative)" type="password" autoComplete="off" value={apiKeyMetadata.ayrshare?.profile_key || ""} onChange={(event) => setApiKeyMetadata((current) => ({ ...current, ayrshare: { ...current.ayrshare, profile_key: event.target.value } }))} placeholder="Profile Key (facultative)" style={{ width: 145, minWidth: 0, padding: "7px 8px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 11.5 }} />
+                    )}
                     <button type="button" className="btn btn-primary" style={{ minWidth: 84 }} disabled={!!busy || !apiKeys[item.provider]?.trim() || (scope === "organization" && !canShare)} onClick={() => connectApiKey(item.provider)}>
                       {busy === item.provider ? "Enregistrement…" : "Connecter"}
                     </button>
