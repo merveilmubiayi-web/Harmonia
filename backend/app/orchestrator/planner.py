@@ -173,6 +173,11 @@ def _registry_keyword_plan(message: str, registry_agents: list[dict]) -> list[Pl
             continue
         config = agent.get("config") or {}
         keywords = config.get("routing_keywords", []) if isinstance(config, dict) else []
+        normalized_keywords = {
+            re.sub(r"[^a-z0-9_ ]", " ", str(item).casefold()).strip()
+            for item in keywords if isinstance(item, str)
+        }
+        normalized_keywords = {item for item in normalized_keywords if len(item) >= 2}
         searchable = " ".join([
             str(agent.get("name", "")),
             str(agent.get("supervisor_description", "")),
@@ -180,8 +185,10 @@ def _registry_keyword_plan(message: str, registry_agents: list[dict]) -> list[Pl
         ]).casefold()
         searchable = re.sub(r"[^a-z0-9_ ]", " ", searchable)
         terms = {word for word in searchable.split() if len(word) >= 4}
+        explicit_hits = words & normalized_keywords
         exact_key = str(agent.get("agent_key", "")).casefold() in normalized
-        score = len(words & terms) + (3 if exact_key else 0)
+        # Les mots-clés définis explicitement par l'administrateur sont des signaux forts.
+        score = len(words & terms) + (2 * len(explicit_hits)) + (3 if exact_key else 0)
         if score >= 2:
             scored.append((score, agent))
     scored.sort(key=lambda item: (-item[0], item[1]["agent_key"]))
