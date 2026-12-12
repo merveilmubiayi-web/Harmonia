@@ -36,6 +36,8 @@ MCP_API_KEY_PROVIDERS: dict[str, str] = {
     "paystack": "paystack",
     "hunter": "hunter",
     "resend": "resend",
+    "jira": "jira",
+    "ayrshare": "ayrshare",
 }
 
 MCP_TENANT_PROVIDERS = {**MCP_OAUTH_PROVIDERS, **MCP_API_KEY_PROVIDERS}
@@ -46,6 +48,7 @@ MCP_QUERY_HINTS = {
     "paystack": "Fournissez un identifiant numérique de transaction Paystack exact.",
     "hunter": "Fournissez uniquement un nom de domaine, par exemple exemple.com.",
     "resend": "Fournissez un identifiant d’email Resend exact.",
+    "jira": "Recherchez des tickets Jira Cloud dans le site Atlassian connecté.",
 }
 
 
@@ -155,6 +158,16 @@ def build_tenant_mcp_server(
         return profile
 
     for server_key, provider in supported.items():
+        if provider == "ayrshare":
+            def profile() -> str:
+                """Read linked social network status for this tenant's Ayrshare profile."""
+                return make_search("ayrshare")("profile")
+            server.tool(
+                name="ayrshare_profile",
+                description="Consulte en lecture seule le profil Ayrshare connecté et les réseaux sociaux associés. Ne publie, ne programme et ne modifie aucun contenu.",
+                annotations={"readOnlyHint": True, "destructiveHint": False},
+            )(profile)
+            continue
         if provider == "linkedin":
             server.tool(
                 name="linkedin_profile",
