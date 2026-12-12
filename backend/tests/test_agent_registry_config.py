@@ -60,3 +60,20 @@ def test_registry_rejects_workflow_mode_until_complex_subgraphs_are_implemented(
     with pytest.raises(HTTPException) as error:
         _validate(payload, creating=True)
     assert error.value.status_code == 422
+
+
+def test_registry_rejects_workflow_and_legacy_modes_until_their_subgraphs_exist():
+    for mode in ("workflow", "legacy"):
+        payload = valid_payload()
+        payload["execution_mode"] = mode
+        with pytest.raises(HTTPException) as error:
+            _validate(payload, creating=True)
+        assert error.value.status_code == 422
+
+
+def test_registry_rejects_workflow_key_until_subgraph_phase():
+    payload = valid_payload()
+    payload["workflow_key"] = "tech_team"
+    with pytest.raises(HTTPException) as error:
+        _validate(payload, creating=True)
+    assert error.value.status_code == 422
