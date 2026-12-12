@@ -49,7 +49,7 @@ from app.services import cv as cv_service
 from app.services import opportunities as opportunity_service
 from app.services import recruitment_watch as recruitment_watch_service
 from app.services import web_push as web_push_service
-from app.services import workspace as workspace_service
+from app.services import workspace as workspace_service\nfrom app.services import agent_registry as agent_registry_service
 
 router = APIRouter()
 
@@ -681,3 +681,44 @@ async def connector_oauth_callback(
         return RedirectResponse(f"{frontend_url}/?{query}", status_code=303)
     query = urlencode({"connector_status": "connected", "provider": provider})
     return RedirectResponse(f"{frontend_url}/?{query}", status_code=303)
+
+
+# ---------- Registre dynamique des spécialistes (Agent Factory) ----------
+
+@router.get("/organizations/{organization_id}/agents")
+def list_registered_agents(
+    organization_id: UUID,
+    include_inactive: bool = Query(default=False),
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> list[dict]:
+    require_capability(conn, user, organization_id, Capability.MISSION_READ)
+    return agent_registry_service.list_agents(conn, organization_id, include_inactive=include_inactive)
+
+
+@router.post("/organizations/{organization_id}/agents", status_code=201)
+def create_registered_agent(
+    organization_id: UUID,
+    payload: dict,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    require_capability(conn, user, organization_id, Capability.AGENTS_MANAGE)
+    return agent_registry_service.create_agent(
+        conn, organization_id=organization_id, actor_id=user.id, payload=payload
+    )
+
+
+@router.patch("/organizations/{organization_id}/agents/{agent_key}")
+def update_registered_agent(
+    organization_id: UUID,
+    agent_key: str,
+    payload: dict,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    require_capability(conn, user, organization_id, Capability.AGENTS_MANAGE)
+    return agent_registry_service.update_agent(
+        conn, organization_id=organization_id, actor_id=user.id,
+        agent_key=agent_key, payload=payload,
+    )
