@@ -89,14 +89,14 @@ def test_api_key_connection_rejects_non_api_key_provider(monkeypatch):
 
 
 def test_tenant_api_key_provider_search_adapters_are_registered():
-    assert {"tavily", "firecrawl", "serper", "apollo", "linear"} <= connectors.API_KEY_MCP_PROVIDERS
+    assert {"tavily", "firecrawl", "serper", "apollo", "linear", "stripe", "flutterwave", "paystack", "hunter", "resend"} <= connectors.API_KEY_MCP_PROVIDERS
 
 def test_connector_catalog_exposes_api_key_auth_modes(monkeypatch):
     from types import SimpleNamespace
 
     monkeypatch.setattr(connectors, "get_settings", lambda: SimpleNamespace(connector_oauth_redirect_base_url="https://api.example.test"))
     items = {item["provider"]: item for item in connectors.list_catalog()}
-    for provider in ("tavily", "firecrawl", "serper", "apollo", "linear"):
+    for provider in ("tavily", "firecrawl", "serper", "apollo", "linear", "stripe", "flutterwave", "paystack", "hunter", "resend"):
         assert items[provider]["auth_type"] == "api_key"
         assert items[provider]["configured"] is True
         assert items[provider]["scopes"] == ["api_key", "read"]
