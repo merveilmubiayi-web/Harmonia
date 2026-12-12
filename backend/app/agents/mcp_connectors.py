@@ -22,6 +22,7 @@ MCP_OAUTH_PROVIDERS: dict[str, str] = {
     "github": "github",
     "slack": "slack",
     "hubspot": "hubspot",
+    "linkedin": "linkedin",
 }
 
 MCP_API_KEY_PROVIDERS: dict[str, str] = {
@@ -69,7 +70,6 @@ def build_tenant_mcp_server(
 
     def make_search(provider: str):
         def search(query: str) -> str:
-            # Import lazily to keep the MCP catalogue independent from DB drivers.
             import psycopg
             from psycopg.rows import dict_row
             from app.services.connectors import search_available_sources
@@ -90,13 +90,79 @@ def build_tenant_mcp_server(
                     agent_key=None,
                     provider_filter={provider},
                 )
-            selected = results[:5]
-            # Return only bounded, non-secret search results.
-            return json.dumps(selected, ensure_ascii=False, default=str)
+            return json.dumps(results[:5], ensure_ascii=False, default=str)
 
         return search
 
+    def make_linkedin_profile():
+        def profile() -> str:
+            """Return the signed-in LinkedIn member's OpenID Connect profile only."""
+            import httpx
+            import psycopg
+            from psycopg.rows import dict_row
+            from app.services.connectors import decrypt_token
+
+            settings = get_settings()
+            if not settings.database_url:
+                raise RuntimeError("DATABASE_URL is required for tenant MCP connectors.")
+            with psycopg.connect(
+                settings.database_url,
+                row_factory=dict_row,
+                connect_timeout=10,
+            ) as conn:
+                row = conn.execute(
+                    """select c.id, c.granted_scopes, cr.access_token_ciphertext
+                       from public.connector_connections c
+                       join public.connector_credentials cr on cr.connection_id=c.id
+                       where c.organization_id=%s and c.provider='linkedin'
+                         and c.status='connected'
+                         and (c.scope='personal' and c.owner_user_id=%s or c.scope='organization')
+                       order by case when c.scope='personal' then 0 else 1 end, c.updated_at desc
+                       limit 1""",
+                    (organization_id, actor.id),
+                ).fetchone()
+                if row is None:
+                    return json.dumps({"connected": False, "message": "Connectez LinkedIn dans les paramètres Harmonia."})
+                granted = set(row["granted_scopes"] or [])
+                if not {"openid", "profile"}.issubset(granted):
+                    return json.dumps({"connected": False, "message": "La connexion LinkedIn ne possède pas les autorisations OpenID profile requises."})
+                token = decrypt_token(
+                    bytes(row["access_token_ciphertext"]),
+                    associated_data=str(row["id"]).encode(),
+                )
+
+            try:
+                with httpx.Client(timeout=12) as client:
+                    response = client.get(
+                        "https://api.linkedin.com/v2/userinfo",
+                        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+                    )
+                response.raise_for_status()
+                data = response.json()
+            except httpx.HTTPError:
+                return json.dumps({"connected": False, "message": "LinkedIn est momentanément inaccessible ou la connexion doit être renouvelée."})
+            # Strict response allowlist: never pass tokens or arbitrary provider payloads to the model.
+            safe_profile = {
+                key: data[key]
+                for key in ("sub", "name", "given_name", "family_name", "email", "email_verified", "picture", "locale")
+                if key in data and isinstance(data[key], (str, bool))
+            }
+            return json.dumps({"connected": True, "profile": safe_profile}, ensure_ascii=False)
+
+        return profile
+
     for server_key, provider in supported.items():
+        if provider == "linkedin":
+            server.tool(
+                name="linkedin_profile",
+                description=(
+                    "Lit uniquement le profil LinkedIn du compte actuellement connecté via OpenID Connect. "
+                    "Ne recherche pas les offres d'emploi et ne lit pas les messages."
+                ),
+                annotations={"readOnlyHint": True, "destructiveHint": False},
+            )(make_linkedin_profile())
+            continue
+
         server.tool(
             name=f"{server_key}_search",
             description=(
