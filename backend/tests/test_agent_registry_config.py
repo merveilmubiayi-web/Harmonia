@@ -103,3 +103,19 @@ def test_registry_rejects_invalid_or_oversized_tool_allowlist():
         with pytest.raises(HTTPException) as error:
             _validate(payload, creating=True)
         assert error.value.status_code == 422
+
+def test_registry_rejects_mcp_tool_access_without_data_egress_opt_in():
+    payload = valid_payload()
+    payload["allowed_mcp_servers"] = ["github"]
+    payload["config"] = {"allowed_mcp_tools": ["github_search_code"]}
+    with pytest.raises(HTTPException) as error:
+        _validate(payload, creating=True)
+    assert error.value.status_code == 422
+
+
+def test_registry_requires_boolean_data_egress_policy():
+    payload = valid_payload()
+    payload["config"] = {"allow_mcp_data_egress": "yes"}
+    with pytest.raises(HTTPException) as error:
+        _validate(payload, creating=True)
+    assert error.value.status_code == 422
