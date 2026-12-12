@@ -113,7 +113,11 @@ def _validate(payload: dict[str, Any], *, creating: bool) -> dict[str, Any]:
                 and any(not any(name.startswith(f"{server}_") for server in configured_servers) for name in allowed_mcp_tools)
             ):
                 raise HTTPException(422, "Chaque outil MCP autorisé doit appartenir à un serveur présent dans allowed_mcp_servers.")
+            if allowed_mcp_tools and config.get("allow_mcp_data_egress") is not True:
+                raise HTTPException(422, "L'utilisation MCP exige l'activation explicite de config.allow_mcp_data_egress.")
             config["allowed_mcp_tools"] = sorted(set(allowed_mcp_tools))
+        if "allow_mcp_data_egress" in config and not isinstance(config["allow_mcp_data_egress"], bool):
+            raise HTTPException(422, "config.allow_mcp_data_egress doit être booléen.")
     allowed = {
         "agent_key", "name", "supervisor_description", "system_prompt",
         "rag_collection_id", "allowed_mcp_servers", "requires_human_approval",
