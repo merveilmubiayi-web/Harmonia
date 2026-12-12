@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { ChatIcon } from "./icons/Icons";
 import type { Conversation } from "@/lib/types";
+import { displayConversationTitle } from "@/lib/conversation-title";
 
 interface ConversationsListProps {
   conversations: Conversation[] | null;
@@ -34,7 +35,7 @@ export function ConversationsList({ conversations, onSelect, onDelete }: Convers
             className="card" style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, textAlign: "left" }}>
             <div style={{ width: 34, height: 34, borderRadius: "50%", background: "var(--bg-sunken)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: "var(--accent-strong)" }}><ChatIcon size={16} /></div>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.title}</div>
+              <div style={{ fontSize: 13.5, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{displayConversationTitle(c.title)}</div>
               <div style={{ fontSize: 12, color: "var(--text-faint)" }}>{new Date(c.updated_at).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}</div>
             </div>
             <span aria-hidden="true" style={{ color: "var(--text-faint)", fontSize: 18 }}>⋯</span>

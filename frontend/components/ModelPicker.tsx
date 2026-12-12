@@ -6,6 +6,7 @@ import type { AIModelOption } from "@/lib/api";
 type Props = {
   models: AIModelOption[];
   loading: boolean;
+  error?: string | null;
   selectedModel: string;
   effort: string;
   onSelectModel: (id: string) => void;
@@ -13,7 +14,7 @@ type Props = {
   onClose: () => void;
 };
 
-export function ModelPicker({ models, loading, selectedModel, effort, onSelectModel, onSelectEffort, onClose }: Props) {
+export function ModelPicker({ models, loading, error, selectedModel, effort, onSelectModel, onSelectEffort, onClose }: Props) {
   const [showAll, setShowAll] = useState(false);
   const recommended = models.filter((model) => /claude.*(sonnet|opus)|gpt-4|gpt-5|gemini.*(pro|flash)|deepseek.*(chat|reasoner)|grok/i.test(model.id + " " + model.name));
   const visible = showAll ? models : recommended.slice(0, 8);
@@ -39,7 +40,7 @@ export function ModelPicker({ models, loading, selectedModel, effort, onSelectMo
           ))}
           <button type="button" onClick={() => setShowAll((value) => !value)} style={{ width: "100%", padding: "13px 0", border: 0, borderTop: "1px solid var(--border)", background: "transparent", textAlign: "left", color: "var(--accent-strong)", fontWeight: 650 }}>{showAll ? "Réduire la liste" : "Plus de modèles"} <span style={{ float: "right", color: "var(--text-muted)" }}>{models.length} disponibles　›</span></button>
           {loading && <p style={{ color: "var(--text-muted)", fontSize: 12 }}>Chargement du catalogue…</p>}
-          {!loading && models.length === 0 && <p style={{ color: "var(--text-muted)", fontSize: 12 }}>Catalogue indisponible — vérifie la configuration OpenRouter côté serveur.</p>}
+          {!loading && models.length === 0 && <p role="status" style={{ color: "var(--text-muted)", fontSize: 12, lineHeight: 1.5 }}>{error || "Catalogue indisponible. Vérifiez la configuration du fournisseur IA côté serveur."}</p>}
         </div>
         <div style={{ marginTop: 14, padding: "13px 12px", borderRadius: 14, background: "var(--bg-sunken)", fontWeight: 700 }}>Effort <span style={{ float: "right", color: "var(--text-muted)" }}>{effort === "low" ? "Faible" : effort === "medium" ? "Moyen" : effort === "high" ? "Élevé" : "Max"}</span></div>
         <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 9 }}>

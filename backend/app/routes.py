@@ -9,7 +9,7 @@ from fastapi.responses import RedirectResponse
 
 from app.access import require_capability
 from app.agents.base import LLMClient
-from app.agents.llm import get_llm, get_selected_llm, list_available_models
+from app.agents.llm import ModelCatalogUnavailable, get_llm, get_selected_llm, list_available_models
 from app.audit import list_events
 from app.auth import AuthUser, get_current_user
 from app.db import get_conn
@@ -92,8 +92,11 @@ def receive_cinetpay_webhook(
 
 @router.get("/ai/models")
 def read_ai_models(user: AuthUser = Depends(get_current_user)) -> list[dict]:
-    """Expose uniquement les métadonnées publiques du catalogue, jamais les clés."""
-    return list_available_models(get_settings())
+    """Expose les métadonnées publiques ou une erreur fournisseur exploitable, jamais les clés."""
+    try:
+        return list_available_models(get_settings(), strict=True)
+    except ModelCatalogUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
 
 
 @router.get("/me")

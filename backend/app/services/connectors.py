@@ -512,6 +512,31 @@ def _validate_workspace_path(path: str) -> None:
         raise HTTPException(status_code=403, detail="Ce fichier est protégé et ne peut pas être ouvert dans l'atelier.")
 
 
+def _github_forbidden_detail(response: httpx.Response, *, action: str) -> tuple[int, str]:
+    """Convertit les signaux GitHub 401/403 en diagnostic utile, sans exposer le jeton."""
+    if response.status_code == 401:
+        return 401, "La connexion GitHub a expiré ou le jeton a été révoqué. Reconnectez GitHub dans les connecteurs Harmonia."
+    if response.headers.get("X-RateLimit-Remaining") == "0":
+        return 429, "La limite de requêtes GitHub est atteinte. Réessayez après le renouvellement du quota."
+    if response.headers.get("X-GitHub-SSO"):
+        return 403, "L'organisation GitHub exige une autorisation SSO pour cette connexion. Autorisez l'application Harmonia dans les paramètres SSO de l'organisation, puis reconnectez GitHub."
+    try:
+        provider_message = str((response.json() or {}).get("message") or "").lower()
+    except (ValueError, AttributeError, TypeError):
+        provider_message = ""
+    if "resource not accessible by integration" in provider_message:
+        return 403, "L'application GitHub connectée ne possède pas les permissions nécessaires pour cette ressource. Vérifiez ses permissions de dépôt et réautorisez l'accès."
+    granted = response.headers.get("X-OAuth-Scopes", "").strip()
+    required = response.headers.get("X-Accepted-OAuth-Scopes", "").strip()
+    scope_info = []
+    if granted:
+        scope_info.append(f"autorisations accordées : {granted}")
+    if required:
+        scope_info.append(f"autorisations attendues par GitHub : {required}")
+    suffix = (" " + "; ".join(scope_info) + ".") if scope_info else ""
+    return 403, f"GitHub a refusé {action} (HTTP 403). Vérifiez les droits du compte sur le dépôt et reconnectez GitHub dans Harmonia.{suffix}"
+
+
 def _github_api_get(token: str, path: str, params: dict | None = None) -> Any:
     """Appel GitHub borné, vers l'API officielle uniquement."""
     try:
@@ -524,7 +549,8 @@ def _github_api_get(token: str, path: str, params: dict | None = None) -> Any:
         if response.status_code == 404:
             raise HTTPException(status_code=404, detail="Dépôt ou fichier introuvable, ou accès GitHub insuffisant.")
         if response.status_code in {401, 403}:
-            raise HTTPException(status_code=403, detail="GitHub a refusé l'accès. Vérifiez les autorisations du connecteur.")
+            status, detail = _github_forbidden_detail(response, action="la lecture")
+            raise HTTPException(status_code=status, detail=detail)
         response.raise_for_status()
         return response.json()
     except HTTPException:

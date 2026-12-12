@@ -16,6 +16,7 @@ import { OpportunitiesPanel } from "./OpportunitiesPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { DevelopmentStudio } from "./DevelopmentStudio";
 import { SpeakerIcon } from "./icons/Icons";
+import { displayConversationTitle } from "@/lib/conversation-title";
 
 type View = DrawerView | "chat";
 
@@ -232,7 +233,7 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
         return {
           mode: "back" as const,
           onAction: goBack,
-          title: selectedConversation?.title || "Conversation",
+          title: displayConversationTitle(selectedConversation?.title),
           subtitle: "ATLAS • Assistant IA",
           statusLabel: chatMissionStatus ? MISSION_LABEL[chatMissionStatus] : undefined,
         };
@@ -256,7 +257,7 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
       <aside className="desktop-nav" aria-label="Navigation principale">
         <div className="desktop-nav-brand"><img src="/brand/harmonia-mark.webp" alt="" /><span>HARMONIA<small>ATLAS • Intelligence in Harmony</small></span></div>
         <div className="desktop-nav-user">{displayName}<small>{org.name}</small></div>
-        {[{id:"home",label:"Tableau de bord"},{id:"chat",label:"Conversation"},{id:"conversations",label:"Conversations"},{id:"approvals",label:"Validations"},{id:"members",label:"Membres"},{id:"missions",label:"Missions"},{id:"opportunities",label:"Opportunités"},{id:"studio",label:"Atelier de code"},{id:"settings",label:"Paramètres"}].map((item) => <button key={item.id} type="button" className={view === item.id ? "active" : ""} onClick={() => setView(item.id as View)}>{item.label}</button>)}
+        {[{id:"home",label:"Tableau de bord"},{id:"conversations",label:"Conversations"},{id:"approvals",label:"Validations"},{id:"members",label:"Membres"},{id:"missions",label:"Missions"},{id:"opportunities",label:"Opportunités"},{id:"studio",label:"Atelier de code"},{id:"settings",label:"Paramètres"}].map((item) => <button key={item.id} type="button" className={view === item.id ? "active" : ""} onClick={() => setView(item.id as View)}>{item.label}</button>)}
         <button type="button" className="desktop-nav-new" onClick={() => startConversation()}>＋ Nouvelle conversation</button>
       </aside>
       <div className="workspace-center">
