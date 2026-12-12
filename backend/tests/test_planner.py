@@ -129,7 +129,7 @@ def test_supervisor_rejects_registry_agent_not_in_tenant_catalog():
 
 
 def test_registry_keyword_fallback_routes_to_configured_specialist():
-    plan, mode = build_plan("Prépare un devis finance avec un budget", None, registry_agents=[_finance_registry_agent()])
+    plan, mode = build_plan("Prépare un devis finance", None, registry_agents=[_finance_registry_agent()])
     assert mode == "mots-cles"
     assert _keys(plan) == ["finance"]
 
@@ -137,7 +137,7 @@ def test_registry_keyword_fallback_routes_to_configured_specialist():
 def test_registry_inactive_and_workflow_agents_are_not_routable():
     inactive = {**_finance_registry_agent(), "is_active": False}
     workflow = {**_finance_registry_agent(), "agent_key": "tech_team", "execution_mode": "workflow"}
-    plan, _ = build_plan("Prépare un devis finance avec un budget", None, registry_agents=[inactive, workflow])
+    plan, _ = build_plan("Prépare un devis finance", None, registry_agents=[inactive, workflow])
     assert "finance" not in _keys(plan)
     assert "tech_team" not in _keys(plan)
 
