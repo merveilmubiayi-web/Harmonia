@@ -99,7 +99,11 @@ def test_interrupted_planning_can_resume_same_mission_without_duplicate(api, peo
 
 
 class DynamicFinanceLLM:
+    def __init__(self):
+        self.prompts = []
+
     def complete_json(self, *, system, user):
+        self.prompts.append(system)
         if "[PLANIFICATION ATLAS]" in system:
             return {"tasks": [{
                 "agent_key": "finance",
@@ -117,13 +121,21 @@ class DynamicFinanceLLM:
 def test_registry_specialist_is_routed_and_executed_end_to_end(api, people):
     organization_id, conversation_id = _org_setup(api, people)
     member_id, member_email = people["member"]
-    api.llm_holder["llm"] = DynamicFinanceLLM()
+    llm = DynamicFinanceLLM()
+    api.llm_holder["llm"] = llm
+    seeded = api.db.execute(
+        "select agent_key, is_active, execution_mode, config from public.agents_registry where organization_id is null"
+    ).fetchall()
+    assert any(row["agent_key"] == "finance" and row["is_active"] for row in seeded)
     response = api.as_user(member_id, member_email).post(
         f"/api/v1/organizations/{organization_id}/conversations/{conversation_id}/messages",
         json={"content": "Prépare une facture avec un devis"},
     )
     assert response.status_code == 201, response.text
     body = response.json()
+    planning_prompts = [prompt for prompt in llm.prompts if "[PLANIFICATION ATLAS]" in prompt]
+    assert planning_prompts
+    assert "finance" in planning_prompts[0]
     assert body["mission"]["status"] == "completed"
     assert len(body["tasks"]) == 1
     task = body["tasks"][0]
