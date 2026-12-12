@@ -58,10 +58,10 @@ def test_stdio_server_arguments_must_be_strings(monkeypatch):
 
 
 def test_tool_must_have_explicit_read_only_annotation():
-    read_tool = SimpleNamespace(metadata={"mcp": {"tool": {"annotations": {"readOnlyHint": True}}}})
-    write_tool = SimpleNamespace(metadata={"mcp": {"tool": {"annotations": {"readOnlyHint": False}}}})
+    read_tool = SimpleNamespace(metadata={"mcp": {"tool": {"annotations": {"read_only_hint": True}}}})
+    write_tool = SimpleNamespace(metadata={"mcp": {"tool": {"annotations": {"read_only_hint": False}}}})
     unknown_tool = SimpleNamespace(metadata={})
-    destructive_tool = SimpleNamespace(metadata={"mcp": {"tool": {"annotations": {"readOnlyHint": True, "destructiveHint": True}}}})
+    destructive_tool = SimpleNamespace(metadata={"mcp": {"tool": {"annotations": {"read_only_hint": True, "destructive_hint": True}}}})
     assert mcp._tool_is_read_only(read_tool)
     assert not mcp._tool_is_read_only(write_tool)
     assert not mcp._tool_is_read_only(unknown_tool)
@@ -89,7 +89,7 @@ def test_open_mcp_tools_discovers_and_exposes_only_exact_read_tools(monkeypatch)
             self.name = name
             self.description = "Test tool"
             self.args_schema = {"type": "object", "properties": {}}
-            self.metadata = {"mcp": {"tool": {"annotations": {"readOnlyHint": readonly}}}}
+            self.metadata = {"mcp": {"tool": {"annotations": {"read_only_hint": readonly}}}}
 
     class FakeAdapter:
         def __init__(self, config):
@@ -118,7 +118,7 @@ def test_open_mcp_tools_rejects_unknown_or_write_tool(monkeypatch):
         name = "github_delete_repo"
         description = "Delete repository"
         args_schema = {"type": "object", "properties": {}}
-        metadata = {"mcp": {"tool": {"annotations": {"readOnlyHint": False, "destructiveHint": True}}}}
+        metadata = {"mcp": {"tool": {"annotations": {"read_only_hint": False, "destructive_hint": True}}}}
 
     class FakeAdapter:
         def __init__(self, config):
