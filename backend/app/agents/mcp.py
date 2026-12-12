@@ -90,8 +90,8 @@ def catalog_snapshot() -> list[dict[str, Any]]:
         items.append({
             "key": key,
             **MCP_SERVER_CATALOG[key],
-            "configured": remote_ready or oauth_configured,
-            "runtime_available": remote_ready or oauth_configured,
+            "configured": remote_ready or oauth_configured or tenant_api_key_bridge,
+            "runtime_available": remote_ready or oauth_configured or tenant_api_key_bridge,
             "tenant_oauth_bridge": tenant_oauth_bridge,
             "tenant_api_key_bridge": tenant_api_key_bridge,
             "tenant_connection_required": tenant_bridge,
