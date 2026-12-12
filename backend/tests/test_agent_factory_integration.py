@@ -33,6 +33,7 @@ def test_atlas_executes_registry_agent_through_factory(monkeypatch):
     context = SimpleNamespace(
         conn=FakeConnection(),
         organization_id=uuid4(),
+        actor_role=Role.OWNER,
         llm=FakeLLM(),
     )
     output, error = mission_graph._call_agent(
@@ -69,5 +70,21 @@ def test_atlas_refuses_registry_agent_disabled_between_plan_and_execution(monkey
     output, error = mission_graph._call_agent(
         context, "finance", "Analyse", [], "Analyse"
     )
+    assert output is None
+    assert error is not None
+
+def test_atlas_rechecks_role_permissions_at_execution_time(monkeypatch):
+    config = {
+        "agent_key": "finance",
+        "name": "Agent Finance",
+        "system_prompt": "Tu es un spécialiste finance. Vérifie les montants.",
+        "execution_mode": "react",
+        "is_active": True,
+        "requires_human_approval": True,
+        "config": {"allowed_roles": ["member"]},
+    }
+    monkeypatch.setattr(mission_graph.agent_registry_service, "get_agent", lambda *args, **kwargs: config)
+    context = SimpleNamespace(conn=FakeConnection(), organization_id=uuid4(), actor_role=Role.OWNER, llm=FakeLLM())
+    output, error = mission_graph._call_agent(context, "finance", "Analyse", [], "Analyse")
     assert output is None
     assert error is not None
