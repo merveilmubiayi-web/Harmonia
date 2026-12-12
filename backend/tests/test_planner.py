@@ -158,3 +158,15 @@ def test_supervisor_receives_registry_descriptions_not_private_system_prompts():
     assert _keys(plan) == ["finance"]
     assert "Préparation de devis" in llm.system or registry["supervisor_description"] in llm.system
     assert "SECRET_PROMPT_SHOULD_NOT_REACH_PLANNER" not in llm.system
+
+def test_domain_specialist_can_override_generic_management_rule_when_signal_is_clear():
+    plan, mode = build_plan(
+        "Analyse le budget finance et prépare les prévisions",
+        None,
+        registry_agents=[{
+            **_finance_registry_agent(),
+            "config": {"routing_keywords": ["finance", "budget", "prévisions"]},
+        }],
+    )
+    assert mode == "mots-cles:registre"
+    assert _keys(plan) == ["finance"]
