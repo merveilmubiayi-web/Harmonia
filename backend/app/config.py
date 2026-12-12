@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     exa_api_key: str | None = None
 
     # CinetPay : clés serveur uniquement (sandbox d'abord, sk_live_ seulement après validation).
+    cinetpay_enabled: bool = False  # Activation explicite après validation des identifiants et du webhook.
     cinetpay_api_key: str | None = None
     cinetpay_api_password: str | None = None
     cinetpay_webhook_base_url: str = "https://harmonia-api-r502.onrender.com"

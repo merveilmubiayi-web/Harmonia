@@ -7,26 +7,30 @@ import { CheckCircleIcon, ChatIcon, DocumentIcon, ReportIcon, TargetIcon, UsersI
 
 interface HomeScreenProps {
   displayName: string;
-  onStartConversation: (firstMessage?: string, files?: File[]) => void;
+  onStartConversation: (firstMessage?: string, files?: File[]) => Promise<boolean>;
   onNavigate: (view: "approvals" | "members" | "missions") => void;
 }
 
-const QUICK_ACTIONS = (onNavigate: HomeScreenProps["onNavigate"], onStart: (m?: string) => void) => [
-  { icon: TargetIcon, label: "Créer une mission", onClick: () => onStart() },
+const QUICK_ACTIONS = (onNavigate: HomeScreenProps["onNavigate"], onStart: (m?: string) => Promise<boolean>) => [
+  { icon: TargetIcon, label: "Créer une mission", onClick: () => { void onStart(); } },
   { icon: CheckCircleIcon, label: "Valider des tâches", onClick: () => onNavigate("approvals") },
   { icon: UsersIcon, label: "Suivi Membres", onClick: () => onNavigate("members") },
   { icon: ReportIcon, label: "Rapport d'activité", onClick: () => onNavigate("missions") },
   { icon: ChatIcon, label: "Nouvelle conversation", onClick: () => onStart() },
-  { icon: DocumentIcon, label: "Analyser un document", onClick: () => onStart("Analyse le document que je vais partager") },
+  { icon: DocumentIcon, label: "Analyser un document", onClick: () => { void onStart("Analyse le document que je vais partager"); } },
 ];
 
 export function HomeScreen({ displayName, onStartConversation, onNavigate }: HomeScreenProps) {
   const [draft, setDraft] = useState("");
 
-  function send(files: File[] = []) {
+  async function send(files: File[] = []): Promise<void> {
     const text = draft.trim();
+    const created = await onStartConversation(
+      text || (files.length ? "Analyse les documents joints et présente les éléments importants." : undefined),
+      files
+    );
+    if (!created) throw new Error("La conversation ou le premier message n'a pas pu être créé.");
     setDraft("");
-    onStartConversation(text || (files.length ? "Analyse les documents joints et présente les éléments importants." : undefined), files);
   }
 
   return (

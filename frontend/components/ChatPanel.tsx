@@ -93,7 +93,7 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
         setMessages(list);
         if (list.length === 0 && initialMessage?.content?.trim() && !initialMessageHandled.current) {
           initialMessageHandled.current = true;
-          void handleSend(initialMessage.files || [], initialMessage.content);
+          void handleSend(initialMessage.files || [], initialMessage.content).catch(() => {});
           onInitialMessageConsumed?.();
         }
       })
@@ -251,7 +251,10 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
         // La réponse d'ATLAS reste visible même si le rafraîchissement de l'historique échoue.
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Envoi impossible.");
+      setMessages((prev) => (prev || []).filter((message) => message.id !== optimisticUser.id));
+      setInput((current) => current.trim() ? current : content);
+      setError(err instanceof ApiError ? err.message : "Envoi impossible. Vos fichiers sont conservés, vous pouvez réessayer.");
+      throw err;
     } finally {
       setSending(false);
     }

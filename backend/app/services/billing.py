@@ -48,6 +48,8 @@ def _provider_amount_matches(status, payment_row) -> bool:
 
 
 def _client(settings: Settings) -> CinetPayClient:
+    if not getattr(settings, "cinetpay_enabled", False):
+        raise HTTPException(status_code=503, detail="Les paiements CinetPay sont temporairement désactivés.")
     if not settings.cinetpay_api_key or not settings.cinetpay_api_password:
         raise HTTPException(status_code=503, detail="Le paiement CinetPay n'est pas encore configuré.")
     return CinetPayClient(ClientConfig(credentials={
@@ -93,6 +95,8 @@ def create_checkout(
     settings: Settings,
 ) -> dict:
     _require_owner(conn, user, organization_id)
+    if not getattr(settings, "cinetpay_enabled", False):
+        raise HTTPException(status_code=503, detail="Les paiements CinetPay sont temporairement désactivés.")
     if not settings.cinetpay_api_key or not settings.cinetpay_api_password:
         raise HTTPException(status_code=503, detail="Paiement CinetPay non configuré.")
     normalized_currency = currency.upper()
@@ -178,6 +182,8 @@ def create_checkout(
 
 
 def process_webhook(conn: Connection, body: dict, settings: Settings) -> dict:
+    if not getattr(settings, "cinetpay_enabled", False):
+        return {"received": True, "status": "disabled"}
     try:
         notification = parse_notification(body)
     except (TypeError, ValueError) as exc:

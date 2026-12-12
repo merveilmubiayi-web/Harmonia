@@ -7,6 +7,8 @@ import time
 from collections.abc import Callable
 from typing import TypeVar
 
+from app.reliability.telemetry import traced_span
+
 T = TypeVar("T")
 
 
@@ -32,7 +34,8 @@ def retry_transient(
 
     for attempt in range(max_attempts):
         try:
-            return operation()
+            with traced_span("dependency.retry_attempt", **{"operation": "retry_attempt", "attempt": attempt + 1}):
+                return operation()
         except retry_exceptions:
             if attempt + 1 >= max_attempts:
                 raise

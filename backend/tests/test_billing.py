@@ -55,7 +55,7 @@ def test_checkout_rejects_unsupported_currency_before_provider_call():
 
     from types import SimpleNamespace
 
-    settings = SimpleNamespace(cinetpay_api_key="sk_test_example", cinetpay_api_password="test-secret")
+    settings = SimpleNamespace(cinetpay_enabled=True, cinetpay_api_key="sk_test_example", cinetpay_api_password="test-secret")
     with pytest.raises(HTTPException) as error:
         create_checkout(Conn(), User(), "00000000-0000-0000-0000-000000000002", "starter", "EUR", settings)
     assert error.value.status_code == 422
@@ -88,7 +88,7 @@ def test_duplicate_success_webhook_is_idempotent_without_provider_call():
             "merchant_transaction_id": "HM123",
             "transaction_id": "provider-123",
         },
-        SimpleNamespace(),
+        SimpleNamespace(cinetpay_enabled=True),
     )
     assert result == {"received": True, "status": "succeeded"}
 
@@ -119,7 +119,7 @@ def test_webhook_rejects_invalid_notification_token():
                 "merchant_transaction_id": "HM123",
                 "transaction_id": "provider-123",
             },
-            SimpleNamespace(),
+            SimpleNamespace(cinetpay_enabled=True),
         )
     assert error.value.status_code == 401
 
@@ -249,6 +249,7 @@ def test_success_webhook_without_verified_amount_does_not_activate_subscription(
         ),
     )
     settings = SimpleNamespace(
+        cinetpay_enabled=True,
         cinetpay_api_key="sk_test_example",
         cinetpay_api_password="test-secret",
     )
@@ -260,3 +261,44 @@ def test_success_webhook_without_verified_amount_does_not_activate_subscription(
     assert error.value.status_code == 409
     assert conn.commits == 1
     assert not any("insert into public.billing_subscriptions" in query for query in conn.calls)
+
+
+
+def test_real_payments_are_disabled_even_when_credentials_exist():
+    from types import SimpleNamespace
+    from app.services.billing import create_checkout
+
+    class Conn:
+        def execute(self, query, params=()):
+            if "select role from public.memberships" in query:
+                return FakeResult({"role": "owner"})
+            raise AssertionError("Disabled checkout must not query plans or create payments.")
+
+    class User:
+        id = "00000000-0000-0000-0000-000000000001"
+        email = "owner@example.test"
+
+    settings = SimpleNamespace(
+        cinetpay_enabled=False,
+        cinetpay_api_key="sk_test_configured",
+        cinetpay_api_password="test-secret",
+    )
+    with pytest.raises(HTTPException) as error:
+        create_checkout(Conn(), User(), "00000000-0000-0000-0000-000000000002", "starter", "USD", settings)
+    assert error.value.status_code == 503
+
+
+def test_webhook_cannot_activate_payments_while_feature_is_disabled():
+    from types import SimpleNamespace
+    from app.services.billing import process_webhook
+
+    class Conn:
+        def execute(self, query, params=()):
+            raise AssertionError("Disabled webhook must not read or activate a payment.")
+
+    assert process_webhook(Conn(), {}, SimpleNamespace(cinetpay_enabled=False)) == {
+        "received": True,
+        "status": "disabled",
+    }
+
+

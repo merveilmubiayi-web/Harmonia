@@ -138,18 +138,39 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
     setView("chat");
   }
 
-  async function startConversation(firstMessage?: string, files: File[] = []) {
+  async function startConversation(firstMessage?: string, files: File[] = []): Promise<boolean> {
     setActionError(null);
     const content = firstMessage?.trim() || (files.length ? "Analyse les documents joints et présente les éléments importants." : "");
     const title = content || undefined;
+    let conv: Conversation;
     try {
-      const conv = await api.createConversation(org.id, title ? title.slice(0, 48) : undefined);
-      setConversations((prev) => [conv, ...(prev || [])]);
-      // Ouvre le fil immédiatement : l'envoi initial sera pris en charge par ChatPanel.
-      openConversation(conv, content ? { content, files } : undefined);
+      conv = await api.createConversation(org.id, title ? title.slice(0, 48) : undefined);
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "La conversation n'a pas pu être créée.");
+      return false;
     }
+    setConversations((prev) => [conv, ...(prev || [])]);
+    if (content || files.length) {
+      try {
+        await api.postMessage(org.id, conv.id, content, files);
+        refreshMissions();
+      } catch (err) {
+        // Une réponse réseau peut être perdue après le commit : vérifier avant de demander un nouvel envoi.
+        try {
+          const saved = await api.listMessages(org.id, conv.id);
+          if (saved.some((message) => message.role === "user" && message.content === content)) {
+            openConversation(conv);
+            return true;
+          }
+        } catch {
+          // Le message n'est pas vérifiable ; garder le brouillon dans l'écran d'accueil.
+        }
+        setActionError(err instanceof ApiError ? err.message : "Le premier message n'a pas pu être envoyé. Vos fichiers sont conservés.");
+        return false;
+      }
+    }
+    openConversation(conv);
+    return true;
   }
 
   async function deleteConversation(conversation: Conversation) {

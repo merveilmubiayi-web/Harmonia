@@ -7,6 +7,8 @@ from typing import Callable, TypeVar
 
 import pybreaker
 
+from app.reliability.telemetry import traced_span
+
 T = TypeVar("T")
 
 FAIL_MAX = 3
@@ -43,7 +45,16 @@ def get_breaker(dependency: str) -> pybreaker.CircuitBreaker:
 
 def call_with_breaker(dependency: str, operation: Callable[[], T]) -> T:
     """Exécute une opération protégée ; l'ouverture est propagée au classifieur H-03."""
-    return get_breaker(dependency).call(operation)
+    breaker = get_breaker(dependency)
+    with traced_span("dependency.call", **{"operation": "external_dependency", "dependency": dependency}) as span:
+        try:
+            result = breaker.call(operation)
+        except Exception as exc:
+            span.set_attribute("breaker.state", str(breaker.current_state))
+            span.set_attribute("error.type", type(exc).__name__)
+            raise
+        span.set_attribute("breaker.state", str(breaker.current_state))
+        return result
 
 
 def reset_breakers() -> None:
