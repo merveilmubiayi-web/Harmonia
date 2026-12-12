@@ -210,7 +210,7 @@ def test_ayrshare_api_credentials_are_encrypted_as_one_tenant_secret(monkeypatch
 
     monkeypatch.setattr(connectors, "get_active_membership", lambda *args: {"role": "owner"})
     monkeypatch.setattr(connectors, "require_capability", lambda *args: None)
-    monkeypatch.setattr(connectors, "encrypt_token", lambda value, associated_data: captured.setdefault("secret", value) or b"ciphertext")
+    monkeypatch.setattr(connectors, "encrypt_token", lambda value, associated_data: (captured.__setitem__("secret", value), b"ciphertext")[1])
     payload = json.dumps({"api_key": "ayrshare-api-secret", "profile_key": "profile-secret"})
     result = connectors.connect_api_key(
         FakeConnection(), SimpleNamespace(id=uuid4()), uuid4(), "ayrshare", payload, "organization"
