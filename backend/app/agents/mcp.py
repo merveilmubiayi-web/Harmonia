@@ -57,7 +57,7 @@ def catalog_snapshot() -> list[dict[str, Any]]:
             "key": key,
             **MCP_SERVER_CATALOG[key],
             "configured": key in configured,
-            "tenant_oauth_bridge": key in {"google_drive", "gmail", "google_calendar", "github", "slack", "hubspot", "notion"},
+            "tenant_oauth_bridge": key in {"google_drive", "gmail", "google_calendar", "github", "slack", "hubspot"},
             "tool_execution": "explicit_allowlist_read_only",
             "write_actions_enabled": False,
         }
