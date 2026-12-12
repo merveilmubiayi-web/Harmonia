@@ -179,9 +179,12 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
                     {linked.length ? linked.map((c) => c.account_label || (c.scope === "organization" ? "Organisation" : "Compte personnel")).join(" · ") : item.category}
                   </div>
                 </div>
-                {authorizedConnection ? (
+                {authorizedConnection && !(item.auth_type === "api_key" && apiKeyProvider === item.provider) ? (
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <span style={{ fontSize: 11, color: "var(--success, #16a34a)" }}>Connecté</span>
+                    {item.auth_type === "api_key" && (
+                      <button type="button" className="btn btn-ghost" style={{ fontSize: 11 }} disabled={!!busy} onClick={() => { setApiKeyProvider(item.provider); setApiKeyValues({}); }}>Remplacer la clé</button>
+                    )}
                     {linkedForScope.map((c) => (
                       <button key={c.id} type="button" className="btn btn-ghost" style={{ fontSize: 11 }} disabled={!!busy} onClick={() => revoke(c.id)}>Déconnecter</button>
                     ))}
