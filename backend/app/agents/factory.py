@@ -4,6 +4,9 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Any, TypedDict
+from uuid import UUID
+
+from app.auth import AuthUser
 
 from langgraph.graph import END, START, StateGraph
 
@@ -18,6 +21,8 @@ class SpecialistExecutionState(TypedDict, total=False):
     previous_results: list[dict]
     original_request: str
     output: AgentOutput
+    connector_actor: AuthUser
+    organization_id: UUID
 
 
 class SpecialistAgentFactory:
@@ -77,7 +82,7 @@ class SpecialistAgentFactory:
             if (config.get("config") or {}).get("allow_mcp_data_egress") is not True:
                 raise MCPConfigurationError("L'agent n'a pas reçu l'autorisation explicite d'envoyer des données à son serveur MCP.")
             async def run_with_mcp() -> dict[str, Any]:
-                async with open_mcp_tools(allowed_servers, allowed_tools) as tools:
+                async with open_mcp_tools(allowed_servers, allowed_tools, connector_actor=state.get("connector_actor"), organization_id=state.get("organization_id")) as tools:
                     if not tools:
                         raise MCPConfigurationError("Aucun outil MCP autorisé n'est disponible pour cet agent.")
                     tool_runner = getattr(self._llm, "acomplete_json_with_tools", None)
@@ -108,11 +113,15 @@ class SpecialistAgentFactory:
         instruction: str,
         previous_results: list[dict],
         original_request: str,
+        connector_actor: AuthUser | None = None,
+        organization_id: UUID | None = None,
     ) -> AgentOutput:
         result = self.build_graph().invoke({
             "config": config,
             "instruction": instruction,
             "previous_results": previous_results,
             "original_request": original_request,
+            "connector_actor": connector_actor,
+            "organization_id": organization_id,
         })
         return result["output"]
