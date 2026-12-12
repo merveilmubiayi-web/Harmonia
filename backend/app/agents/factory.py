@@ -71,10 +71,8 @@ class SpecialistAgentFactory:
         )
         allowed_servers = list(config.get("allowed_mcp_servers") or [])
         allowed_tools = list((config.get("config") or {}).get("allowed_mcp_tools") or [])
-        if allowed_servers and not allowed_tools:
-            raise MCPConfigurationError(
-                "Les serveurs MCP sont déclarés, mais aucun outil n'a été explicitement autorisé pour cet agent."
-            )
+        # Server allowlists alone remain metadata: no remote connection or tool
+        # execution occurs until exact tool names are explicitly granted per agent.
         if allowed_tools:
             async def run_with_mcp() -> dict[str, Any]:
                 async with open_mcp_tools(allowed_servers, allowed_tools) as tools:
