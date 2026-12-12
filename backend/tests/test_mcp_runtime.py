@@ -38,7 +38,7 @@ def test_unknown_server_is_rejected(monkeypatch):
         mcp.configured_mcp_servers()
 
 
-@pytest.mark.parametrize("url", ["http://example.com/mcp", "https://user:secret@example.com/mcp"])
+@pytest.mark.parametrize("url", ["http://example.com/mcp", "https://user:secret@example.com/mcp", "https://example.com/mcp?token=secret", "https://127.0.0.1/mcp"])
 def test_remote_server_must_use_safe_https_url(monkeypatch, url):
     monkeypatch.setattr(
         mcp, "get_settings",
