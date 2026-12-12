@@ -1,19 +1,64 @@
-"""MCP server catalog and least-privilege adapter lifecycle.
+"""MCP catalog, deployment-owned transports and fail-closed tool discovery.
 
-Server endpoints and credentials are deployment configuration, never tenant-editable URLs.
+Only explicitly allowlisted, read-only tools are exposed in this phase. MCP
+servers and credentials are never configurable by tenant members.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator
+from urllib.parse import urlsplit
 
 from app.config import get_settings
 from app.services.agent_registry import MCP_SERVER_KEYS
 
 
 class MCPConfigurationError(RuntimeError):
-    """MCP catalog is invalid or a requested server is not configured."""
+    """MCP catalog is invalid or a requested server/tool is not configured."""
+
+
+MCP_SERVER_CATALOG: dict[str, dict[str, str]] = {
+    "stripe": {"category": "payments", "risk": "critical", "access": "public_remote_endpoint_only"},
+    "flutterwave": {"category": "payments", "risk": "critical", "access": "organization"},
+    "paystack": {"category": "payments", "risk": "critical", "access": "organization"},
+    "llamaparse": {"category": "documents", "risk": "medium", "access": "organization"},
+    "tavily": {"category": "research", "risk": "low", "access": "organization"},
+    "firecrawl": {"category": "research", "risk": "medium", "access": "organization"},
+    "apollo": {"category": "sales", "risk": "high", "access": "organization"},
+    "hunter": {"category": "sales", "risk": "medium", "access": "organization"},
+    "hubspot": {"category": "crm", "risk": "high", "access": "organization"},
+    "resend": {"category": "communication", "risk": "high", "access": "organization"},
+    "serper": {"category": "research", "risk": "low", "access": "organization"},
+    "fal": {"category": "media", "risk": "medium", "access": "organization"},
+    "linkedin": {"category": "professional_network", "risk": "high", "access": "organization"},
+    "ayrshare": {"category": "social", "risk": "high", "access": "organization"},
+    "linear": {"category": "project_management", "risk": "medium", "access": "organization"},
+    "jira": {"category": "project_management", "risk": "medium", "access": "organization"},
+    "slack": {"category": "communication", "risk": "high", "access": "organization"},
+    "postgres_readonly": {"category": "database", "risk": "high", "access": "organization"},
+    "e2b": {"category": "sandbox", "risk": "high", "access": "organization"},
+    "google_drive": {"category": "documents", "risk": "high", "access": "organization"},
+    "gmail": {"category": "communication", "risk": "high", "access": "organization"},
+    "google_calendar": {"category": "planning", "risk": "high", "access": "organization"},
+    "github": {"category": "development", "risk": "high", "access": "organization"},
+}
+
+
+def catalog_snapshot() -> list[dict[str, Any]]:
+    """Return non-secret server metadata and whether each endpoint is configured."""
+    configured = set(configured_mcp_servers())
+    return [
+        {
+            "key": key,
+            **MCP_SERVER_CATALOG[key],
+            "configured": key in configured,
+            "tool_execution": "explicit_allowlist_read_only",
+            "write_actions_enabled": False,
+        }
+        for key in sorted(MCP_SERVER_KEYS)
+    ]
 
 
 def configured_mcp_servers() -> dict[str, dict[str, Any]]:
@@ -31,28 +76,67 @@ def configured_mcp_servers() -> dict[str, dict[str, Any]]:
     if unknown:
         raise MCPConfigurationError("Le catalogue MCP contient des clés non autorisées.")
     for key, spec in servers.items():
-        if not isinstance(spec, dict) or not (spec.get("url") or spec.get("command")):
-            raise MCPConfigurationError(f"Configuration MCP invalide pour {key}.")
-        if spec.get("url") and not str(spec["url"]).startswith("https://"):
+        if not isinstance(spec, dict) or not isinstance(spec.get("url"), str):
+            raise MCPConfigurationError(f"Le serveur MCP {key} doit utiliser un endpoint HTTPS distant.")
+        parsed_url = urlsplit(spec["url"])
+        if parsed_url.scheme != "https" or not parsed_url.hostname:
             raise MCPConfigurationError(f"Le serveur MCP distant {key} doit utiliser HTTPS.")
-        if spec.get("command") and not isinstance(spec.get("args", []), list):
-            raise MCPConfigurationError(f"Arguments stdio invalides pour {key}.")
+        if parsed_url.username or parsed_url.password or parsed_url.query or parsed_url.fragment:
+            raise MCPConfigurationError(f"URL MCP invalide pour {key}; aucun secret, paramètre ou fragment ne doit figurer dans l'URL.")
+        hostname = parsed_url.hostname.lower()
+        if hostname in {"localhost", "localhost.localdomain"} or hostname.endswith((".local", ".internal")):
+            raise MCPConfigurationError(f"Le serveur MCP {key} doit utiliser un hôte public.")
+        try:
+            address = ipaddress.ip_address(hostname)
+        except ValueError:
+            address = None
+        if address is not None and (not address.is_global):
+            raise MCPConfigurationError(f"Le serveur MCP {key} ne peut pas cibler une adresse IP privée ou réservée.")
+        if set(spec) - {"url", "transport"}:
+            # No shared bearer tokens, headers, inherited process environment or
+            # arbitrary stdio commands: tenant credentials are not yet wired.
+            raise MCPConfigurationError(f"Options non prises en charge pour le serveur MCP distant {key}.")
     return servers
 
 
+def _tool_is_read_only(tool: Any) -> bool:
+    metadata = getattr(tool, "metadata", None) or {}
+    mcp_metadata = metadata.get("mcp", {}) if isinstance(metadata, dict) else {}
+    tool_metadata = mcp_metadata.get("tool", {}) if isinstance(mcp_metadata, dict) else {}
+    annotations = tool_metadata.get("annotations", {}) if isinstance(tool_metadata, dict) else {}
+    # Missing annotations are not treated as safe. Writes remain disabled until
+    # the durable approval phase is wired into tool execution.
+    return isinstance(annotations, dict) and annotations.get("read_only_hint") is True and annotations.get("destructive_hint") is not True
+
+
 @asynccontextmanager
-async def open_mcp_tools(allowed_server_keys: list[str]) -> AsyncIterator[list[Any]]:
-    """Expose uniquement les outils des serveurs autorisés et effectivement configurés."""
-    requested = set(allowed_server_keys)
-    if not requested:
+async def open_mcp_tools(
+    allowed_server_keys: list[str],
+    allowed_tool_names: list[str],
+) -> AsyncIterator[list[Any]]:
+    """Connect only requested servers and expose exact, explicitly allowed read tools."""
+    declared_servers = set(allowed_server_keys)
+    tool_allowlist = set(allowed_tool_names)
+    if not declared_servers:
+        if tool_allowlist:
+            raise MCPConfigurationError("Une liste d'outils MCP exige au moins un serveur autorisé.")
         yield []
         return
-    if requested - MCP_SERVER_KEYS:
+    if declared_servers - MCP_SERVER_KEYS:
         raise MCPConfigurationError("L'agent demande un serveur MCP absent de la politique.")
+    if not tool_allowlist:
+        yield []
+        return
+    if any(not any(name.startswith(f"{server}_") for server in declared_servers) for name in tool_allowlist):
+        raise MCPConfigurationError("La liste d'outils contient un outil qui ne correspond pas aux serveurs autorisés.")
+    # Connect only servers that contribute at least one explicitly allowed tool.
+    requested = {
+        server for server in declared_servers
+        if any(name.startswith(f"{server}_") for name in tool_allowlist)
+    }
     catalog = configured_mcp_servers()
     missing = requested - set(catalog)
     if missing:
-        # Fail closed: never silently provide a partially privileged agent.
         raise MCPConfigurationError(f"Serveurs MCP non configurés : {', '.join(sorted(missing))}.")
     try:
         from langchain.mcp import MCPAdapter
@@ -61,4 +145,13 @@ async def open_mcp_tools(allowed_server_keys: list[str]) -> AsyncIterator[list[A
 
     config = {"mcpServers": {key: catalog[key] for key in sorted(requested)}}
     async with MCPAdapter(config) as adapter:
-        yield await adapter.list_tools()
+        discovered = await adapter.list_tools()
+        discovered_by_name = {tool.name: tool for tool in discovered}
+        unknown = tool_allowlist - set(discovered_by_name)
+        if unknown:
+            raise MCPConfigurationError("Un ou plusieurs outils autorisés ne sont pas exposés par les serveurs configurés.")
+        selected = [discovered_by_name[name] for name in sorted(tool_allowlist)]
+        unsafe = [tool.name for tool in selected if not _tool_is_read_only(tool)]
+        if unsafe:
+            raise MCPConfigurationError("Un outil demandé n'est pas explicitement déclaré en lecture seule.")
+        yield selected

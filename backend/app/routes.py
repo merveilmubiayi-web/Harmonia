@@ -9,6 +9,7 @@ from fastapi.responses import RedirectResponse
 
 from app.access import require_capability
 from app.agents.base import LLMClient
+from app.agents.mcp import catalog_snapshot as mcp_catalog_snapshot
 from app.agents.llm import ModelCatalogUnavailable, get_llm, get_selected_llm, list_available_models
 from app.audit import list_events
 from app.auth import AuthUser, get_current_user
@@ -698,6 +699,27 @@ def list_registered_agents(
         require_capability(conn, user, organization_id, Capability.AGENTS_MANAGE)
     return agent_registry_service.list_agents(conn, organization_id, include_inactive=include_inactive)
 
+
+
+@router.get("/organizations/{organization_id}/agents/mcp/catalog")
+def list_mcp_catalog(
+    organization_id: UUID,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    """Expose the deployment-managed MCP catalog without endpoints or credentials."""
+    require_capability(conn, user, organization_id, Capability.MISSION_READ)
+    servers = mcp_catalog_snapshot()
+    return {
+        "servers": servers,
+        "execution_policy": {
+            "tool_allowlist_required": True,
+            "read_only_tools_only": True,
+            "write_actions_enabled": False,
+            "server_configuration": "deployment_managed",
+            "tenant_supplied_endpoints": False,
+        },
+    }
 
 
 @router.get("/organizations/{organization_id}/agents/{agent_key}")

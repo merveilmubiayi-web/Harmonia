@@ -95,6 +95,29 @@ def _validate(payload: dict[str, Any], *, creating: bool) -> dict[str, Any]:
             or any(not isinstance(word, str) or not 2 <= len(word.strip()) <= 60 for word in routing_keywords)
         ):
             raise HTTPException(422, "config.routing_keywords doit être une liste de mots-clés courts.")
+        allowed_mcp_tools = config.get("allowed_mcp_tools")
+        if allowed_mcp_tools is not None:
+            if (
+                not isinstance(allowed_mcp_tools, list)
+                or len(allowed_mcp_tools) > 100
+                or any(
+                    not isinstance(name, str)
+                    or not re.fullmatch(r"[a-z][a-z0-9_]{1,127}", name)
+                    for name in allowed_mcp_tools
+                )
+            ):
+                raise HTTPException(422, "config.allowed_mcp_tools doit être une liste de noms d'outils MCP valides.")
+            configured_servers = set(data.get("allowed_mcp_servers", []))
+            if (creating and allowed_mcp_tools and not configured_servers) or (
+                configured_servers
+                and any(not any(name.startswith(f"{server}_") for server in configured_servers) for name in allowed_mcp_tools)
+            ):
+                raise HTTPException(422, "Chaque outil MCP autorisé doit appartenir à un serveur présent dans allowed_mcp_servers.")
+            if allowed_mcp_tools and config.get("allow_mcp_data_egress") is not True:
+                raise HTTPException(422, "L'utilisation MCP exige l'activation explicite de config.allow_mcp_data_egress.")
+            config["allowed_mcp_tools"] = sorted(set(allowed_mcp_tools))
+        if "allow_mcp_data_egress" in config and not isinstance(config["allow_mcp_data_egress"], bool):
+            raise HTTPException(422, "config.allow_mcp_data_egress doit être booléen.")
     allowed = {
         "agent_key", "name", "supervisor_description", "system_prompt",
         "rag_collection_id", "allowed_mcp_servers", "requires_human_approval",
