@@ -272,15 +272,33 @@ def _is_entity_analysis_request(message: str) -> bool:
         return False
     if not re.search(r"\b(?:analyse|analyser|audite|auditer|etudie|etudier|evalue|evaluer|examine|examiner)\b", normalized):
         return False
-    if re.search(r"\b(?:donnees|chiffres|statistiques|kpi|tableau|budget|calcul|formule|dataset)\b", normalized):
+    if re.search(
+        r"\b(?:donnees|chiffres|statistiques|kpi|tableau|budget|calcul|formule|dataset|"
+        r"contrat|juridique|juridiquement|droit|loi|clause|vulnerabilite|securite|cybersecurite|"
+        r"pentest|authentification|injection)\b",
+        normalized,
+    ):
         return False
-    named_entity = re.search(
-        r"\b(?:analyse|analyser|audite|auditer|etudie|etudier|evalue|evaluer|examine|examiner)\b\s+"
-        r"(?:(?:de|du|la|le|les|l|ce|cette|cet|mon|ma|mes|des)\s+)?[a-z0-9][\w.-]*",
+    proper_name = re.search(
+        r"(?i:\b(?:analyse|analyser|audite|auditer|etudie|etudier|evalue|evaluer|examine|examiner)\s+"
+        r"(?:de\s+|du\s+|la\s+|le\s+|les\s+)?)[A-ZÀ-ÖØ-Þ][\wÀ-ÿ.-]+",
+        message,
+    )
+    subject_match = re.search(
+        r"\b(?:analyse|analyser|audite|auditer|etudie|etudier|evalue|evaluer|examine|examiner)\b\s+(.+)",
         normalized,
     )
+    subject_tokens = subject_match.group(1).split() if subject_match else []
+    while subject_tokens and subject_tokens[0] in {"de", "du", "la", "le", "les", "l", "ce", "cette", "cet", "mon", "ma", "mes", "des", "ces"}:
+        subject_tokens.pop(0)
+    generic_subjects = {
+        "contrat", "clauses", "vulnerabilites", "securite", "site", "document",
+        "fichier", "projet", "code", "donnees", "chiffres", "budget", "tableau",
+        "rapport", "texte", "article", "fonctionnalite", "application",
+    }
+    multiword_entity = len(subject_tokens) >= 2 and subject_tokens[0] not in generic_subjects
     explicit_company = bool(re.search(r"\b(?:entreprise|societe|organisation|concurrent|marque|entrepreneur)\b", normalized))
-    return bool(named_entity or explicit_company)
+    return bool(proper_name or multiword_entity or explicit_company)
 
 
 def build_plan(
