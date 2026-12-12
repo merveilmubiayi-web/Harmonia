@@ -49,7 +49,7 @@ def test_tenant_server_returns_none_when_no_oauth_provider_is_supported(monkeypa
     fake = FakeFastMCP("unused")
     monkeypatch.setitem(sys.modules, "fastmcp", SimpleNamespace(FastMCP=lambda name: fake))
     assert mcp_connectors.build_tenant_mcp_server(
-        ["stripe", "tavily"],
+        ["stripe", "linkedin"],
         actor=SimpleNamespace(id=uuid4(), email="member@example.test"),
         organization_id=uuid4(),
     ) is None
