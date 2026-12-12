@@ -103,7 +103,9 @@ def process_claimed_job(conn, job: dict, worker_id: str, llm=None) -> None:
             """,
             (job["organization_id"], conversation_id, result["message"]),
         )
-        conn.commit()
+    # Keep the assistant message and queue acknowledgement in the same transaction.
+    # If the worker crashes before commit, both roll back and the retry cannot duplicate
+    # the final assistant message.
     if not mission_queue.complete_job(conn, job["id"], worker_id, job["lease_generation"]):
         raise RuntimeError("Le bail du job a changé pendant l'exécution ; résultat non validé.")
 
