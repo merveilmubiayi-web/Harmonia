@@ -61,3 +61,5 @@ def test_natural_language_creation_requests_are_missions_but_explanations_are_no
     assert conversations._is_mission_request("Can you build a website?") is True
     assert conversations._is_mission_request("Comment créer un site web ?") is False
     assert conversations._is_mission_request("Peux-tu me dire comment créer un site ?") is False
+    assert conversations._is_mission_request("Est-ce qu'il peut créer un site web ?") is False
+    assert conversations._is_mission_request("Peux-tu créer un site web ?") is True
