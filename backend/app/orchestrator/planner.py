@@ -170,12 +170,16 @@ def _registry_keyword_candidates(message: str, registry_agents: list[dict]) -> l
     Descriptions are for semantic LLM routing; they are too broad for deterministic
     matching. If more than one specialist matches, leave the choice to the Supervisor.
     """
-    def tokens(value: str) -> set[str]:
+    def normalized_text(value: str) -> str:
         decomposed = unicodedata.normalize("NFKD", value.casefold())
         ascii_text = "".join(char for char in decomposed if not unicodedata.combining(char))
-        return {word for word in re.sub(r"[^a-z0-9_ ]", " ", ascii_text).split() if len(word) >= 2}
+        return re.sub(r"[^a-z0-9_ ]", " ", ascii_text)
 
-    words = tokens(message)
+    def tokens(value: str) -> set[str]:
+        return {word for word in normalized_text(value).split() if len(word) >= 2}
+
+    normalized = normalized_text(message)
+    words = set(normalized.split())
     matches: list[dict] = []
     for agent in registry_agents:
         if not agent.get("is_active", True) or agent.get("execution_mode", "react") != "react":
@@ -185,7 +189,7 @@ def _registry_keyword_candidates(message: str, registry_agents: list[dict]) -> l
         keyword_tokens = set().union(*(tokens(item) for item in keywords if isinstance(item, str)))
         explicit_hits = words & keyword_tokens
         agent_key = str(agent.get("agent_key", "")).casefold()
-        exact_key = agent_key in " ".join(sorted(words))
+        exact_key = agent_key in normalized
         if explicit_hits or exact_key:
             matches.append(agent)
     return matches
