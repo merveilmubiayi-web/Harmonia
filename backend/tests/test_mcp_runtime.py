@@ -1,0 +1,135 @@
+import json
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+
+import pytest
+
+from app.agents import mcp
+
+
+def test_catalog_covers_every_registered_server():
+    from app.services.agent_registry import MCP_SERVER_KEYS
+
+    assert {item["key"] for item in mcp.catalog_snapshot()} == set(MCP_SERVER_KEYS)
+
+
+def test_server_configuration_is_empty_when_no_deployment_catalog(monkeypatch):
+    monkeypatch.setattr(mcp, "get_settings", lambda: SimpleNamespace(mcp_servers_json=None))
+    assert mcp.configured_mcp_servers() == {}
+
+
+@pytest.mark.parametrize("raw", ["{", "[]", '{"servers": {}}'])
+def test_invalid_server_catalog_fails_closed(monkeypatch, raw):
+    monkeypatch.setattr(mcp, "get_settings", lambda: SimpleNamespace(mcp_servers_json=raw))
+    with pytest.raises(mcp.MCPConfigurationError):
+        mcp.configured_mcp_servers()
+
+
+def test_unknown_server_is_rejected(monkeypatch):
+    monkeypatch.setattr(
+        mcp, "get_settings",
+        lambda: SimpleNamespace(mcp_servers_json=json.dumps({"mcpServers": {"unknown": {"url": "https://example.com/mcp"}}})),
+    )
+    with pytest.raises(mcp.MCPConfigurationError, match="clés non autorisées"):
+        mcp.configured_mcp_servers()
+
+
+@pytest.mark.parametrize("url", ["http://example.com/mcp", "https://user:secret@example.com/mcp"])
+def test_remote_server_must_use_safe_https_url(monkeypatch, url):
+    monkeypatch.setattr(
+        mcp, "get_settings",
+        lambda: SimpleNamespace(mcp_servers_json=json.dumps({"mcpServers": {"github": {"url": url}}})),
+    )
+    with pytest.raises(mcp.MCPConfigurationError):
+        mcp.configured_mcp_servers()
+
+
+def test_stdio_server_arguments_must_be_strings(monkeypatch):
+    monkeypatch.setattr(
+        mcp, "get_settings",
+        lambda: SimpleNamespace(mcp_servers_json=json.dumps({"mcpServers": {"github": {"command": "python", "args": [1]}}})),
+    )
+    with pytest.raises(mcp.MCPConfigurationError):
+        mcp.configured_mcp_servers()
+
+
+def test_tool_must_have_explicit_read_only_annotation():
+    read_tool = SimpleNamespace(metadata={"mcp": {"tool": {"annotations": {"readOnlyHint": True}}}})
+    write_tool = SimpleNamespace(metadata={"mcp": {"tool": {"annotations": {"readOnlyHint": False}}}})
+    unknown_tool = SimpleNamespace(metadata={})
+    destructive_tool = SimpleNamespace(metadata={"mcp": {"tool": {"annotations": {"readOnlyHint": True, "destructiveHint": True}}}})
+    assert mcp._tool_is_read_only(read_tool)
+    assert not mcp._tool_is_read_only(write_tool)
+    assert not mcp._tool_is_read_only(unknown_tool)
+    assert not mcp._tool_is_read_only(destructive_tool)
+
+
+@pytest.mark.asyncio
+async def test_open_mcp_tools_returns_empty_without_explicit_tool_allowlist():
+    async with mcp.open_mcp_tools(["github"], []) as tools:
+        assert tools == []
+
+
+@pytest.mark.asyncio
+async def test_open_mcp_tools_rejects_tool_from_unapproved_server():
+    with pytest.raises(mcp.MCPConfigurationError, match="ne correspond pas"):
+        async with mcp.open_mcp_tools(["github"], ["slack_search_messages"]):
+            pass
+
+
+@pytest.mark.asyncio
+async def test_open_mcp_tools_discovers_and_exposes_only_exact_read_tools(monkeypatch):
+    class FakeTool:
+        def __init__(self, name, readonly):
+            self.name = name
+            self.description = "Test tool"
+            self.args_schema = {"type": "object", "properties": {}}
+            self.metadata = {"mcp": {"tool": {"annotations": {"readOnlyHint": readonly}}}}
+
+    class FakeAdapter:
+        def __init__(self, config):
+            self.config = config
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def list_tools(self):
+            return [FakeTool("github_search_code", True), FakeTool("github_delete_repo", False)]
+
+    monkeypatch.setattr(mcp, "configured_mcp_servers", lambda: {"github": {"url": "https://example.com/mcp"}})
+    monkeypatch.setattr("langchain.mcp.MCPAdapter", FakeAdapter)
+
+    async with mcp.open_mcp_tools(["github"], ["github_search_code"]) as tools:
+        assert [tool.name for tool in tools] == ["github_search_code"]
+
+
+@pytest.mark.asyncio
+async def test_open_mcp_tools_rejects_unknown_or_write_tool(monkeypatch):
+    class FakeTool:
+        name = "github_delete_repo"
+        description = "Delete repository"
+        args_schema = {"type": "object", "properties": {}}
+        metadata = {"mcp": {"tool": {"annotations": {"readOnlyHint": False, "destructiveHint": True}}}}
+
+    class FakeAdapter:
+        def __init__(self, config):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def list_tools(self):
+            return [FakeTool()]
+
+    monkeypatch.setattr(mcp, "configured_mcp_servers", lambda: {"github": {"url": "https://example.com/mcp"}})
+    monkeypatch.setattr("langchain.mcp.MCPAdapter", FakeAdapter)
+
+    with pytest.raises(mcp.MCPConfigurationError, match="lecture seule"):
+        async with mcp.open_mcp_tools(["github"], ["github_delete_repo"]):
+            pass
