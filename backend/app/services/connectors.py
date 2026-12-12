@@ -228,6 +228,37 @@ def connect_api_key(
     secret = api_key.strip()
     if len(secret) < 8:
         raise HTTPException(status_code=422, detail="Clé API invalide")
+    if provider == "jira":
+        try:
+            details = json.loads(secret)
+        except (TypeError, json.JSONDecodeError):
+            raise HTTPException(status_code=422, detail="Jira exige l’URL du site Atlassian, l’e-mail du compte et un jeton API.") from None
+        site_url = str(details.get("site_url") or "").strip().rstrip("/")
+        email = str(details.get("email") or "").strip()
+        api_token = str(details.get("api_token") or "").strip()
+        parsed = urlsplit(site_url)
+        hostname = (parsed.hostname or "").lower()
+        if (
+            parsed.scheme != "https"
+            or not hostname.endswith(".atlassian.net")
+            or parsed.username or parsed.password or parsed.query or parsed.fragment
+            or parsed.path not in {"", "/"}
+            or not email or "@" not in email or len(email) > 254
+            or len(api_token) < 8
+        ):
+            raise HTTPException(status_code=422, detail="Configuration Jira invalide. Utilisez un site HTTPS *.atlassian.net, un e-mail et un jeton API.")
+        secret = json.dumps({"site_url": site_url, "email": email, "api_token": api_token}, separators=(",", ":"))
+        account_label = site_url
+    elif provider == "ayrshare":
+        try:
+            details = json.loads(secret)
+        except (TypeError, json.JSONDecodeError):
+            raise HTTPException(status_code=422, detail="Ayrshare exige une clé API valide.") from None
+        primary_key = str(details.get("api_key") or "").strip()
+        profile_key = str(details.get("profile_key") or "").strip()
+        if len(primary_key) < 8 or len(profile_key) > 512:
+            raise HTTPException(status_code=422, detail="Identifiants Ayrshare invalides.")
+        secret = json.dumps({"api_key": primary_key, "profile_key": profile_key or None}, separators=(",", ":"))
     if get_active_membership(conn, actor.id, organization_id) is None:
         raise HTTPException(status_code=404, detail="Organisation introuvable")
     if scope == "organization":
