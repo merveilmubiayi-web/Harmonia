@@ -362,10 +362,10 @@ export const api = {
       `/organizations/${orgId}/connectors/${provider}/oauth/start?scope=${scope}`,
       { method: "POST" }
     ),
-  connectConnectorApiKey: (orgId: string, provider: string, apiKey: string, scope: "organization" | "personal") =>
+  connectConnectorApiKey: (orgId: string, provider: string, apiKey: string, scope: "organization" | "personal", accountLabel?: string) =>
     authedFetch<{ id: string; provider: string; scope: string; status: string; account_label: string | null }>(`/organizations/${orgId}/connectors/${provider}/api-key`, {
       method: "POST",
-      body: JSON.stringify({ api_key: apiKey, scope }),
+      body: JSON.stringify({ api_key: apiKey, scope, account_label: accountLabel || null }),
     }),
   listRegisteredAgents: (orgId: string) =>
     authedFetch<Array<{ agent_key: string; name: string; allowed_mcp_servers: string[]; config: Record<string, unknown>; requires_human_approval: boolean }>>(`/organizations/${orgId}/agents`),

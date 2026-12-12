@@ -17,7 +17,7 @@ class BillingCheckoutRequest(BaseModel):
 
 
 class ApiKeyConnectorRequest(BaseModel):
-    api_key: str = Field(min_length=8, max_length=4096)
+    api_key: str = Field(min_length=8, max_length=6000)
     scope: Literal["organization", "personal"] = "organization"
     account_label: str | None = Field(default=None, max_length=160)
 

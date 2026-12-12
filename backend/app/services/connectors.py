@@ -6,7 +6,7 @@ import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 from uuid import UUID
 
 import httpx
@@ -155,6 +155,8 @@ CONNECTORS = (
     {"provider": "paystack", "name": "Paystack", "category": "payments", "actions": ["search", "read"]},
     {"provider": "hunter", "name": "Hunter", "category": "sales", "actions": ["search", "read"]},
     {"provider": "resend", "name": "Resend", "category": "communication", "actions": ["search", "read"]},
+    {"provider": "jira", "name": "Jira", "category": "project_management", "actions": ["search", "read"]},
+    {"provider": "ayrshare", "name": "Ayrshare", "category": "social_media", "actions": ["profile"]},
 )
 
 
@@ -195,6 +197,10 @@ def list_catalog() -> list[dict[str, Any]]:
             auth_type = "oauth"
         if provider == "linkedin":
             setup_note = f"Profil OpenID Connect uniquement. Callback : {_redirect_uri('linkedin')}. Configurez LINKEDIN_CLIENT_ID et LINKEDIN_CLIENT_SECRET dans Render ; les offres sont recherchées via le Web public."
+        if provider == "jira":
+            setup_note = "Site Atlassian Cloud HTTPS (*.atlassian.net), e-mail du compte et jeton API Jira. Lecture seule."
+        if provider == "ayrshare":
+            setup_note = "Clé API Ayrshare et Profile Key facultative. Consultation du profil et des réseaux liés uniquement ; aucune publication."
         if provider == "github":
             setup_note = (f"Accès aux dépôts GitHub. Lecture, modification et commit sur la branche par défaut après confirmation humaine dans l’atelier ; workflows et fichiers secrets exclus. Callback : {_redirect_uri('github')}. "
                           "Configurez GITHUB_CLIENT_ID et GITHUB_CLIENT_SECRET dans Render. "
@@ -206,7 +212,7 @@ def list_catalog() -> list[dict[str, Any]]:
 
 
 
-API_KEY_MCP_PROVIDERS = frozenset({"tavily", "firecrawl", "serper", "apollo", "linear", "stripe", "flutterwave", "paystack", "hunter", "resend"})
+API_KEY_MCP_PROVIDERS = frozenset({"tavily", "firecrawl", "serper", "apollo", "linear", "stripe", "flutterwave", "paystack", "hunter", "resend", "jira", "ayrshare"})
 
 
 def connect_api_key(
@@ -226,6 +232,42 @@ def connect_api_key(
     secret = api_key.strip()
     if len(secret) < 8:
         raise HTTPException(status_code=422, detail="Clé API invalide")
+    if provider == "jira":
+        try:
+            details = json.loads(secret)
+        except (TypeError, json.JSONDecodeError):
+            raise HTTPException(status_code=422, detail="Jira exige l’URL du site Atlassian, l’e-mail du compte et un jeton API.") from None
+        if not isinstance(details, dict):
+            raise HTTPException(status_code=422, detail="Configuration Jira invalide.")
+        site_url = str(details.get("site_url") or "").strip().rstrip("/")
+        email = str(details.get("email") or "").strip()
+        api_token = str(details.get("api_token") or "").strip()
+        parsed = urlsplit(site_url)
+        hostname = (parsed.hostname or "").lower()
+        if (
+            parsed.scheme != "https"
+            or not hostname.endswith(".atlassian.net")
+            or parsed.netloc.lower() != hostname
+            or parsed.username or parsed.password or parsed.query or parsed.fragment
+            or parsed.path not in {"", "/"}
+            or not email or "@" not in email or len(email) > 254
+            or len(api_token) < 8
+        ):
+            raise HTTPException(status_code=422, detail="Configuration Jira invalide. Utilisez un site HTTPS *.atlassian.net, un e-mail et un jeton API.")
+        secret = json.dumps({"site_url": site_url, "email": email, "api_token": api_token}, separators=(",", ":"))
+        account_label = site_url
+    elif provider == "ayrshare":
+        try:
+            details = json.loads(secret)
+        except (TypeError, json.JSONDecodeError):
+            raise HTTPException(status_code=422, detail="Ayrshare exige une clé API valide.") from None
+        if not isinstance(details, dict):
+            raise HTTPException(status_code=422, detail="Identifiants Ayrshare invalides.")
+        primary_key = str(details.get("api_key") or "").strip()
+        profile_key = str(details.get("profile_key") or "").strip()
+        if len(primary_key) < 8 or len(profile_key) > 512:
+            raise HTTPException(status_code=422, detail="Identifiants Ayrshare invalides.")
+        secret = json.dumps({"api_key": primary_key, "profile_key": profile_key or None}, separators=(",", ":"))
     if get_active_membership(conn, actor.id, organization_id) is None:
         raise HTTPException(status_code=404, detail="Organisation introuvable")
     if scope == "organization":
@@ -844,10 +886,59 @@ def write_github_repository_file(
 
 def _provider_search(provider: str, token: str, query: str) -> list[dict]:
     """Read-only provider tools. Never expose raw access tokens to agents or logs."""
-    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
     q = query.strip()[:300]
     if not q:
         return []
+    if provider == "jira":
+        try:
+            details = json.loads(token)
+            site_url = details["site_url"]
+            email = details["email"]
+            api_token = details["api_token"]
+        except (ValueError, KeyError, TypeError):
+            return []
+        parsed = urlsplit(site_url)
+        if parsed.scheme != "https" or not (parsed.hostname or "").lower().endswith(".atlassian.net"):
+            return []
+        escaped = q.replace("\\", "\\\\").replace('"', '\\"')
+        jql = f'text ~ "{escaped}" ORDER BY updated DESC'
+        with httpx.Client(timeout=18, auth=(email, api_token), headers={"Accept": "application/json"}) as jira_client:
+            data = jira_client.get(
+                f"{site_url}/rest/api/3/search/jql",
+                params={"jql": jql, "maxResults": 5, "fields": "summary,status,project,updated"},
+            )
+            data.raise_for_status()
+            issues = data.json().get("issues", [])
+            return [{
+                "title": f"{item.get('key', '')} {(item.get('fields') or {}).get('summary', 'Issue')}".strip(),
+                "url": f"{site_url}/browse/{item.get('key')}" if item.get("key") else None,
+                "excerpt": str(((item.get("fields") or {}).get("status") or {}).get("name") or "")[:1200],
+            } for item in issues[:5]]
+    if provider == "ayrshare":
+        try:
+            details = json.loads(token)
+            primary_key = details["api_key"]
+            profile_key = details.get("profile_key")
+        except (ValueError, KeyError, TypeError):
+            return []
+        ayrshare_headers = {"Authorization": f"Bearer {primary_key}", "Accept": "application/json"}
+        if profile_key:
+            ayrshare_headers["Profile-Key"] = profile_key
+        with httpx.Client(timeout=18, headers=ayrshare_headers) as ayrshare_client:
+            data = ayrshare_client.get("https://api.ayrshare.com/api/user")
+            data.raise_for_status()
+            payload = data.json() or {}
+            platforms = payload.get("activeSocialAccounts") or payload.get("activeSocialNetworks") or []
+            if isinstance(platforms, dict):
+                platforms = [name for name, active in platforms.items() if active]
+            if not isinstance(platforms, list):
+                platforms = []
+            return [{
+                "title": "Profil social Ayrshare",
+                "url": None,
+                "excerpt": "Réseaux connectés : " + ", ".join(str(item) for item in platforms[:20]),
+            }]
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
     with httpx.Client(timeout=18, headers=headers) as client:
         if provider == "stripe":
             data = client.get("https://api.stripe.com/v1/customers/search", params={"query": q, "limit": 5})

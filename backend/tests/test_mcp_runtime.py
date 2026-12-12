@@ -168,6 +168,10 @@ def test_catalog_reports_tenant_oauth_readiness_without_exposing_credentials(mon
     assert items["github"]["tenant_connection_required"] is True
     assert items["linkedin"]["readiness"] == "tenant_oauth_ready"
     assert items["linkedin"]["available_tools"] == ["linkedin_profile"]
+    assert items["jira"]["readiness"] == "tenant_api_key_ready"
+    assert items["jira"]["available_tools"] == ["jira_search"]
+    assert items["ayrshare"]["readiness"] == "tenant_api_key_ready"
+    assert items["ayrshare"]["available_tools"] == ["ayrshare_profile"]
     assert items["slack"]["readiness"] == "oauth_application_setup_required"
     assert items["stripe"]["readiness"] == "tenant_api_key_ready"
     assert items["stripe"]["available_tools"] == ["stripe_search"]
