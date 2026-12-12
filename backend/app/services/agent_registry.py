@@ -19,7 +19,6 @@ MCP_SERVER_KEYS = frozenset({
     "linear", "jira", "slack", "postgres_readonly", "e2b",
     "google_drive", "gmail", "google_calendar", "github",
 })
-WORKFLOW_KEYS = frozenset({"tech_team", "legal_compliance_team"})
 SENSITIVE_MCP_SERVERS = frozenset({"stripe", "flutterwave", "paystack", "resend", "gmail", "google_calendar", "hubspot", "linkedin", "ayrshare"})
 
 
