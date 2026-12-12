@@ -6,7 +6,7 @@ import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 from uuid import UUID
 
 import httpx
@@ -155,6 +155,8 @@ CONNECTORS = (
     {"provider": "paystack", "name": "Paystack", "category": "payments", "actions": ["search", "read"]},
     {"provider": "hunter", "name": "Hunter", "category": "sales", "actions": ["search", "read"]},
     {"provider": "resend", "name": "Resend", "category": "communication", "actions": ["search", "read"]},
+    {"provider": "jira", "name": "Jira", "category": "project_management", "actions": ["search", "read"]},
+    {"provider": "ayrshare", "name": "Ayrshare", "category": "social_media", "actions": ["profile"]},
 )
 
 
@@ -206,7 +208,7 @@ def list_catalog() -> list[dict[str, Any]]:
 
 
 
-API_KEY_MCP_PROVIDERS = frozenset({"tavily", "firecrawl", "serper", "apollo", "linear", "stripe", "flutterwave", "paystack", "hunter", "resend"})
+API_KEY_MCP_PROVIDERS = frozenset({"tavily", "firecrawl", "serper", "apollo", "linear", "stripe", "flutterwave", "paystack", "hunter", "resend", "jira", "ayrshare"})
 
 
 def connect_api_key(
