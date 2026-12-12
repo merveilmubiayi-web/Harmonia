@@ -65,6 +65,11 @@ const CONNECTOR_LOGOS: Record<string, string> = {
   hubspot: "hubspot",
   github: "github",
   linkedin: "linkedin",
+  tavily: "tavily",
+  firecrawl: "firecrawl",
+  serper: "google",
+  apollo: "apollo",
+  linear: "linear",
 };
 
 function OAuthConnectorsSection({ org }: { org: Organization }) {
