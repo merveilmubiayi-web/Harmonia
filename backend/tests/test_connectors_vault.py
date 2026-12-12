@@ -101,3 +101,40 @@ def test_connector_catalog_exposes_api_key_auth_modes(monkeypatch):
         assert items[provider]["configured"] is True
         assert items[provider]["scopes"] == ["api_key", "read"]
     assert items["google_drive"]["auth_type"] == "oauth"
+
+@pytest.mark.parametrize(
+    ("provider", "payload"),
+    [
+        ("stripe", {"data": [{"id": "cus_test", "name": "Ada", "email": "ada@example.test"}]}),
+        ("flutterwave", {"data": {"id": 123, "status": "successful", "amount": 20, "currency": "USD", "tx_ref": "tx-test"}}),
+        ("paystack", {"data": {"id": 456, "status": "success", "amount": 2000, "currency": "NGN", "reference": "ref-test"}}),
+        ("hunter", {"data": {"emails": [{"value": "ada@example.test", "first_name": "Ada", "last_name": "Lovelace", "position": "Engineer"}]}}),
+        ("resend", {"id": "email_test", "from": "a@example.test", "to": ["b@example.test"], "subject": "Hello", "last_event": "delivered"}),
+    ],
+)
+def test_read_only_financial_and_sales_provider_adapters(monkeypatch, provider, payload):
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return payload
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            self.headers = kwargs.get("headers", {})
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, *args, **kwargs):
+            return FakeResponse()
+
+    monkeypatch.setattr(connectors.httpx, "Client", FakeClient)
+    results = connectors._provider_search(provider, "tenant-secret-test", "search-term")
+    assert len(results) == 1
+    assert results[0]["title"]
+    assert "tenant-secret-test" not in repr(results)
