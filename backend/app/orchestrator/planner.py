@@ -174,10 +174,11 @@ def _registry_keyword_plan(message: str, registry_agents: list[dict]) -> list[Pl
         config = agent.get("config") or {}
         keywords = config.get("routing_keywords", []) if isinstance(config, dict) else []
         normalized_keywords = {
-            re.sub(r"[^a-z0-9_ ]", " ", str(item).casefold()).strip()
+            token
             for item in keywords if isinstance(item, str)
+            for token in re.sub(r"[^a-z0-9_ ]", " ", item.casefold()).split()
+            if len(token) >= 2
         }
-        normalized_keywords = {item for item in normalized_keywords if len(item) >= 2}
         searchable = " ".join([
             str(agent.get("name", "")),
             str(agent.get("supervisor_description", "")),
