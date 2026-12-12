@@ -106,7 +106,7 @@ def test_factory_runs_explicit_mcp_tools_for_dynamic_specialist(monkeypatch):
     monkeypatch.setattr(factory, "open_mcp_tools", fake_open_mcp_tools)
     config = configured_agent(
         allowed_mcp_servers=["github"],
-        config={"allowed_mcp_tools": ["github_search_code"]},
+        config={"allowed_mcp_tools": ["github_search_code"], "allow_mcp_data_egress": True},
     )
     result = SpecialistAgentFactory(ToolLLM({})).run(
         config,
