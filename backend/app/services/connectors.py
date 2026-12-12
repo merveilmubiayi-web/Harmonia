@@ -192,7 +192,28 @@ def list_catalog() -> list[dict[str, Any]]:
                           "Autorisations demandées : read:user, read:org, repo et workflow. "
                           "Le scope repo donne un accès étendu aux dépôts privés et publics du compte ; "
                           "une GitHub App à permissions limitées par dépôt sera préférable avant ouverture à grande échelle.")
-        catalog.append(dict(item, scopes=OAUTH[item["provider"]]["scopes"], configured=configured, setup_note=setup_note))
+        catalog.append(dict(
+            item,
+            scopes=OAUTH[item["provider"]]["scopes"],
+            configured=configured,
+            setup_note=setup_note,
+            auth_type="oauth",
+        ))
+    for provider, item in API_KEY_CONNECTORS.items():
+        catalog.append(dict(
+            provider=provider,
+            name=item["name"],
+            category=item["category"],
+            actions=item["actions"],
+            scopes=["mcp:read"],
+            configured=True,
+            auth_type="api_key",
+            credential_fields=[
+                {"name": key, "label": label, "input_type": "password"}
+                for key, label in item["fields"].items()
+            ],
+            setup_note="Clé API chiffrée et isolée par compte ou organisation.",
+        ))
     return catalog
 
 
