@@ -66,7 +66,18 @@ class OpenAIJSONClient:
                     **({"extra_body": {"reasoning": {"effort": self._reasoning_effort}}} if self._reasoning_effort else {}),
                 )
 
-            response = await asyncio.to_thread(request)
+            def request_with_retry():
+                return retry_transient(
+                    request,
+                    retry_exceptions=(APIConnectionError, ConnectionError, TimeoutError),
+                    max_attempts=3,
+                    initial_interval=0.5,
+                    backoff=2.0,
+                )
+
+            response = await asyncio.to_thread(
+                lambda: call_with_breaker(f"llm:{self._model}:mcp", request_with_retry)
+            )
             message = response.choices[0].message
             pending = message.tool_calls or []
             if not pending:
