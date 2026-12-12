@@ -66,7 +66,10 @@ class Settings(BaseSettings):
     # Cle AES-256 de chiffrement des jetons OAuth des connecteurs (base64 URL-safe).
     # A definir dans Render ; ne jamais prefixer NEXT_PUBLIC_.
     connector_encryption_key: str | None = None
-    connector_oauth_redirect_base_url: str = "https://harmonia-api-r502.onrender.com"\n\n    # MCP server catalog: deployment-managed JSON; never editable by organization members.\n    mcp_servers_json: str | None = None
+    connector_oauth_redirect_base_url: str = "https://harmonia-api-r502.onrender.com"
+
+    # MCP server catalog: deployment-managed JSON; never editable by organization members.
+    mcp_servers_json: str | None = None
 
     google_client_id: str | None = None
     google_client_secret: str | None = None
