@@ -1,34 +1,38 @@
-"""Runtime factory for tenant-configured specialists (model-agnostic LLMClient bridge)."""
+"""Runtime factory for tenant-configured LangGraph specialist subgraphs."""
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, TypedDict
+
+from langgraph.graph import END, START, StateGraph
 
 from app.agents.base import AgentOutput, LLMClient, LLMNotConfiguredError
 from app.agents.specialists import OUTPUT_RULES
 
 
-class SpecialistAgentFactory:
-    """Instantiate a configured specialist at execution time.
+class SpecialistExecutionState(TypedDict, total=False):
+    config: dict[str, Any]
+    instruction: str
+    previous_results: list[dict]
+    original_request: str
+    output: AgentOutput
 
-    This first execution layer deliberately uses Harmonia's existing LLMClient contract.
-    It therefore honors OpenAI/OpenRouter model selection without introducing a second
-    provider stack. Tool-enabled LangGraph ReAct subgraphs are a later, separate phase.
+
+class SpecialistAgentFactory:
+    """Compile and execute a one-specialist LangGraph subgraph from persisted config.
+
+    It deliberately uses Harmonia's existing LLMClient contract so OpenAI/OpenRouter
+    selection, model ID, reasoning effort and retry policy remain consistent with ATLAS.
+    Tool nodes and MCP lifecycle are added in the following architecture phase.
     """
 
     def __init__(self, llm: LLMClient | None):
         self._llm = llm
 
-    def run(
-        self,
-        config: dict[str, Any],
-        *,
-        instruction: str,
-        previous_results: list[dict],
-        original_request: str,
-    ) -> AgentOutput:
+    def _execute(self, state: SpecialistExecutionState) -> dict[str, Any]:
         if self._llm is None:
             raise LLMNotConfiguredError("Aucun modèle IA n'est configuré côté serveur.")
+        config = state["config"]
         if not config.get("is_active", True):
             raise LookupError("Cet agent est désactivé.")
         if config.get("execution_mode", "react") != "react":
@@ -56,12 +60,37 @@ class SpecialistAgentFactory:
         )
         user = json.dumps(
             {
-                "instruction": instruction,
-                "demande_originale": original_request,
-                "resultats_precedents": previous_results,
+                "instruction": state["instruction"],
+                "demande_originale": state["original_request"],
+                "resultats_precedents": state.get("previous_results", []),
             },
             ensure_ascii=False,
             default=str,
         )
         payload = self._llm.complete_json(system=system, user=user)
-        return AgentOutput.model_validate(payload).clipped()
+        output = AgentOutput.model_validate(payload).clipped()
+        return {"output": output}
+
+    def build_graph(self):
+        """Create an isolated specialist subgraph without arbitrary dynamic code loading."""
+        graph = StateGraph(SpecialistExecutionState)
+        graph.add_node("specialist", self._execute)
+        graph.add_edge(START, "specialist")
+        graph.add_edge("specialist", END)
+        return graph.compile()
+
+    def run(
+        self,
+        config: dict[str, Any],
+        *,
+        instruction: str,
+        previous_results: list[dict],
+        original_request: str,
+    ) -> AgentOutput:
+        result = self.build_graph().invoke({
+            "config": config,
+            "instruction": instruction,
+            "previous_results": previous_results,
+            "original_request": original_request,
+        })
+        return result["output"]
