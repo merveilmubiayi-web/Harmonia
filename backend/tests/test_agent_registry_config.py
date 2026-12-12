@@ -81,7 +81,7 @@ def test_registry_rejects_workflow_key_until_subgraph_phase():
 def test_registry_accepts_explicit_tool_allowlist_only_for_allowed_servers():
     payload = valid_payload()
     payload["allowed_mcp_servers"] = ["github"]
-    payload["config"] = {"allowed_mcp_tools": ["github_search_code", "github_get_file"]}
+    payload["config"] = {"allowed_mcp_tools": ["github_search_code", "github_get_file"], "allow_mcp_data_egress": True}
     result = _validate(payload, creating=True)
     assert result["config"]["allowed_mcp_tools"] == ["github_get_file", "github_search_code"]
 
@@ -99,7 +99,7 @@ def test_registry_rejects_invalid_or_oversized_tool_allowlist():
     for tools in (["../github_search"], ["github_search\nsecret"], [f"github_tool_{i}" for i in range(101)]):
         payload = valid_payload()
         payload["allowed_mcp_servers"] = ["github"]
-        payload["config"] = {"allowed_mcp_tools": tools}
+        payload["config"] = {"allowed_mcp_tools": tools, "allow_mcp_data_egress": True}
         with pytest.raises(HTTPException) as error:
             _validate(payload, creating=True)
         assert error.value.status_code == 422
