@@ -109,20 +109,25 @@ async def open_mcp_tools(
     allowed_tool_names: list[str],
 ) -> AsyncIterator[list[Any]]:
     """Connect only requested servers and expose exact, explicitly allowed read tools."""
-    requested = set(allowed_server_keys)
+    declared_servers = set(allowed_server_keys)
     tool_allowlist = set(allowed_tool_names)
-    if not requested:
+    if not declared_servers:
         if tool_allowlist:
             raise MCPConfigurationError("Une liste d'outils MCP exige au moins un serveur autorisé.")
         yield []
         return
-    if requested - MCP_SERVER_KEYS:
+    if declared_servers - MCP_SERVER_KEYS:
         raise MCPConfigurationError("L'agent demande un serveur MCP absent de la politique.")
     if not tool_allowlist:
         yield []
         return
-    if any(not any(name.startswith(f"{server}_") for server in requested) for name in tool_allowlist):
+    if any(not any(name.startswith(f"{server}_") for server in declared_servers) for name in tool_allowlist):
         raise MCPConfigurationError("La liste d'outils contient un outil qui ne correspond pas aux serveurs autorisés.")
+    # Connect only servers that contribute at least one explicitly allowed tool.
+    requested = {
+        server for server in declared_servers
+        if any(name.startswith(f"{server}_") for name in tool_allowlist)
+    }
     catalog = configured_mcp_servers()
     missing = requested - set(catalog)
     if missing:
