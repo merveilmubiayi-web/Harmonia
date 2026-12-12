@@ -1,6 +1,7 @@
 """Runtime factory for tenant-configured LangGraph specialist subgraphs."""
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any, TypedDict
 
@@ -8,6 +9,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.agents.base import AgentOutput, LLMClient, LLMNotConfiguredError
 from app.agents.specialists import OUTPUT_RULES
+from app.agents.mcp import MCPConfigurationError, open_mcp_tools
 
 
 class SpecialistExecutionState(TypedDict, total=False):
@@ -67,7 +69,27 @@ class SpecialistAgentFactory:
             ensure_ascii=False,
             default=str,
         )
-        payload = self._llm.complete_json(system=system, user=user)
+        allowed_servers = list(config.get("allowed_mcp_servers") or [])
+        allowed_tools = list((config.get("config") or {}).get("allowed_mcp_tools") or [])
+        if allowed_servers and not allowed_tools:
+            raise MCPConfigurationError(
+                "Les serveurs MCP sont déclarés, mais aucun outil n'a été explicitement autorisé pour cet agent."
+            )
+        if allowed_tools:
+            async def run_with_mcp() -> dict[str, Any]:
+                async with open_mcp_tools(allowed_servers, allowed_tools) as tools:
+                    if not tools:
+                        raise MCPConfigurationError("Aucun outil MCP autorisé n'est disponible pour cet agent.")
+                    tool_runner = getattr(self._llm, "acomplete_json_with_tools", None)
+                    if tool_runner is None:
+                        raise MCPConfigurationError("Le fournisseur IA configuré ne prend pas en charge les appels d'outils MCP.")
+                    return await tool_runner(system=system, user=user, tools=tools)
+
+            # The mission graph currently runs synchronously in its worker. The adapter
+            # and tool calls stay in one bounded event loop scoped to this specialist run.
+            payload = asyncio.run(run_with_mcp())
+        else:
+            payload = self._llm.complete_json(system=system, user=user)
         output = AgentOutput.model_validate(payload).clipped()
         return {"output": output}
 
