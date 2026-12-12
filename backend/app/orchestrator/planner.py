@@ -78,7 +78,7 @@ TASK_TITLES = {
 
 
 class PlannedTask(BaseModel):
-    agent_key: str = Field(max_length=32)
+    agent_key: str = Field(max_length=64)
     title: str = Field(max_length=200)
     instruction: str = Field(max_length=8000)
     action: str = Field(default="read", max_length=40)
@@ -114,8 +114,9 @@ def keyword_plan(message: str) -> list[PlannedTask]:
     return tasks
 
 
-def _clean(tasks: list[PlannedTask], message: str) -> list[PlannedTask]:
-    cleaned = [t for t in tasks if t.agent_key in AGENT_SPECS and t.agent_key != "auditor"][:MAX_WORK_TASKS]
+def _clean(tasks: list[PlannedTask], message: str, allowed_agent_keys: set[str] | None = None) -> list[PlannedTask]:
+    allowed = allowed_agent_keys if allowed_agent_keys is not None else set(AGENT_SPECS)
+    cleaned = [t for t in tasks if t.agent_key in allowed and t.agent_key != "auditor"][:MAX_WORK_TASKS]
     if not cleaned:
         return []
     if any(task.agent_key == "coder" for task in cleaned) and not any(task.agent_key == "code_auditor" for task in cleaned):
@@ -134,9 +135,69 @@ def _clean(tasks: list[PlannedTask], message: str) -> list[PlannedTask]:
     return cleaned
 
 
-def _llm_plan(llm: LLMClient, message: str) -> list[PlannedTask]:
-    raw = llm.complete_json(system=PLANNING_PROMPT, user=message)
+def _llm_plan(
+    llm: LLMClient,
+    message: str,
+    registry_agents: list[dict] | None = None,
+) -> list[PlannedTask]:
+    system = PLANNING_PROMPT
+    if registry_agents:
+        import json
+        dynamic_catalog = [
+            {
+                "agent_key": item["agent_key"],
+                "name": item["name"],
+                "description": item["supervisor_description"],
+            }
+            for item in registry_agents
+            if item.get("execution_mode", "react") == "react" and item.get("is_active", True)
+        ]
+        system += (
+            "\nSPÉCIALISTES CONFIGURÉS POUR CETTE ORGANISATION (catalogue PostgreSQL) :\n"
+            + json.dumps(dynamic_catalog, ensure_ascii=False)
+            + "\nTu peux sélectionner ces agents avec leur agent_key exact. "
+              "N'invente aucun agent absent de cette liste.\n"
+        )
+    raw = llm.complete_json(system=system, user=message)
     return _PlanEnvelope.model_validate(raw).tasks
+
+
+def _registry_keyword_plan(message: str, registry_agents: list[dict]) -> list[PlannedTask]:
+    """Fallback déterministe : sélectionne un agent configurable seulement si le signal est net."""
+    normalized = re.sub(r"[^a-z0-9_ ]", " ", message.casefold())
+    words = {word for word in normalized.split() if len(word) >= 4}
+    scored: list[tuple[int, dict]] = []
+    for agent in registry_agents:
+        if not agent.get("is_active", True) or agent.get("execution_mode", "react") != "react":
+            continue
+        config = agent.get("config") or {}
+        keywords = config.get("routing_keywords", []) if isinstance(config, dict) else []
+        searchable = " ".join([
+            str(agent.get("name", "")),
+            str(agent.get("supervisor_description", "")),
+            " ".join(str(item) for item in keywords if isinstance(item, str)),
+        ]).casefold()
+        searchable = re.sub(r"[^a-z0-9_ ]", " ", searchable)
+        terms = {word for word in searchable.split() if len(word) >= 4}
+        exact_key = str(agent.get("agent_key", "")).casefold() in normalized
+        score = len(words & terms) + (3 if exact_key else 0)
+        if score >= 2:
+            scored.append((score, agent))
+    scored.sort(key=lambda item: (-item[0], item[1]["agent_key"]))
+    if not scored:
+        return []
+    best_score = scored[0][0]
+    winners = [agent for score, agent in scored if score == best_score]
+    if len(winners) != 1:
+        return []
+    agent = winners[0]
+    action = _sensitive_action(message) or "read"
+    return [PlannedTask(
+        agent_key=agent["agent_key"],
+        title=str(agent["name"])[:200],
+        instruction=message,
+        action=action,
+    )]
 
 
 def _is_job_search_request(message: str) -> bool:
@@ -148,7 +209,11 @@ def _is_job_search_request(message: str) -> bool:
     ))
 
 
-def build_plan(message: str, llm: LLMClient | None) -> tuple[list[PlannedTask], str]:
+def build_plan(
+    message: str,
+    llm: LLMClient | None,
+    registry_agents: list[dict] | None = None,
+) -> tuple[list[PlannedTask], str]:
     planned: list[PlannedTask] = []
     mode = "mots-cles"
     if _is_job_search_request(message):
@@ -171,13 +236,24 @@ def build_plan(message: str, llm: LLMClient | None) -> tuple[list[PlannedTask], 
         mode = "regle:management"
     elif llm is not None:
         try:
-            planned = _clean(_llm_plan(llm, message), message)
+            allowed_agent_keys = set(AGENT_SPECS) | {
+                item["agent_key"] for item in (registry_agents or [])
+                if item.get("is_active", True) and item.get("execution_mode", "react") == "react"
+            }
+            planned = _clean(_llm_plan(llm, message, registry_agents), message, allowed_agent_keys)
             if planned:
                 mode = "llm"
         except Exception as exc:
             logger.error("Planification LLM indisponible, repli sur les règles (%s)", type(exc).__name__)
     if not planned:
         planned = _clean(keyword_plan(message), message)
+        if not planned and registry_agents:
+            dynamic = _registry_keyword_plan(message, registry_agents)
+            allowed_agent_keys = {
+                item["agent_key"] for item in registry_agents
+                if item.get("is_active", True) and item.get("execution_mode", "react") == "react"
+            }
+            planned = _clean(dynamic, message, allowed_agent_keys)
     # Le contrôle général ajoute un appel IA complet : ne le déclenche que lorsqu'il apporte une vraie valeur.
     needs_review = len(planned) > 1 or any(
         task.agent_key in {"coder", "code_auditor", "security_auditor"} for task in planned
