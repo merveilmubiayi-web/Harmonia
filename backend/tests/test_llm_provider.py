@@ -38,8 +38,7 @@ def test_openai_remains_the_default_provider():
     assert client._model == "gpt-4.1-mini"
     assert str(client._client.base_url).rstrip("/") == "https://api.openai.com/v1"
 
-@pytest.mark.asyncio
-async def test_async_json_client_executes_only_named_mcp_tools():
+def test_async_json_client_executes_only_named_mcp_tools():
     from types import SimpleNamespace
     from app.agents.llm import OpenAIJSONClient
 
@@ -86,9 +85,12 @@ async def test_async_json_client_executes_only_named_mcp_tools():
     client._model = "test-model"
     client._reasoning_effort = None
 
-    result = await client.acomplete_json_with_tools(
-        system="System", user="User", tools=[FakeTool()]
-    )
+    async def scenario():
+        return await client.acomplete_json_with_tools(
+            system="System", user="User", tools=[FakeTool()]
+        )
 
+    import asyncio
+    result = asyncio.run(scenario())
     assert result == {"summary": "Code trouvé"}
     assert calls == [{"query": "agent"}]
