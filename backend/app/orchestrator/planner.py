@@ -28,7 +28,8 @@ Agents :
 - security_auditor : audit défensif de sécurité et remédiations
 Actions : read, draft, send_outreach, publish, delete_data, payment, external_write.
 N'ajoute pas auditor : le contrôle général est ajouté automatiquement par le serveur.
-Pour une demande de développement, prévois coder puis code_auditor ; ajoute security_auditor si authentification, données, API ou sécurité sont concernés.
+Pour toute demande de création, de développement ou d'audit d'un dépôt logiciel, sélectionne coder puis code_auditor ; ajoute security_auditor si authentification, données, API ou sécurité sont concernées.
+Pour une analyse d'entreprise ou de marque, sélectionne research puis analyst. N'utilise marketing que si la demande porte explicitement sur marketing, SEO, marque, positionnement, campagne ou communication.
 Pour une demande de rédaction, de contenu, de lettre, de rapport ou de proposition, sélectionne writer.\nPour une demande juridique, sélectionne legal_advisor et research si des textes actuels sont nécessaires.
 Pour une demande de recherche d'emploi/freelance, sélectionne recruiter ; ajoute analyst pour une comparaison approfondie. Ne route jamais une recherche d'emploi vers coder.
 Réponds uniquement en JSON : {"tasks":[{"agent_key":"...","title":"...","instruction":"...","action":"read"}]}.
@@ -218,6 +219,70 @@ def _is_job_search_request(message: str) -> bool:
     ))
 
 
+
+def _normalize_intent_text(message: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", message.casefold())
+    without_accents = "".join(char for char in decomposed if not unicodedata.combining(char))
+    return re.sub(r"[^a-z0-9_./ -]", " ", without_accents)
+
+
+def _is_repository_analysis_request(message: str) -> bool:
+    normalized = _normalize_intent_text(message)
+    has_repository = bool(re.search(r"\b(?:depot|repository|repo|codebase|code source)\b", normalized)) or bool(
+        re.search(r"\b[a-z0-9_.-]+/[a-z0-9_.-]+\b", normalized)
+    )
+    has_review_intent = bool(re.search(
+        r"\b(?:analyse|analyser|audite|auditer|inspecte|inspecter|examine|examiner|review|reviewer|consulte|consulter)\b",
+        normalized,
+    ))
+    return has_repository and has_review_intent
+
+
+def _is_development_request(message: str) -> bool:
+    if _is_job_search_request(message):
+        return False
+    normalized = _normalize_intent_text(message)
+    action = bool(re.search(
+        r"\b(?:cree|creer|construis|construire|developpe|developper|fais|faire|concois|concevoir|"
+        r"programme|programmer|code|coder|implemente|implementer|corrige|corriger|debug|debugger|"
+        r"build|create|develop|implement|fix)\b",
+        normalized,
+    ))
+    artifact = bool(re.search(
+        r"\b(?:site|website|application|app|plateforme|platform|logiciel|software|api|backend|frontend|"
+        r"interface|bug|fonctionnalite|feature|code|depot|repository|repo|codebase)\b",
+        normalized,
+    ))
+    desire = bool(re.search(r"\b(?:je veux|je voudrais|j aimerais|i want|i need)\b", normalized))
+    return _is_repository_analysis_request(message) or (artifact and (action or desire))
+
+
+def _is_explicit_marketing_request(message: str) -> bool:
+    normalized = _normalize_intent_text(message)
+    return bool(re.search(
+        r"\b(?:marketing|seo|referencement|positionnement|branding|campagne|publicite|"
+        r"reseaux sociaux|communication|strategie editoriale|image de marque|marque)\b",
+        normalized,
+    ))
+
+
+def _is_entity_analysis_request(message: str) -> bool:
+    normalized = _normalize_intent_text(message)
+    if _is_repository_analysis_request(message) or _is_development_request(message):
+        return False
+    if not re.search(r"\b(?:analyse|analyser|audite|auditer|etudie|etudier|evalue|evaluer|examine|examiner)\b", normalized):
+        return False
+    if re.search(r"\b(?:donnees|chiffres|statistiques|kpi|tableau|budget|calcul|formule|dataset)\b", normalized):
+        return False
+    named_entity = re.search(
+        r"\b(?:analyse|analyser|audite|auditer|etudie|etudier|evalue|evaluer|examine|examiner)\s+"
+        r"(?:de\s+|du\s+|la\s+|le\s+|les\s+)?[A-ZÀ-ÖØ-Þ][\wÀ-ÿ.-]+",
+        message,
+    )
+    explicit_company = bool(re.search(r"\b(?:entreprise|societe|organisation|concurrent|marque|entrepreneur)\b", normalized))
+    return bool(named_entity or explicit_company)
+
+
 def build_plan(
     message: str,
     llm: LLMClient | None,
@@ -237,6 +302,33 @@ def build_plan(
             action="read",
         )]
         mode = "regle:recrutement"
+    elif _is_repository_analysis_request(message) or _is_development_request(message):
+        # Les demandes de code sont routées côté serveur : un LLM ne peut pas les détourner vers Marketing/Recherche.
+        planned = _clean([
+            PlannedTask(agent_key="coder", title=TASK_TITLES["coder"], instruction=message, action="draft")
+        ], message, set(AGENT_SPECS))
+        mode = "regle:developpement"
+    elif _is_explicit_marketing_request(message):
+        marketing = next((item for item in (registry_agents or []) if item.get("agent_key") == "marketing" and item.get("is_active", True)), None)
+        if marketing:
+            planned = [
+                PlannedTask(agent_key="research", title=TASK_TITLES["research"], instruction=message, action="read"),
+                PlannedTask(agent_key="marketing", title=str(marketing.get("name") or "Analyse marketing")[:200], instruction=message, action="read"),
+            ]
+        else:
+            planned = [
+                PlannedTask(agent_key="research", title=TASK_TITLES["research"], instruction=message, action="read"),
+                PlannedTask(agent_key="analyst", title=TASK_TITLES["analyst"], instruction=message, action="read"),
+            ]
+        mode = "regle:marketing"
+    elif _is_entity_analysis_request(message):
+        # Une entreprise nommée n'est pas automatiquement une demande marketing.
+        # Recherche collecte les faits ; Analyste les structure et distingue faits/hypothèses.
+        planned = [
+            PlannedTask(agent_key="research", title=TASK_TITLES["research"], instruction=message, action="read"),
+            PlannedTask(agent_key="analyst", title=TASK_TITLES["analyst"], instruction=message, action="read"),
+        ]
+        mode = "regle:analyse_entreprise"
     elif is_management_question(message) and len(registry_candidates) == 1:
         # Un signal métier unique et explicite prime sur la règle générique de management.
         allowed_agent_keys = {registry_candidates[0]["agent_key"]}
