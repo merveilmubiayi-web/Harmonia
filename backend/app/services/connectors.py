@@ -237,6 +237,8 @@ def connect_api_key(
             details = json.loads(secret)
         except (TypeError, json.JSONDecodeError):
             raise HTTPException(status_code=422, detail="Jira exige l’URL du site Atlassian, l’e-mail du compte et un jeton API.") from None
+        if not isinstance(details, dict):
+            raise HTTPException(status_code=422, detail="Configuration Jira invalide.")
         site_url = str(details.get("site_url") or "").strip().rstrip("/")
         email = str(details.get("email") or "").strip()
         api_token = str(details.get("api_token") or "").strip()
@@ -245,6 +247,7 @@ def connect_api_key(
         if (
             parsed.scheme != "https"
             or not hostname.endswith(".atlassian.net")
+            or parsed.netloc.lower() != hostname
             or parsed.username or parsed.password or parsed.query or parsed.fragment
             or parsed.path not in {"", "/"}
             or not email or "@" not in email or len(email) > 254
@@ -258,6 +261,8 @@ def connect_api_key(
             details = json.loads(secret)
         except (TypeError, json.JSONDecodeError):
             raise HTTPException(status_code=422, detail="Ayrshare exige une clé API valide.") from None
+        if not isinstance(details, dict):
+            raise HTTPException(status_code=422, detail="Identifiants Ayrshare invalides.")
         primary_key = str(details.get("api_key") or "").strip()
         profile_key = str(details.get("profile_key") or "").strip()
         if len(primary_key) < 8 or len(profile_key) > 512:
