@@ -228,7 +228,7 @@ def _normalize_intent_text(message: str) -> str:
 
 def _is_repository_analysis_request(message: str) -> bool:
     normalized = _normalize_intent_text(message)
-    has_repository = bool(re.search(r"\b(?:depot|repository|repo|codebase|code source)\b", normalized)) or bool(
+    has_repository = bool(re.search(r"\b(?:depot|repository|repo|codebase|code source|code)\b", normalized)) or bool(
         re.search(r"\b[a-z0-9_.-]+/[a-z0-9_.-]+\b", normalized)
     )
     has_review_intent = bool(re.search(
@@ -275,9 +275,9 @@ def _is_entity_analysis_request(message: str) -> bool:
     if re.search(r"\b(?:donnees|chiffres|statistiques|kpi|tableau|budget|calcul|formule|dataset)\b", normalized):
         return False
     named_entity = re.search(
-        r"(?i:\b(?:analyse|analyser|audite|auditer|etudie|etudier|evalue|evaluer|examine|examiner)\s+"
-        r"(?:de\s+|du\s+|la\s+|le\s+|les\s+)?)[A-ZÀ-ÖØ-Þ][\wÀ-ÿ.-]+",
-        message,
+        r"\b(?:analyse|analyser|audite|auditer|etudie|etudier|evalue|evaluer|examine|examiner)\b\s+"
+        r"(?:(?:de|du|la|le|les|l|ce|cette|cet|mon|ma|mes|des)\s+)?[a-z0-9][\w.-]*",
+        normalized,
     )
     explicit_company = bool(re.search(r"\b(?:entreprise|societe|organisation|concurrent|marque|entrepreneur)\b", normalized))
     return bool(named_entity or explicit_company)
