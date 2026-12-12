@@ -11,6 +11,7 @@ from psycopg import Connection
 from app.audit import record_event
 
 AGENT_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
+RESERVED_AGENT_KEYS = frozenset({"recruiter", "research", "business", "analyst", "support", "writer", "coder", "code_auditor", "legal_advisor", "security_auditor", "auditor"})
 MCP_SERVER_KEYS = frozenset({
     "stripe", "flutterwave", "paystack", "llamaparse",
     "tavily", "firecrawl", "apollo", "hunter", "hubspot", "resend",
@@ -28,6 +29,8 @@ def _validate(payload: dict[str, Any], *, creating: bool) -> dict[str, Any]:
         key = str(data["agent_key"]).strip()
         if not AGENT_KEY_RE.fullmatch(key):
             raise HTTPException(422, "Identifiant d'agent invalide.")
+        if key in RESERVED_AGENT_KEYS:
+            raise HTTPException(409, "Cet identifiant est réservé à un spécialiste historique de Harmonia.")
         data["agent_key"] = key
     elif creating:
         raise HTTPException(422, "agent_key est obligatoire.")
