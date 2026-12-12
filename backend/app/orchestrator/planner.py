@@ -246,14 +246,15 @@ def build_plan(
         except Exception as exc:
             logger.error("Planification LLM indisponible, repli sur les règles (%s)", type(exc).__name__)
     if not planned:
-        planned = _clean(keyword_plan(message), message)
-        if not planned and registry_agents:
+        if registry_agents:
             dynamic = _registry_keyword_plan(message, registry_agents)
             allowed_agent_keys = {
                 item["agent_key"] for item in registry_agents
                 if item.get("is_active", True) and item.get("execution_mode", "react") == "react"
             }
             planned = _clean(dynamic, message, allowed_agent_keys)
+        if not planned:
+            planned = _clean(keyword_plan(message), message)
     # Le contrôle général ajoute un appel IA complet : ne le déclenche que lorsqu'il apporte une vraie valeur.
     needs_review = len(planned) > 1 or any(
         task.agent_key in {"coder", "code_auditor", "security_auditor"} for task in planned
