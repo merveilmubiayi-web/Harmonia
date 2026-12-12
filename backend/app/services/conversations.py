@@ -64,7 +64,10 @@ def _is_mission_request(content: str) -> bool:
         "que signifie ", "qu'est-ce que ", "qu est-ce que ", "quelle est ", "quel est ",
         "qui est ", "parle-moi ", "parle moi ", "raconte-moi ", "je cherche à comprendre",
         "peux-tu m'expliquer", "peux tu m'expliquer", "peux-tu me dire comment", "peux tu me dire comment",
-        "can you explain", "how ", "why ", "explain ",
+        "peux-tu me dire si", "peux tu me dire si", "est-ce que ", "est ce que ", "est-ce qu'il ", "est ce qu il ",
+        "est-ce qu'elle ", "est ce qu elle ", "sais-tu si ", "sais tu si ",
+        "can you explain", "can you tell me if", "can it ", "is it able ", "is it possible ", "is harmonia able ",
+        "how ", "why ", "explain ",
     )
     if normalized.startswith(question_starters):
         return False
