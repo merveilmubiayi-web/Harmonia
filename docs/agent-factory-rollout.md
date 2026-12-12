@@ -1,15 +1,40 @@
 # Agent Factory — architecture and rollout
 
-## Current state
+## Existing foundation
 
 Harmonia already has a mission-level LangGraph graph, PostgreSQL-backed mission checkpoints,
 static specialist definitions in `app.agents.specialists.AGENT_SPECS`, connector allowlists,
-and a database-backed approval workflow. Those existing paths remain the compatibility
-baseline during the Agent Factory rollout.
+and a database-backed approval workflow. These paths remain the compatibility baseline.
 
 The additive `agents_registry` migration introduces global specialist templates and
-organization-scoped configurations. FastAPI owns all registry reads and writes; the browser
-does not receive direct table privileges.
+organization-scoped overrides. FastAPI owns registry reads and writes; the browser has no
+direct table privileges.
+
+## Completed in this increment — Supervisor and execution
+
+1. **Tenant-effective registry resolution.** The Supervisor reads active global templates
+   and organization overrides. An inactive organization override masks the global template
+   instead of accidentally re-enabling it.
+2. **Dynamic routing.** The Supervisor receives only each agent's name and
+   `supervisor_description`, never its private system prompt. It can select active
+   `react` specialists by exact `agent_key`; explicit configured routing keywords provide
+   a deterministic fallback when the model planner is unavailable. Clear specialist matches
+   take precedence over generic management routing. Recruitment routing remains unchanged.
+3. **Authorization.** Registry candidates are filtered by organization and configured
+   `allowed_roles`; the role and active state are checked again immediately before
+   execution. Unknown or disabled agents fail closed.
+4. **Dynamic execution.** `SpecialistAgentFactory` compiles a one-specialist LangGraph
+   subgraph from the persisted system prompt and invokes Harmonia's existing `LLMClient`.
+   This preserves the selected OpenAI/OpenRouter model and the existing structured
+   `AgentOutput` contract. The subgraph is created at runtime; no Python class is required
+   for each new specialist.
+5. **Compatibility.** Existing hard-coded specialists continue through their current
+   executors. If the registry migration is not yet present, ATLAS falls back to its static
+   roster rather than breaking existing missions.
+
+The dynamic factory is intentionally tool-free in this increment. It cannot send e-mails,
+create invoices, charge payments, modify CRMs, or push code. MCP tools and durable action
+approval are a separate next phase.
 
 ## Security boundaries
 
@@ -25,44 +50,31 @@ does not receive direct table privileges.
 - The registry migration grants no direct access to `anon` or `authenticated`; FastAPI
   checks active organization membership and `agents:manage` for mutations.
 
-## Compatibility and rollout gates
+## Next implementation phases
 
-This first increment provides the persistence/API foundation, MCP configuration boundary,
-and a factory primitive. It does **not** yet replace the production mission executor.
-
-Before activating registry-backed agents in ATLAS, complete and validate these gates:
-
-1. Add the LangChain chat-model bridge for both OpenAI and OpenRouter while preserving
-   the user's selected model and reasoning settings.
-2. Route supervisor planning against active tenant-effective registry entries, with
-   deterministic fallback to the current static roster when no registry entry exists.
-3. Execute registry-backed ReAct agents through the factory and map their structured
-   output back into the existing `AgentOutput` contract.
-4. Wrap every side-effecting MCP tool with the existing durable approval model. MCP
-   elicitation alone is not a substitute for approval of irreversible operations.
-5. Register the existing Codeur/Vérificateur pair as the `tech_team` workflow only after
-   its current execution and test behavior is preserved; add the Legal/Conformity workflow
-   as a separate allowlisted subgraph.
-6. Add organization-scoped RAG retrieval, collection ownership checks, and retrieval
-   isolation before honoring `rag_collection_id`.
-7. Add event streaming from LangGraph to FastAPI and the chat UI. Supabase Realtime mission
-   updates remain the fallback until SSE reconnect/resume behavior is tested.
-8. Add an admin CRUD screen and manual `@agent` routing only after the server-side
-   registry and permissions are covered by integration tests.
+1. **MCP execution and HITL.** Connect allowlisted MCP tools to the dynamic factory, enforce
+   server-side least privilege, and wrap every irreversible tool in Harmonia's durable
+   approval workflow. MCP elicitation alone is not sufficient.
+2. **Complex specialist subgraphs.** Register the existing Codeur/Vérificateur pair as
+   `tech_team` only after preserving its current behavior; add Legal/Conformity as a
+   separate allowlisted subgraph.
+3. **RAG.** Add organization-scoped retrieval, collection ownership checks, and isolation
+   before honoring `rag_collection_id`.
+4. **Streaming and UI.** Add granular LangGraph event streaming to FastAPI and Next.js,
+   then the admin CRUD screen and manual `@agent` routing. Supabase Realtime remains the
+   fallback until SSE reconnect/resume is verified.
 
 ## Priority specialists
 
 The migration seeds Finance, SDR, Marketing, Support & Operations, and Data Analyst as
-global templates. Their MCP keys are placeholders in the catalog: a key being listed does
-not mean the provider is connected or operational. In particular, SQL tools must be backed
-by a dedicated read-only database role, and payment/email/social tools must require durable
-human approval.
+global templates. Their MCP keys are placeholders: a key being listed does not mean the
+provider is connected or operational. SQL tools must use a dedicated read-only database
+role; payment, email, CRM and social tools must require durable human approval.
 
 ## Deployment
 
-- Do not apply the migration to the live Supabase project as part of a code review.
-- Do not activate `MISSION_QUEUE_ENABLED` or provision a paid Render worker as part of this
-  change.
+- Do not apply the migration to the live Supabase project as part of this code review.
+- Do not activate `MISSION_QUEUE_ENABLED` or provision a paid Render worker as part of
+  this change.
 - Keep Vercel and Render deployments manual.
-- Merge only after migration review, CI, model-provider integration tests, tenant-isolation
-  tests, HITL tests, and an end-to-end mission test pass.
+- Do not merge until the full CI suite and the end-to-end registry-agent test pass.
