@@ -77,3 +77,29 @@ def test_registry_rejects_workflow_key_until_subgraph_phase():
     with pytest.raises(HTTPException) as error:
         _validate(payload, creating=True)
     assert error.value.status_code == 422
+
+def test_registry_accepts_explicit_tool_allowlist_only_for_allowed_servers():
+    payload = valid_payload()
+    payload["allowed_mcp_servers"] = ["github"]
+    payload["config"] = {"allowed_mcp_tools": ["github_search_code", "github_get_file"]}
+    result = _validate(payload, creating=True)
+    assert result["config"]["allowed_mcp_tools"] == ["github_get_file", "github_search_code"]
+
+
+def test_registry_rejects_tool_allowlist_without_matching_server():
+    payload = valid_payload()
+    payload["allowed_mcp_servers"] = ["github"]
+    payload["config"] = {"allowed_mcp_tools": ["slack_search_messages"]}
+    with pytest.raises(HTTPException) as error:
+        _validate(payload, creating=True)
+    assert error.value.status_code == 422
+
+
+def test_registry_rejects_invalid_or_oversized_tool_allowlist():
+    for tools in (["../github_search"], ["github_search\nsecret"], [f"github_tool_{i}" for i in range(101)]):
+        payload = valid_payload()
+        payload["allowed_mcp_servers"] = ["github"]
+        payload["config"] = {"allowed_mcp_tools": tools}
+        with pytest.raises(HTTPException) as error:
+            _validate(payload, creating=True)
+        assert error.value.status_code == 422
