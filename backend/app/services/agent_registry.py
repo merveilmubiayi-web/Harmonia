@@ -91,7 +91,7 @@ def list_agents(conn: Connection, organization_id: UUID, *, include_inactive: bo
         """
         select distinct on (r.agent_key)
           r.id, r.agent_key, r.organization_id, r.name, r.supervisor_description,
-          r.system_prompt, r.rag_collection_id, r.allowed_mcp_servers,
+          r.rag_collection_id, r.allowed_mcp_servers,
           r.requires_human_approval, r.is_active, r.execution_mode, r.workflow_key,
           r.config, r.created_at, r.updated_at
         from public.agents_registry r
