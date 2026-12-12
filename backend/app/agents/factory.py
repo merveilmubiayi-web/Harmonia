@@ -25,7 +25,7 @@ class SpecialistAgentFactory:
 
     It deliberately uses Harmonia's existing LLMClient contract so OpenAI/OpenRouter
     selection, model ID, reasoning effort and retry policy remain consistent with ATLAS.
-    Tool nodes and MCP lifecycle are added in the following architecture phase.
+    MCP tools are attached per specialist run through explicit server and tool allowlists.
     """
 
     def __init__(self, llm: LLMClient | None):
