@@ -141,3 +141,33 @@ def test_open_mcp_tools_rejects_unknown_or_write_tool(monkeypatch):
             async with mcp.open_mcp_tools(["github"], ["github_delete_repo"]):
                 pass
     run(scenario())
+
+def test_catalog_reports_tenant_oauth_readiness_without_exposing_credentials(monkeypatch):
+    from app.services.agent_registry import MCP_SERVER_KEYS
+
+    monkeypatch.setattr(
+        mcp, "get_settings",
+        lambda: SimpleNamespace(
+            mcp_servers_json=None,
+            google_client_id="google-id",
+            google_client_secret="google-secret",
+            github_client_id="github-id",
+            github_client_secret="github-secret",
+            slack_client_id=None,
+            slack_client_secret=None,
+            hubspot_client_id=None,
+            hubspot_client_secret=None,
+        ),
+    )
+    items = {item["key"]: item for item in mcp.catalog_snapshot()}
+    assert set(items) == set(MCP_SERVER_KEYS)
+    assert items["google_drive"]["readiness"] == "tenant_oauth_ready"
+    assert items["gmail"]["runtime_available"] is True
+    assert items["github"]["tenant_connection_required"] is True
+    assert items["slack"]["readiness"] == "oauth_application_setup_required"
+    assert items["stripe"]["readiness"] == "adapter_pending"
+    serialized = json.dumps(items)
+    assert "google-secret" not in serialized
+    assert "github-secret" not in serialized
+    assert all(item["write_actions_enabled"] is False for item in items.values())
+

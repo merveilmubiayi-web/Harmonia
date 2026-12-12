@@ -49,20 +49,50 @@ MCP_SERVER_CATALOG: dict[str, dict[str, str]] = {
 }
 
 
+MCP_OAUTH_CLIENT_FIELDS: dict[str, tuple[str, str]] = {
+    "google_drive": ("google_client_id", "google_client_secret"),
+    "gmail": ("google_client_id", "google_client_secret"),
+    "google_calendar": ("google_client_id", "google_client_secret"),
+    "github": ("github_client_id", "github_client_secret"),
+    "slack": ("slack_client_id", "slack_client_secret"),
+    "hubspot": ("hubspot_client_id", "hubspot_client_secret"),
+}
+
+
 def catalog_snapshot() -> list[dict[str, Any]]:
-    """Return non-secret server metadata and whether each endpoint is configured."""
-    configured = set(configured_mcp_servers())
-    return [
-        {
+    """Return non-secret deployment readiness; tenant OAuth tokens are never exposed."""
+    settings = get_settings()
+    remote_configured = set(configured_mcp_servers())
+    items = []
+    for key in sorted(MCP_SERVER_KEYS):
+        oauth_fields = MCP_OAUTH_CLIENT_FIELDS.get(key)
+        oauth_configured = bool(
+            oauth_fields
+            and getattr(settings, oauth_fields[0], None)
+            and getattr(settings, oauth_fields[1], None)
+        )
+        tenant_bridge = key in MCP_OAUTH_CLIENT_FIELDS
+        remote_ready = key in remote_configured
+        if remote_ready:
+            readiness = "remote_endpoint_configured"
+        elif tenant_bridge and oauth_configured:
+            readiness = "tenant_oauth_ready"
+        elif tenant_bridge:
+            readiness = "oauth_application_setup_required"
+        else:
+            readiness = "adapter_pending"
+        items.append({
             "key": key,
             **MCP_SERVER_CATALOG[key],
-            "configured": key in configured,
-            "tenant_oauth_bridge": key in {"google_drive", "gmail", "google_calendar", "github", "slack", "hubspot"},
+            "configured": remote_ready or oauth_configured,
+            "runtime_available": remote_ready or oauth_configured,
+            "tenant_oauth_bridge": tenant_bridge,
+            "tenant_connection_required": tenant_bridge,
+            "readiness": readiness,
             "tool_execution": "explicit_allowlist_read_only",
             "write_actions_enabled": False,
-        }
-        for key in sorted(MCP_SERVER_KEYS)
-    ]
+        })
+    return items
 
 
 def configured_mcp_servers() -> dict[str, dict[str, Any]]:
