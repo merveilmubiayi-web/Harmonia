@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import re
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -36,6 +37,9 @@ MISSION_INTENT_MARKERS = (
     "extrais", "extraire", "résume", "résumer", "organise", "organiser", "planifie", "planifier",
     "exécute", "exécuter", "postule", "candidater", "candidate",
     "envoie", "envoyer", "publie", "publier", "supprime", "supprimer", "paie", "payer", "applique", "appliquer",
+    "fais", "faire", "conçois", "concevoir", "réalise", "réaliser", "effectue", "effectuer",
+    "étudie", "étudier", "évalue", "évaluer", "inspecte", "inspecter", "build", "create", "develop",
+    "implement", "review", "debug", "fix",
 )
 
 CONVERSATION_PROMPT = """[CONVERSATION ATLAS]
@@ -58,6 +62,8 @@ def _is_mission_request(content: str) -> bool:
         "peux-tu m'expliquer", "pourrais-tu m'expliquer", "dis-moi ", "dis moi ",
         "que signifie ", "qu'est-ce que ", "qu est-ce que ", "quelle est ", "quel est ",
         "qui est ", "parle-moi ", "parle moi ", "raconte-moi ", "je cherche à comprendre",
+        "peux-tu m'expliquer", "peux tu m'expliquer", "peux-tu me dire comment", "peux tu me dire comment",
+        "can you explain", "how ", "why ", "explain ",
     )
     if normalized.startswith(question_starters):
         return False
@@ -65,7 +71,13 @@ def _is_mission_request(content: str) -> bool:
         "continue", "continuer", "continuez", "reprendre", "reprends", "reprenez", "poursuis", "poursuivre"
     }:
         return True
-    return any(marker in normalized for marker in MISSION_INTENT_MARKERS)
+    explicit_object_request = re.search(
+        r"\b(?:je veux|je voudrais|j aimerais|i want|i need|can you|could you|please)\b.{0,100}"
+        r"\b(?:site|website|application|app|plateforme|platform|logiciel|software|depot|repository|repo|"
+        r"rapport|report|analyse|audit|campagne|campaign|api)\b",
+        normalized,
+    )
+    return bool(explicit_object_request) or any(marker in normalized for marker in MISSION_INTENT_MARKERS)
 
 
 def _conversation_reply(conn: Connection, actor: AuthUser, organization_id: UUID, conversation_id: UUID,
