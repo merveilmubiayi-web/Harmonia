@@ -275,8 +275,8 @@ def _is_entity_analysis_request(message: str) -> bool:
     if re.search(r"\b(?:donnees|chiffres|statistiques|kpi|tableau|budget|calcul|formule|dataset)\b", normalized):
         return False
     named_entity = re.search(
-        r"\b(?:analyse|analyser|audite|auditer|etudie|etudier|evalue|evaluer|examine|examiner)\s+"
-        r"(?:de\s+|du\s+|la\s+|le\s+|les\s+)?[A-ZÀ-ÖØ-Þ][\wÀ-ÿ.-]+",
+        r"(?i:\b(?:analyse|analyser|audite|auditer|etudie|etudier|evalue|evaluer|examine|examiner)\s+"
+        r"(?:de\s+|du\s+|la\s+|le\s+|les\s+)?)[A-ZÀ-ÖØ-Þ][\wÀ-ÿ.-]+",
         message,
     )
     explicit_company = bool(re.search(r"\b(?:entreprise|societe|organisation|concurrent|marque|entrepreneur)\b", normalized))
