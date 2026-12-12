@@ -197,6 +197,10 @@ def list_catalog() -> list[dict[str, Any]]:
             auth_type = "oauth"
         if provider == "linkedin":
             setup_note = f"Profil OpenID Connect uniquement. Callback : {_redirect_uri('linkedin')}. Configurez LINKEDIN_CLIENT_ID et LINKEDIN_CLIENT_SECRET dans Render ; les offres sont recherchées via le Web public."
+        if provider == "jira":
+            setup_note = "Site Atlassian Cloud HTTPS (*.atlassian.net), e-mail du compte et jeton API Jira. Lecture seule."
+        if provider == "ayrshare":
+            setup_note = "Clé API Ayrshare et Profile Key facultative. Consultation du profil et des réseaux liés uniquement ; aucune publication."
         if provider == "github":
             setup_note = (f"Accès aux dépôts GitHub. Lecture, modification et commit sur la branche par défaut après confirmation humaine dans l’atelier ; workflows et fichiers secrets exclus. Callback : {_redirect_uri('github')}. "
                           "Configurez GITHUB_CLIENT_ID et GITHUB_CLIENT_SECRET dans Render. "
