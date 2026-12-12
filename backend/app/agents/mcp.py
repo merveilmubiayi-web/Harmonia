@@ -18,7 +18,7 @@ class MCPConfigurationError(RuntimeError):
 
 
 MCP_SERVER_CATALOG: dict[str, dict[str, str]] = {
-    "stripe": {"category": "payments", "risk": "critical", "access": "shared_deployment_endpoint"},
+    "stripe": {"category": "payments", "risk": "critical", "access": "public_remote_endpoint_only"},
     "flutterwave": {"category": "payments", "risk": "critical", "access": "organization"},
     "paystack": {"category": "payments", "risk": "critical", "access": "organization"},
     "llamaparse": {"category": "documents", "risk": "medium", "access": "organization"},
@@ -74,22 +74,16 @@ def configured_mcp_servers() -> dict[str, dict[str, Any]]:
     if unknown:
         raise MCPConfigurationError("Le catalogue MCP contient des clés non autorisées.")
     for key, spec in servers.items():
-        if not isinstance(spec, dict) or not (spec.get("url") or spec.get("command")):
-            raise MCPConfigurationError(f"Configuration MCP invalide pour {key}.")
-        if spec.get("url"):
-            if not isinstance(spec["url"], str) or not spec["url"].startswith("https://"):
-                raise MCPConfigurationError(f"Le serveur MCP distant {key} doit utiliser HTTPS.")
-            if any(part in spec["url"] for part in ("@", "#")):
-                raise MCPConfigurationError(f"URL MCP invalide pour {key}; aucun identifiant ne doit figurer dans l'URL.")
-            if set(spec) - {"url", "transport"}:
-                raise MCPConfigurationError(f"Options non prises en charge pour le serveur MCP distant {key}.")
-        else:
-            if not isinstance(spec["command"], str) or not spec["command"].strip():
-                raise MCPConfigurationError(f"Commande stdio invalide pour {key}.")
-            if not isinstance(spec.get("args", []), list) or any(not isinstance(arg, str) for arg in spec.get("args", [])):
-                raise MCPConfigurationError(f"Arguments stdio invalides pour {key}.")
-            if set(spec) - {"command", "args", "transport"}:
-                raise MCPConfigurationError(f"Options stdio non prises en charge pour le serveur MCP {key}.")
+        if not isinstance(spec, dict) or not isinstance(spec.get("url"), str):
+            raise MCPConfigurationError(f"Le serveur MCP {key} doit utiliser un endpoint HTTPS distant.")
+        if not spec["url"].startswith("https://"):
+            raise MCPConfigurationError(f"Le serveur MCP distant {key} doit utiliser HTTPS.")
+        if any(part in spec["url"] for part in ("@", "#")):
+            raise MCPConfigurationError(f"URL MCP invalide pour {key}; aucun identifiant ne doit figurer dans l'URL.")
+        if set(spec) - {"url", "transport"}:
+            # No shared bearer tokens, headers, inherited process environment or
+            # arbitrary stdio commands: tenant credentials are not yet wired.
+            raise MCPConfigurationError(f"Options non prises en charge pour le serveur MCP distant {key}.")
     return servers
 
 
