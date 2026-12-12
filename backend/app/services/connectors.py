@@ -885,11 +885,166 @@ def write_github_repository_file(
     }
 
 
+
+
+def _github_agent_repository_context(token: str, repository: dict[str, Any]) -> dict[str, Any]:
+    """Read a bounded, secret-filtered repository snapshot for Atlas specialists."""
+    import re
+
+    full_name = str(repository.get("full_name") or "")
+    owner, separator, name = full_name.partition("/")
+    if not separator:
+        return {}
+    _validate_github_repo(owner, name)
+    branch = str(repository.get("default_branch") or "main")[:120]
+    base = f"/repos/{owner}/{name}"
+    sections = [
+        f"Repository: {full_name}",
+        f"URL: {repository.get('html_url') or f'https://github.com/{full_name}'}",
+        f"Description: {str(repository.get('description') or '')[:500]}",
+        f"Default branch: {branch}",
+        f"Primary language: {repository.get('language') or 'non renseignée'}",
+    ]
+
+    try:
+        readme = _github_api_get(token, f"{base}/readme", {"ref": branch})
+        if isinstance(readme, dict) and readme.get("encoding") == "base64":
+            content = base64.b64decode(readme.get("content") or "").decode("utf-8", errors="replace")
+            if content.strip():
+                sections.append("README (extrait):\n" + content[:3200])
+    except (HTTPException, ValueError, UnicodeError):
+        pass
+
+    tree_data: dict[str, Any] = {}
+    try:
+        tree_data = _github_api_get(token, f"{base}/git/trees/{quote(branch, safe='')}", {"recursive": "1"})
+    except HTTPException:
+        tree_data = {}
+    tree = tree_data.get("tree", []) if isinstance(tree_data, dict) else []
+    visible_files = []
+    for item in tree:
+        if not isinstance(item, dict) or item.get("type") != "blob":
+            continue
+        path = str(item.get("path") or "")
+        if not path or _workspace_path_is_protected(path):
+            continue
+        parts = [part.lower() for part in path.split("/")]
+        if any(part in {"node_modules", ".next", "dist", "build", "vendor", "__pycache__", ".git"} for part in parts):
+            continue
+        visible_files.append((path, int(item.get("size") or 0)))
+
+    if visible_files:
+        sections.append("Arborescence (fichiers pertinents, chemins seulement):\n" + "\n".join(
+            f"- {path}" for path, _ in visible_files[:55]
+        ))
+
+    manifest_names = {
+        "package.json", "pyproject.toml", "requirements.txt", "requirements.lock",
+        "composer.json", "go.mod", "cargo.toml", "pom.xml", "build.gradle",
+        "next.config.js", "next.config.mjs", "vite.config.ts", "tsconfig.json",
+    }
+
+    def priority(entry: tuple[str, int]) -> tuple[int, int, str]:
+        path, size = entry
+        lower = path.lower()
+        basename = lower.rsplit("/", 1)[-1]
+        if basename in manifest_names and "/" not in lower:
+            rank = 0
+        elif basename in manifest_names:
+            rank = 1
+        elif re.search(r"(?:^|/)(?:src/app/page|app/page|src/main|src/index|backend/app/main)\.(?:tsx?|jsx?|py)$", lower):
+            rank = 2
+        elif lower.endswith((".py", ".ts", ".tsx", ".js", ".jsx")):
+            rank = 3
+        else:
+            rank = 9
+        return (rank, size, lower)
+
+    candidates = [
+        entry for entry in visible_files
+        if entry[1] <= 60_000 and entry[0].lower().rsplit("/", 1)[-1] != "readme.md"
+    ]
+    selected = [entry for entry in sorted(candidates, key=priority) if priority(entry)[0] < 9][:4]
+    for path, _ in selected:
+        try:
+            file_data = _github_api_get(token, f"{base}/contents/{quote(path, safe='/')}", {"ref": branch})
+            if not isinstance(file_data, dict) or file_data.get("encoding") != "base64":
+                continue
+            content = base64.b64decode(file_data.get("content") or "").decode("utf-8")
+            if content.strip():
+                sections.append(f"Fichier {path}:\n{content[:1500]}")
+        except (HTTPException, ValueError, UnicodeError):
+            continue
+
+    excerpt = "\n\n".join(sections)[:9_000]
+    return {
+        "id": full_name,
+        "title": f"Analyse du dépôt GitHub {full_name}",
+        "url": repository.get("html_url") or f"https://github.com/{full_name}",
+        "excerpt": excerpt,
+    }
+
+
+def _github_agent_search(token: str, query: str) -> list[dict[str, Any]]:
+    """Resolve an explicit owner/repo or match a connected user's accessible repositories."""
+    import re
+
+    direct = re.search(r"(?:github\.com/)?([A-Za-z0-9_.-]{1,39})/([A-Za-z0-9_.-]{1,100})", query)
+    if direct:
+        owner, name = direct.group(1), direct.group(2).rstrip(".,;:)")
+        _validate_github_repo(owner, name)
+        repository = _github_api_get(token, f"/repos/{owner}/{name}")
+        if not isinstance(repository, dict):
+            return []
+        return [_github_agent_repository_context(token, repository)]
+
+    repositories = _github_api_get(token, "/user/repos", {
+        "sort": "updated",
+        "direction": "desc",
+        "per_page": 100,
+        "affiliation": "owner,collaborator,organization_member",
+    })
+    if not isinstance(repositories, list):
+        return []
+    query_tokens = {
+        word for word in re.findall(r"[a-z0-9_-]{3,}", query.casefold())
+        if word not in {
+            "analyse", "analyser", "depot", "repository", "repo", "mon", "mes",
+            "dans", "github", "please", "analyze", "analysez",
+        }
+    }
+    ranked = []
+    for repository in repositories:
+        if not isinstance(repository, dict) or not repository.get("full_name"):
+            continue
+        searchable = " ".join([
+            str(repository.get("full_name") or ""),
+            str(repository.get("name") or ""),
+            str(repository.get("description") or ""),
+        ]).casefold()
+        score = sum(
+            2 if word in str(repository.get("name") or "").casefold() else 1
+            for word in query_tokens if word in searchable
+        )
+        if score:
+            ranked.append((score, repository))
+    ranked.sort(key=lambda item: (-item[0], str(item[1].get("full_name") or "")))
+    if not ranked:
+        return [{
+            "title": "Aucun dépôt GitHub correspondant",
+            "url": "https://github.com",
+            "excerpt": "Aucun dépôt accessible dans le compte GitHub connecté ne correspond au nom fourni. Vérifiez le nom du dépôt et les autorisations de l'application Harmonia.",
+        }]
+    return [_github_agent_repository_context(token, item) for _, item in ranked[:2]]
+
+
 def _provider_search(provider: str, token: str, query: str) -> list[dict]:
     """Read-only provider tools. Never expose raw access tokens to agents or logs."""
     q = query.strip()[:300]
     if not q:
         return []
+    if provider == "github":
+        return _github_agent_search(token, q)
     if provider == "jira":
         try:
             details = json.loads(token)
@@ -1217,8 +1372,10 @@ def search_available_sources(
         (organization_id, actor.id),
     ).fetchall()
     results: list[dict] = []
+    seen_providers: set[str] = set()
     for row in rows:
         provider = row["provider"]
+        seen_providers.add(provider)
         if provider_filter is not None and provider not in provider_filter:
             continue
         if agent_key is not None and not agent_can_access_connector(agent_key, provider):
@@ -1234,29 +1391,99 @@ def search_available_sources(
             "github": "repo",
         }.get(provider)
         if required and required not in (row["granted_scopes"] or []):
+            if provider == "github":
+                results.append({
+                    "provider": "github", "connection_scope": row["scope"],
+                    "title": "GitHub : autorisation de dépôt manquante", "url": None,
+                    "excerpt": "La connexion GitHub ne possède pas le scope repo nécessaire pour lire ce dépôt. Reconnectez GitHub et accordez l'accès aux dépôts concernés.",
+                    "status": "unavailable",
+                })
             continue
         cred = conn.execute(
             "select access_token_ciphertext,refresh_token_ciphertext,expires_at from public.connector_credentials where connection_id=%s",
             (row["id"],),
         ).fetchone()
         if not cred:
+            if provider == "github":
+                results.append({
+                    "provider": "github", "connection_scope": row["scope"],
+                    "title": "GitHub : identifiants de connexion manquants", "url": None,
+                    "excerpt": "La connexion GitHub est marquée comme active, mais aucun jeton associé n'est disponible. Reconnectez GitHub dans Harmonia.",
+                    "status": "unavailable",
+                })
             continue
         try:
             if cred["expires_at"] and cred["expires_at"] <= datetime.now(timezone.utc):
                 if not cred["refresh_token_ciphertext"]:
+                    if provider == "github":
+                        results.append({
+                            "provider": "github", "connection_scope": row["scope"],
+                            "title": "GitHub : session expirée", "url": None,
+                            "excerpt": "La session GitHub a expiré et ne peut pas être renouvelée automatiquement. Reconnectez GitHub.",
+                            "status": "unavailable",
+                        })
                     continue
                 refreshed = _refresh_access_token(conn, row["id"], provider, bytes(cred["refresh_token_ciphertext"]))
                 if not refreshed:
+                    if provider == "github":
+                        results.append({
+                            "provider": "github", "connection_scope": row["scope"],
+                            "title": "GitHub : renouvellement impossible", "url": None,
+                            "excerpt": "La session GitHub n'a pas pu être renouvelée. Reconnectez GitHub et réessayez.",
+                            "status": "unavailable",
+                        })
                     continue
                 token = refreshed[0]
             else:
                 token = decrypt_token(bytes(cred["access_token_ciphertext"]), associated_data=str(row["id"]).encode())
             found = _provider_search(provider, token, query)
             for item in found[:5]:
-                results.append({"provider": provider, "connection_scope": row["scope"], "provider_id": item.get("id"), "title": item.get("title"), "url": item.get("url"), "excerpt": item.get("excerpt", "")[:1200]})
+                excerpt_limit = 9_000 if provider == "github" else 1_200
+                results.append({
+                    "provider": provider,
+                    "connection_scope": row["scope"],
+                    "provider_id": item.get("id"),
+                    "title": item.get("title"),
+                    "url": item.get("url"),
+                    "excerpt": item.get("excerpt", "")[:excerpt_limit],
+                    "status": "connected",
+                })
+        except HTTPException as exc:
+            # Une connexion GitHub liée mais sans accès au dépôt doit être visible par l'agent,
+            # pas silencieusement confondue avec une recherche sans résultat.
+            if provider == "github":
+                results.append({
+                    "provider": provider,
+                    "connection_scope": row["scope"],
+                    "title": "GitHub : accès au dépôt impossible",
+                    "url": None,
+                    "excerpt": str(exc.detail)[:700],
+                    "status": "unavailable",
+                })
         except Exception:
             # Un provider défaillant ne bloque jamais la mission et aucun secret n'est logué.
-            continue
+            if provider == "github":
+                results.append({
+                    "provider": provider,
+                    "connection_scope": row["scope"],
+                    "title": "GitHub : erreur de lecture",
+                    "url": None,
+                    "excerpt": "La connexion GitHub n'a pas permis de lire ce dépôt. Vérifiez l'accès au dépôt et reconnectez GitHub si nécessaire.",
+                    "status": "unavailable",
+                })
+    if (
+        agent_key is not None
+        and agent_can_access_connector(agent_key, "github")
+        and (provider_filter is None or "github" in provider_filter)
+        and "github" not in seen_providers
+    ):
+        results.append({
+            "provider": "github",
+            "title": "GitHub non connecté",
+            "url": None,
+            "excerpt": "Aucune connexion GitHub active n'est disponible pour cette organisation ou cet utilisateur. Connectez GitHub dans les paramètres Harmonia.",
+            "status": "unavailable",
+        })
     return results[:20]
 
 

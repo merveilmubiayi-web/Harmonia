@@ -52,3 +52,14 @@ def test_conversation_reply_includes_saved_professional_profile(monkeypatch):
 def test_developer_job_title_is_not_an_execution_command():
     assert conversations._is_mission_request("Je suis développeur") is False
     assert conversations._is_mission_request("Trouve-moi des offres de travail") is True
+
+
+def test_natural_language_creation_requests_are_missions_but_explanations_are_not():
+    assert conversations._is_mission_request("Tu peux me faire un site web ?") is True
+    assert conversations._is_mission_request("Je voudrais une application mobile") is True
+    assert conversations._is_mission_request("J'aimerais un site web") is True
+    assert conversations._is_mission_request("Can you build a website?") is True
+    assert conversations._is_mission_request("Comment créer un site web ?") is False
+    assert conversations._is_mission_request("Peux-tu me dire comment créer un site ?") is False
+    assert conversations._is_mission_request("Est-ce qu'il peut créer un site web ?") is False
+    assert conversations._is_mission_request("Peux-tu créer un site web ?") is True

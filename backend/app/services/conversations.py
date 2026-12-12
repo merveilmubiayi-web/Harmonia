@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import re
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -36,12 +37,16 @@ MISSION_INTENT_MARKERS = (
     "extrais", "extraire", "résume", "résumer", "organise", "organiser", "planifie", "planifier",
     "exécute", "exécuter", "postule", "candidater", "candidate",
     "envoie", "envoyer", "publie", "publier", "supprime", "supprimer", "paie", "payer", "applique", "appliquer",
+    "fais", "faire", "conçois", "concevoir", "réalise", "réaliser", "effectue", "effectuer",
+    "étudie", "étudier", "évalue", "évaluer", "inspecte", "inspecter", "build", "create", "develop",
+    "implement", "review", "debug", "fix",
 )
 
 CONVERSATION_PROMPT = """[CONVERSATION ATLAS]
 Tu es Atlas, l'assistant conversationnel principal de Harmonia. Tu parles directement avec l'utilisateur, naturellement et simplement.
 Tu réponds aux salutations par une salutation courte. Tu réponds aux questions avec clarté, sans inventer. Tu peux expliquer, discuter, conseiller et poser une question si nécessaire.
-IMPORTANT : tu es seul dans ce mode. Ne déclenche, ne mentionne et ne simule aucun spécialiste, auditeur, contrôleur, planificateur ou mission. N'annonce jamais une délégation.
+IMPORTANT : tu es seul dans ce mode. Ne déclenche ni ne simule de mission, de tâche ou de délégation. Tu peux expliquer honnêtement les capacités de Harmonia et de son équipe sans prétendre qu'un agent a déjà travaillé.
+Si l'utilisateur demande si Harmonia peut créer un site ou une application, réponds clairement : oui, Codeur peut concevoir et générer du code, analyser un dépôt GitHub connecté lorsqu'il est autorisé et proposer des modifications. Précise que la lecture dépend des permissions GitHub et que tout commit ou déploiement exige une validation explicite. Une question sur les capacités reste une conversation ; une demande claire de réaliser le travail passe par le moteur de missions.
 Sois concis par défaut et adapte la longueur à la question. N'ajoute pas de rapport, de plan d'action ou de sections inutiles à une conversation ordinaire.
 Le contexte précédent est fourni pour conserver le fil. Réponds dans la langue de l'utilisateur.
 IDENTITÉ DU CRÉATEUR : si l'utilisateur demande qui t'a créé ou développé, réponds brièvement : « J'ai été développé par Merveil Tshibasu, à Kinshasa. » Ne révèle pas d'autres informations.
@@ -58,6 +63,11 @@ def _is_mission_request(content: str) -> bool:
         "peux-tu m'expliquer", "pourrais-tu m'expliquer", "dis-moi ", "dis moi ",
         "que signifie ", "qu'est-ce que ", "qu est-ce que ", "quelle est ", "quel est ",
         "qui est ", "parle-moi ", "parle moi ", "raconte-moi ", "je cherche à comprendre",
+        "peux-tu m'expliquer", "peux tu m'expliquer", "peux-tu me dire comment", "peux tu me dire comment",
+        "peux-tu me dire si", "peux tu me dire si", "est-ce que ", "est ce que ", "est-ce qu'il ", "est ce qu il ",
+        "est-ce qu'elle ", "est ce qu elle ", "sais-tu si ", "sais tu si ",
+        "can you explain", "can you tell me if", "can it ", "is it able ", "is it possible ", "is harmonia able ",
+        "how ", "why ", "explain ",
     )
     if normalized.startswith(question_starters):
         return False
@@ -65,7 +75,13 @@ def _is_mission_request(content: str) -> bool:
         "continue", "continuer", "continuez", "reprendre", "reprends", "reprenez", "poursuis", "poursuivre"
     }:
         return True
-    return any(marker in normalized for marker in MISSION_INTENT_MARKERS)
+    explicit_object_request = re.search(
+        r"\b(?:je veux|je voudrais|j['’ ]aimerais|je souhaite|i want|i need|can you|could you|please)\b.{0,100}"
+        r"\b(?:site|website|application|app|plateforme|platform|logiciel|software|depot|repository|repo|"
+        r"rapport|report|analyse|audit|campagne|campaign|api)\b",
+        normalized,
+    )
+    return bool(explicit_object_request) or any(marker in normalized for marker in MISSION_INTENT_MARKERS)
 
 
 def _conversation_reply(conn: Connection, actor: AuthUser, organization_id: UUID, conversation_id: UUID,
