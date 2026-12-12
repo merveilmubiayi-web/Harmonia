@@ -87,6 +87,16 @@ OAUTH = {
     },
 }
 
+# First API-key providers exposed through tenant-owned encrypted credentials.
+# Each provider is added only with a documented read/search operation.
+API_KEY_CONNECTORS: dict[str, dict[str, Any]] = {
+    "tavily": {"name": "Tavily", "category": "research", "fields": {"api_key": "Clé API"}, "actions": ["search"]},
+    "firecrawl": {"name": "Firecrawl", "category": "research", "fields": {"api_key": "Clé API"}, "actions": ["scrape"]},
+    "apollo": {"name": "Apollo", "category": "sales", "fields": {"api_key": "Clé API"}, "actions": ["people_search"]},
+    "hunter": {"name": "Hunter", "category": "sales", "fields": {"api_key": "Clé API"}, "actions": ["domain_search"]},
+    "serper": {"name": "Serper", "category": "research", "fields": {"api_key": "Clé API"}, "actions": ["search"]},
+}
+
 # Connectors are exposed by least privilege to the specialist that needs them.
 # Read access is scoped by agent; write operations use the separate allowlist below
 # and are only executed after a persisted human approval.
