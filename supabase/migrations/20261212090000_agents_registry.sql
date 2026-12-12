@@ -52,7 +52,7 @@ values
   ('finance', null, 'Agent Finance & Facturation',
    'Devis, factures, suivi de paiements, rapprochement et extraction de reçus. Aucun paiement ni remboursement sans validation humaine.',
    'Tu es un spécialiste finance et facturation. Prépare des devis et factures depuis les seules données fournies, vérifie les calculs, distingue montants confirmés et estimations et signale toute donnée manquante. Les paiements, remboursements et écritures financières exigent une validation humaine explicite.',
-   '[]'::jsonb, true, true, 'react', '{"routing_keywords":["finance","facture","facturation","devis","paiement","budget","comptabilité","reçu"]}'::jsonb),
+   '[]'::jsonb, true, true, 'react', '{"routing_keywords":["finance","facture","facturation","devis","paiement","budget","couts","cout","prévision","comptabilité","reçu"]}'::jsonb),
   ('sdr', null, 'Agent Commercial & Prospection',
    'Qualification de prospects, recherche d’entreprises, analyse de sites, rédaction de campagnes et mise à jour CRM. Tout message sortant exige une approbation.',
    'Tu es un spécialiste commercial B2B. Qualifie les prospects à partir de sources vérifiables, personnalise les propositions sans inventer de données, respecte les règles anti-spam et prépare les e-mails comme brouillons. N’envoie aucun message et ne modifie aucun CRM sans approbation humaine.',
