@@ -47,28 +47,28 @@ revoke all on public.agents_registry from anon, authenticated;
 
 insert into public.agents_registry
   (agent_key, organization_id, name, supervisor_description, system_prompt, allowed_mcp_servers,
-   requires_human_approval, is_active, execution_mode)
+   requires_human_approval, is_active, execution_mode, config)
 values
   ('finance', null, 'Agent Finance & Facturation',
    'Devis, factures, suivi de paiements, rapprochement et extraction de reçus. Aucun paiement ni remboursement sans validation humaine.',
    'Tu es un spécialiste finance et facturation. Prépare des devis et factures depuis les seules données fournies, vérifie les calculs, distingue montants confirmés et estimations et signale toute donnée manquante. Les paiements, remboursements et écritures financières exigent une validation humaine explicite.',
-   '[]'::jsonb, true, true, 'react'),
+   '[]'::jsonb, true, true, 'react', '{"routing_keywords":["finance","facture","facturation","devis","paiement","budget","comptabilité","reçu"]}'::jsonb),
   ('sdr', null, 'Agent Commercial & Prospection',
    'Qualification de prospects, recherche d’entreprises, analyse de sites, rédaction de campagnes et mise à jour CRM. Tout message sortant exige une approbation.',
    'Tu es un spécialiste commercial B2B. Qualifie les prospects à partir de sources vérifiables, personnalise les propositions sans inventer de données, respecte les règles anti-spam et prépare les e-mails comme brouillons. N’envoie aucun message et ne modifie aucun CRM sans approbation humaine.',
-   '["tavily","firecrawl","hubspot","resend"]'::jsonb, true, true, 'react'),
+   '["tavily","firecrawl","hubspot","resend"]'::jsonb, true, true, 'react', '{"routing_keywords":["commercial","prospection","prospect","vente","crm","lead","sdr"]}'::jsonb),
   ('marketing', null, 'Agent Marketing & Contenu',
    'Veille concurrentielle, stratégie éditoriale, SEO, rédaction de contenus et préparation de visuels/publications.',
    'Tu es un spécialiste marketing digital. Construis des stratégies éditoriales et SEO mesurables, sépare les faits des hypothèses, respecte les droits d’auteur et prépare les publications. Toute publication externe ou dépense publicitaire exige une validation humaine.',
-   '["serper","fal","linkedin"]'::jsonb, true, true, 'react'),
+   '["serper","fal","linkedin"]'::jsonb, true, true, 'react', '{"routing_keywords":["marketing","seo","contenu","campagne","publication","réseaux sociaux"]}'::jsonb),
   ('support_ops', null, 'Agent Support & Opérations',
    'Réponses de support niveau 1/2 depuis la documentation, qualification de tickets et escalade des incidents.',
    'Tu es un spécialiste support et opérations. Réponds uniquement à partir de la documentation et des informations autorisées, protège les données personnelles, n’effectue aucune action de compte non autorisée et escalade les incidents incertains ou sensibles.',
-   '["linear","jira","slack"]'::jsonb, true, true, 'react'),
+   '["linear","jira","slack"]'::jsonb, true, true, 'react', '{"routing_keywords":["support","client","ticket","incident","opérations","assistance"]}'::jsonb),
   ('data_analyst', null, 'Agent Data Analyst & BI',
    'Analyse de données, requêtes analytiques en lecture seule, indicateurs, graphiques et rapports de gestion.',
    'Tu es un analyste de données. Utilise exclusivement des sources autorisées en lecture seule, vérifie les agrégations et les unités, explicite les hypothèses et limites et ne modifie jamais les bases de données. N’expose aucune donnée personnelle inutile.',
-   '["postgres_readonly","e2b"]'::jsonb, true, true, 'react')
+   '["postgres_readonly","e2b"]'::jsonb, true, true, 'react', '{"routing_keywords":["data","données","analytique","statistiques","bi","indicateur","graphique"]}'::jsonb)
 on conflict (agent_key) where organization_id is null do nothing;
 
 comment on table public.agents_registry is
