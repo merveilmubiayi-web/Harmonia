@@ -26,7 +26,7 @@ def test_tenant_server_exposes_only_supported_oauth_read_tools(monkeypatch):
     monkeypatch.setitem(sys.modules, "fastmcp", SimpleNamespace(FastMCP=lambda name: fake))
 
     server = mcp_connectors.build_tenant_mcp_server(
-        ["google_drive", "gmail", "stripe", "github"],
+        ["google_drive", "gmail", "linkedin", "github"],
         actor=SimpleNamespace(id=uuid4(), email="member@example.test"),
         organization_id=uuid4(),
     )
@@ -49,7 +49,7 @@ def test_tenant_server_returns_none_when_no_oauth_provider_is_supported(monkeypa
     fake = FakeFastMCP("unused")
     monkeypatch.setitem(sys.modules, "fastmcp", SimpleNamespace(FastMCP=lambda name: fake))
     assert mcp_connectors.build_tenant_mcp_server(
-        ["stripe", "linkedin"],
+        ["linkedin", "e2b"],
         actor=SimpleNamespace(id=uuid4(), email="member@example.test"),
         organization_id=uuid4(),
     ) is None
