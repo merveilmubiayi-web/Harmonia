@@ -363,7 +363,7 @@ export const api = {
       { method: "POST" }
     ),
   connectConnectorApiKey: (orgId: string, provider: string, apiKey: string, scope: "organization" | "personal") =>
-    authedFetch<ConnectorConnection>(`/organizations/${orgId}/connectors/${provider}/api-key`, {
+    authedFetch<{ id: string; provider: string; scope: string; status: string; account_label: string | null }>(`/organizations/${orgId}/connectors/${provider}/api-key`, {
       method: "POST",
       body: JSON.stringify({ api_key: apiKey, scope }),
     }),
