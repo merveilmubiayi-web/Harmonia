@@ -709,7 +709,7 @@ def get_registered_agent(
 ) -> dict:
     require_capability(conn, user, organization_id, Capability.AGENTS_MANAGE)
     agent = agent_registry_service.get_agent(conn, organization_id, agent_key, active_only=False)
-    if agent is None or agent["organization_id"] != organization_id:
+    if agent is None:
         raise HTTPException(404, "Agent personnalisé introuvable.")
     return agent
 
