@@ -238,6 +238,132 @@ def decrypt_token(ciphertext: bytes, *, associated_data: bytes) -> str:
     return _cipher().decrypt(ciphertext[:12], ciphertext[12:], associated_data).decode()
 
 
+def connect_api_key(
+    conn: Connection,
+    actor: AuthUser,
+    organization_id: UUID,
+    provider: str,
+    scope: str,
+    credentials: dict[str, str],
+    account_label: str | None = None,
+) -> dict[str, Any]:
+    """Store provider credentials encrypted and scoped to one user or organization."""
+    spec = API_KEY_CONNECTORS.get(provider)
+    if spec is None:
+        raise HTTPException(status_code=404, detail="Ce fournisseur ne prend pas encore en charge une connexion par clé API.")
+    if scope not in {"organization", "personal"}:
+        raise HTTPException(status_code=422, detail="Portée de connexion invalide.")
+    if get_active_membership(conn, actor.id, organization_id) is None:
+        raise HTTPException(status_code=404, detail="Organisation introuvable")
+    if scope == "organization":
+        require_capability(conn, actor, organization_id, Capability.INTEGRATIONS_MANAGE)
+
+    required_fields = set(spec["fields"])
+    if set(credentials) != required_fields:
+        raise HTTPException(status_code=422, detail="Les champs d'identification fournis ne correspondent pas au connecteur.")
+    clean: dict[str, str] = {}
+    for key, value in credentials.items():
+        if not isinstance(value, str):
+            raise HTTPException(status_code=422, detail="Identifiant de connecteur invalide.")
+        normalized = value.strip()
+        if not normalized or len(normalized) > 4096 or any(ord(ch) < 32 for ch in normalized):
+            raise HTTPException(status_code=422, detail="Identifiant de connecteur invalide.")
+        clean[key] = normalized
+
+    owner_id = actor.id if scope == "personal" else None
+    existing = conn.execute(
+        """select id from public.connector_connections
+           where organization_id=%s and provider=%s and scope=%s
+             and coalesce(owner_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+                 = coalesce(%s, '00000000-0000-0000-0000-000000000000'::uuid)
+             and status <> 'revoked' limit 1""",
+        (organization_id, provider, scope, owner_id),
+    ).fetchone()
+    if existing:
+        connection_id = existing["id"]
+        conn.execute(
+            """update public.connector_connections
+               set status='connected', account_label=%s, granted_scopes=%s,
+                   connected_by=%s, revoked_at=null, updated_at=now()
+               where id=%s""",
+            ((account_label or f"{spec['name']} API")[:120], ["mcp:read"], actor.id, connection_id),
+        )
+    else:
+        row = conn.execute(
+            """insert into public.connector_connections
+               (organization_id, provider, scope, owner_user_id, connected_by,
+                status, account_label, granted_scopes)
+               values (%s,%s,%s,%s,%s,'connected',%s,%s) returning id""",
+            (
+                organization_id, provider, scope, owner_id, actor.id,
+                (account_label or f"{spec['name']} API")[:120], ["mcp:read"],
+            ),
+        ).fetchone()
+        connection_id = row["id"]
+
+    ciphertext = encrypt_token(
+        json.dumps(clean, separators=(",", ":"), ensure_ascii=False),
+        associated_data=str(connection_id).encode(),
+    )
+    conn.execute(
+        """insert into public.connector_credentials
+           (connection_id, access_token_ciphertext, refresh_token_ciphertext,
+            token_type, expires_at, updated_at)
+           values (%s,%s,null,'mcp_api_key_json',null,now())
+           on conflict (connection_id) do update
+           set access_token_ciphertext=excluded.access_token_ciphertext,
+               refresh_token_ciphertext=null, token_type='mcp_api_key_json',
+               expires_at=null, updated_at=now()""",
+        (connection_id, ciphertext),
+    )
+    record_event(conn, organization_id, actor.id, "connector.api_key_connected", {
+        "provider": provider, "scope": scope, "connection_id": str(connection_id),
+    })
+    conn.commit()
+    return {
+        "id": str(connection_id),
+        "provider": provider,
+        "scope": scope,
+        "status": "connected",
+        "account_label": (account_label or f"{spec['name']} API")[:120],
+    }
+
+
+def load_api_key_credentials(
+    conn: Connection,
+    actor: AuthUser,
+    organization_id: UUID,
+    provider: str,
+) -> dict[str, str]:
+    """Resolve and decrypt only the active tenant/user credential for one provider."""
+    if provider not in API_KEY_CONNECTORS:
+        raise HTTPException(status_code=404, detail="Connecteur API inconnu.")
+    if get_active_membership(conn, actor.id, organization_id) is None:
+        raise HTTPException(status_code=404, detail="Organisation introuvable")
+    row = conn.execute(
+        """select c.id, cr.access_token_ciphertext, cr.token_type
+           from public.connector_connections c
+           join public.connector_credentials cr on cr.connection_id=c.id
+           where c.organization_id=%s and c.provider=%s and c.status='connected'
+             and (c.scope='organization' or c.owner_user_id=%s)
+           order by case when c.scope='personal' then 0 else 1 end, c.updated_at desc
+           limit 1""",
+        (organization_id, provider, actor.id),
+    ).fetchone()
+    if row is None or row["token_type"] != "mcp_api_key_json":
+        raise HTTPException(status_code=409, detail=f"Connectez d'abord {API_KEY_CONNECTORS[provider]['name']} dans les connecteurs de Harmonia.")
+    try:
+        payload = json.loads(decrypt_token(
+            bytes(row["access_token_ciphertext"]),
+            associated_data=str(row["id"]).encode(),
+        ))
+    except Exception:
+        raise HTTPException(status_code=503, detail="Impossible de déchiffrer les identifiants du connecteur.") from None
+    if not isinstance(payload, dict) or set(payload) != set(API_KEY_CONNECTORS[provider]["fields"]):
+        raise HTTPException(status_code=503, detail="Les identifiants enregistrés pour ce connecteur sont invalides.")
+    return payload
+
+
 def _extract_granted_scopes(provider: str, payload: dict[str, Any]) -> list[str]:
     """Extract scopes actually reported by OAuth; never infer Google write grants."""
     granted: list[str] = []
