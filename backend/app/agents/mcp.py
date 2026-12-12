@@ -8,7 +8,6 @@ import json
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator
 
-from app.agents.specialists import AgentSpec
 from app.config import get_settings
 from app.services.agent_registry import MCP_SERVER_KEYS
 
