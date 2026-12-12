@@ -878,8 +878,11 @@ def _provider_search(provider: str, token: str, query: str) -> list[dict]:
             data = client.get(f"https://api.resend.com/emails/{q}")
             data.raise_for_status()
             item = data.json() or {}
+            recipients = item.get("to") or []
+            if isinstance(recipients, list):
+                recipients = ", ".join(str(value) for value in recipients)
             return [{"title": f"Email Resend {item.get('id', q)}", "url": None,
-                     "excerpt": " — ".join(filter(None, [item.get("from"), item.get("to"), item.get("subject"), item.get("last_event")]))[:1200]}] if item else []
+                     "excerpt": " — ".join(filter(None, [item.get("from"), recipients, item.get("subject"), item.get("last_event")]))[:1200]}] if item else []
         if provider == "tavily":
             data = client.post(
                 "https://api.tavily.com/search",
