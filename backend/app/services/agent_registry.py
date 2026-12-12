@@ -71,8 +71,8 @@ def _validate(payload: dict[str, Any], *, creating: bool) -> dict[str, Any]:
         raise HTTPException(422, "is_active doit être booléen.")
 
     if "execution_mode" in data:
-        if data["execution_mode"] not in {"react", "workflow", "legacy"}:
-            raise HTTPException(422, "execution_mode invalide.")
+        if data["execution_mode"] != "react":
+            raise HTTPException(422, "Seuls les agents ReAct configurables sont activés dans cette phase.")
     if "workflow_key" in data:
         if data["workflow_key"] is not None and data["workflow_key"] not in WORKFLOW_KEYS:
             raise HTTPException(422, "workflow_key ne correspond à aucun sous-graphe autorisé.")
