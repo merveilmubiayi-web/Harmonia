@@ -197,6 +197,11 @@ def _call_agent(
                 ctx.conn.commit()
                 if config is None:
                     raise LookupError("Le spécialiste configuré est introuvable ou désactivé.")
+                allowed_roles = (config.get("config") or {}).get(
+                    "allowed_roles", ["owner", "admin", "member", "approver"]
+                )
+                if ctx.actor_role.value not in allowed_roles:
+                    raise PermissionError("Le rôle de l'utilisateur ne permet plus d'utiliser ce spécialiste.")
                 output = SpecialistAgentFactory(ctx.llm).run(
                     config, instruction=instruction, previous_results=previous, original_request=original_request
                 )
