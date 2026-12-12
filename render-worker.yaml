@@ -1,0 +1,95 @@
+# Blueprint dédié au worker ATLAS.
+# Ce fichier est volontairement séparé du service web existant.
+# Le premier sync Render doit être relu et approuvé avant toute création facturable.
+services:
+  - type: worker
+    name: harmonia-mission-worker
+    runtime: python
+    region: frankfurt
+    plan: starter
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: cd backend && python -m app.mission_worker
+    autoDeployTrigger: off
+    envVars:
+      - key: DATABASE_URL
+        fromService:
+          name: harmonia-api
+          type: web
+          envVarKey: DATABASE_URL
+      - key: SUPABASE_URL
+        fromService:
+          name: harmonia-api
+          type: web
+          envVarKey: SUPABASE_URL
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        fromService:
+          name: harmonia-api
+          type: web
+          envVarKey: SUPABASE_SERVICE_ROLE_KEY
+      - key: LLM_PROVIDER
+        fromService:
+          name: harmonia-api
+          type: web
+          envVarKey: LLM_PROVIDER
+      - key: OPENAI_API_KEY
+        fromService:
+          name: harmonia-api
+          type: web
+          envVarKey: OPENAI_API_KEY
+      - key: OPENAI_MODEL
+        fromService:
+          name: harmonia-api
+          type: web
+          envVarKey: OPENAI_MODEL
+      - key: OPENROUTER_API_KEY
+        fromService:
+          name: harmonia-api
+          type: web
+          envVarKey: OPENROUTER_API_KEY
+      - key: OPENROUTER_MODEL
+        fromService:
+          name: harmonia-api
+          type: web
+          envVarKey: OPENROUTER_MODEL
+      - key: EXA_API_KEY
+        fromService:
+          name: harmonia-api
+          type: web
+          envVarKey: EXA_API_KEY
+      - key: CONNECTOR_ENCRYPTION_KEY
+        fromService:
+          name: harmonia-api
+          type: web
+          envVarKey: CONNECTOR_ENCRYPTION_KEY
+      - key: CONNECTOR_OAUTH_REDIRECT_BASE_URL
+        fromService:
+          name: harmonia-api
+          type: web
+          envVarKey: CONNECTOR_OAUTH_REDIRECT_BASE_URL
+      - key: GITHUB_CLIENT_ID
+        fromService:
+          name: harmonia-api
+          type: web
+          envVarKey: GITHUB_CLIENT_ID
+      - key: GITHUB_CLIENT_SECRET
+        fromService:
+          name: harmonia-api
+          type: web
+          envVarKey: GITHUB_CLIENT_SECRET
+      - key: GOOGLE_CLIENT_ID
+        fromService:
+          name: harmonia-api
+          type: web
+          envVarKey: GOOGLE_CLIENT_ID
+      - key: GOOGLE_CLIENT_SECRET
+        fromService:
+          name: harmonia-api
+          type: web
+          envVarKey: GOOGLE_CLIENT_SECRET
+      - key: FRONTEND_URL
+        fromService:
+          name: harmonia-api
+          type: web
+          envVarKey: FRONTEND_URL
+      - key: LOG_LEVEL
+        value: INFO
