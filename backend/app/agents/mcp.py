@@ -61,6 +61,8 @@ MCP_OAUTH_CLIENT_FIELDS: dict[str, tuple[str, str]] = {
 
 def catalog_snapshot() -> list[dict[str, Any]]:
     """Return non-secret deployment readiness; tenant OAuth tokens are never exposed."""
+    from app.agents.mcp_connectors import MCP_API_KEY_PROVIDERS
+
     settings = get_settings()
     remote_configured = set(configured_mcp_servers())
     items = []
@@ -71,14 +73,18 @@ def catalog_snapshot() -> list[dict[str, Any]]:
             and getattr(settings, oauth_fields[0], None)
             and getattr(settings, oauth_fields[1], None)
         )
-        tenant_bridge = key in MCP_OAUTH_CLIENT_FIELDS
+        tenant_oauth_bridge = key in MCP_OAUTH_CLIENT_FIELDS
+        tenant_api_key_bridge = key in MCP_API_KEY_PROVIDERS
+        tenant_bridge = tenant_oauth_bridge or tenant_api_key_bridge
         remote_ready = key in remote_configured
         if remote_ready:
             readiness = "remote_endpoint_configured"
-        elif tenant_bridge and oauth_configured:
+        elif tenant_oauth_bridge and oauth_configured:
             readiness = "tenant_oauth_ready"
-        elif tenant_bridge:
+        elif tenant_oauth_bridge:
             readiness = "oauth_application_setup_required"
+        elif tenant_api_key_bridge:
+            readiness = "tenant_api_key_ready"
         else:
             readiness = "adapter_pending"
         items.append({
@@ -86,7 +92,8 @@ def catalog_snapshot() -> list[dict[str, Any]]:
             **MCP_SERVER_CATALOG[key],
             "configured": remote_ready or oauth_configured,
             "runtime_available": remote_ready or oauth_configured,
-            "tenant_oauth_bridge": tenant_bridge,
+            "tenant_oauth_bridge": tenant_oauth_bridge,
+            "tenant_api_key_bridge": tenant_api_key_bridge,
             "tenant_connection_required": tenant_bridge,
             "readiness": readiness,
             "tool_execution": "explicit_allowlist_read_only",
@@ -171,8 +178,8 @@ async def open_mcp_tools(
         server for server in declared_servers
         if any(name.startswith(f"{server}_") for name in tool_allowlist)
     }
-    from app.agents.mcp_connectors import MCP_OAUTH_PROVIDERS
-    local_requested = requested & set(MCP_OAUTH_PROVIDERS) if connector_actor and organization_id else set()
+    from app.agents.mcp_connectors import MCP_TENANT_PROVIDERS
+    local_requested = requested & set(MCP_TENANT_PROVIDERS) if connector_actor and organization_id else set()
     remote_requested = requested - local_requested
     catalog = configured_mcp_servers()
     missing = remote_requested - set(catalog)
