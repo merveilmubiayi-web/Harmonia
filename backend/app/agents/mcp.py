@@ -5,9 +5,11 @@ servers and credentials are never configurable by tenant members.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator
+from urllib.parse import urlsplit
 
 from app.config import get_settings
 from app.services.agent_registry import MCP_SERVER_KEYS
@@ -76,10 +78,20 @@ def configured_mcp_servers() -> dict[str, dict[str, Any]]:
     for key, spec in servers.items():
         if not isinstance(spec, dict) or not isinstance(spec.get("url"), str):
             raise MCPConfigurationError(f"Le serveur MCP {key} doit utiliser un endpoint HTTPS distant.")
-        if not spec["url"].startswith("https://"):
+        parsed_url = urlsplit(spec["url"])
+        if parsed_url.scheme != "https" or not parsed_url.hostname:
             raise MCPConfigurationError(f"Le serveur MCP distant {key} doit utiliser HTTPS.")
-        if any(part in spec["url"] for part in ("@", "#")):
-            raise MCPConfigurationError(f"URL MCP invalide pour {key}; aucun identifiant ne doit figurer dans l'URL.")
+        if parsed_url.username or parsed_url.password or parsed_url.query or parsed_url.fragment:
+            raise MCPConfigurationError(f"URL MCP invalide pour {key}; aucun secret, paramètre ou fragment ne doit figurer dans l'URL.")
+        hostname = parsed_url.hostname.lower()
+        if hostname in {"localhost", "localhost.localdomain"} or hostname.endswith((".local", ".internal")):
+            raise MCPConfigurationError(f"Le serveur MCP {key} doit utiliser un hôte public.")
+        try:
+            address = ipaddress.ip_address(hostname)
+        except ValueError:
+            address = None
+        if address is not None and (not address.is_global):
+            raise MCPConfigurationError(f"Le serveur MCP {key} ne peut pas cibler une adresse IP privée ou réservée.")
         if set(spec) - {"url", "transport"}:
             # No shared bearer tokens, headers, inherited process environment or
             # arbitrary stdio commands: tenant credentials are not yet wired.
