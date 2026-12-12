@@ -72,7 +72,7 @@ def _is_mission_request(content: str) -> bool:
     }:
         return True
     explicit_object_request = re.search(
-        r"\b(?:je veux|je voudrais|j aimerais|i want|i need|can you|could you|please)\b.{0,100}"
+        r"\b(?:je veux|je voudrais|j['’ ]aimerais|je souhaite|i want|i need|can you|could you|please)\b.{0,100}"
         r"\b(?:site|website|application|app|plateforme|platform|logiciel|software|depot|repository|repo|"
         r"rapport|report|analyse|audit|campagne|campaign|api)\b",
         normalized,
