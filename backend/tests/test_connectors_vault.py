@@ -89,15 +89,52 @@ def test_api_key_connection_rejects_non_api_key_provider(monkeypatch):
 
 
 def test_tenant_api_key_provider_search_adapters_are_registered():
-    assert {"tavily", "firecrawl", "serper", "apollo", "linear"} <= connectors.API_KEY_MCP_PROVIDERS
+    assert {"tavily", "firecrawl", "serper", "apollo", "linear", "stripe", "flutterwave", "paystack", "hunter", "resend"} <= connectors.API_KEY_MCP_PROVIDERS
 
 def test_connector_catalog_exposes_api_key_auth_modes(monkeypatch):
     from types import SimpleNamespace
 
     monkeypatch.setattr(connectors, "get_settings", lambda: SimpleNamespace(connector_oauth_redirect_base_url="https://api.example.test"))
     items = {item["provider"]: item for item in connectors.list_catalog()}
-    for provider in ("tavily", "firecrawl", "serper", "apollo", "linear"):
+    for provider in ("tavily", "firecrawl", "serper", "apollo", "linear", "stripe", "flutterwave", "paystack", "hunter", "resend"):
         assert items[provider]["auth_type"] == "api_key"
         assert items[provider]["configured"] is True
         assert items[provider]["scopes"] == ["api_key", "read"]
     assert items["google_drive"]["auth_type"] == "oauth"
+
+@pytest.mark.parametrize(
+    ("provider", "payload"),
+    [
+        ("stripe", {"data": [{"id": "cus_test", "name": "Ada", "email": "ada@example.test"}]}),
+        ("flutterwave", {"data": {"id": 123, "status": "successful", "amount": 20, "currency": "USD", "tx_ref": "tx-test"}}),
+        ("paystack", {"data": {"id": 456, "status": "success", "amount": 2000, "currency": "NGN", "reference": "ref-test"}}),
+        ("hunter", {"data": {"emails": [{"value": "ada@example.test", "first_name": "Ada", "last_name": "Lovelace", "position": "Engineer"}]}}),
+        ("resend", {"id": "email_test", "from": "a@example.test", "to": ["b@example.test"], "subject": "Hello", "last_event": "delivered"}),
+    ],
+)
+def test_read_only_financial_and_sales_provider_adapters(monkeypatch, provider, payload):
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return payload
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            self.headers = kwargs.get("headers", {})
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, *args, **kwargs):
+            return FakeResponse()
+
+    monkeypatch.setattr(connectors.httpx, "Client", FakeClient)
+    results = connectors._provider_search(provider, "tenant-secret-test", "search-term")
+    assert len(results) == 1
+    assert results[0]["title"]
+    assert "tenant-secret-test" not in repr(results)

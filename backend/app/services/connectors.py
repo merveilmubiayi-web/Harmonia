@@ -150,6 +150,11 @@ CONNECTORS = (
     {"provider": "serper", "name": "Serper", "category": "research", "actions": ["search", "read"]},
     {"provider": "apollo", "name": "Apollo", "category": "sales", "actions": ["search", "read"]},
     {"provider": "linear", "name": "Linear", "category": "project_management", "actions": ["search", "read"]},
+    {"provider": "stripe", "name": "Stripe", "category": "payments", "actions": ["search", "read"]},
+    {"provider": "flutterwave", "name": "Flutterwave", "category": "payments", "actions": ["search", "read"]},
+    {"provider": "paystack", "name": "Paystack", "category": "payments", "actions": ["search", "read"]},
+    {"provider": "hunter", "name": "Hunter", "category": "sales", "actions": ["search", "read"]},
+    {"provider": "resend", "name": "Resend", "category": "communication", "actions": ["search", "read"]},
 )
 
 
@@ -201,7 +206,7 @@ def list_catalog() -> list[dict[str, Any]]:
 
 
 
-API_KEY_MCP_PROVIDERS = frozenset({"tavily", "firecrawl", "serper", "apollo", "linear"})
+API_KEY_MCP_PROVIDERS = frozenset({"tavily", "firecrawl", "serper", "apollo", "linear", "stripe", "flutterwave", "paystack", "hunter", "resend"})
 
 
 def connect_api_key(
@@ -844,6 +849,40 @@ def _provider_search(provider: str, token: str, query: str) -> list[dict]:
     if not q:
         return []
     with httpx.Client(timeout=18, headers=headers) as client:
+        if provider == "stripe":
+            data = client.get("https://api.stripe.com/v1/customers/search", params={"query": q, "limit": 5})
+            data.raise_for_status()
+            return [{
+                "title": x.get("name") or x.get("email") or x.get("id", "Client Stripe"),
+                "url": f"https://dashboard.stripe.com/customers/{x.get('id')}" if x.get("id") else None,
+                "excerpt": " — ".join(filter(None, [x.get("email"), x.get("description")]))[:1200],
+            } for x in data.json().get("data", [])[:5]]
+        if provider == "flutterwave":
+            data = client.get(f"https://api.flutterwave.com/v3/transactions/{q}")
+            data.raise_for_status()
+            item = data.json().get("data") or {}
+            return [{"title": f"Transaction Flutterwave {item.get('id', q)}", "url": None,
+                     "excerpt": " — ".join(filter(None, [str(item.get("status") or ""), str(item.get("amount") or ""), str(item.get("currency") or ""), item.get("tx_ref") or ""]))[:1200]}] if item else []
+        if provider == "paystack":
+            data = client.get(f"https://api.paystack.co/transaction/{q}")
+            data.raise_for_status()
+            item = data.json().get("data") or {}
+            return [{"title": f"Transaction Paystack {item.get('id', q)}", "url": None,
+                     "excerpt": " — ".join(filter(None, [str(item.get("status") or ""), str(item.get("amount") or ""), item.get("currency") or "", item.get("reference") or ""]))[:1200]}] if item else []
+        if provider == "hunter":
+            data = client.get("https://api.hunter.io/v2/domain-search", params={"domain": q, "limit": 5, "api_key": token})
+            data.raise_for_status()
+            return [{"title": x.get("value") or "Adresse Hunter", "url": None,
+                     "excerpt": " — ".join(filter(None, [x.get("first_name"), x.get("last_name"), x.get("position"), x.get("type")]))[:1200]} for x in data.json().get("data", {}).get("emails", [])[:5]]
+        if provider == "resend":
+            data = client.get(f"https://api.resend.com/emails/{q}")
+            data.raise_for_status()
+            item = data.json() or {}
+            recipients = item.get("to") or []
+            if isinstance(recipients, list):
+                recipients = ", ".join(str(value) for value in recipients)
+            return [{"title": f"Email Resend {item.get('id', q)}", "url": None,
+                     "excerpt": " — ".join(filter(None, [item.get("from"), recipients, item.get("subject"), item.get("last_event")]))[:1200]}] if item else []
         if provider == "tavily":
             data = client.post(
                 "https://api.tavily.com/search",

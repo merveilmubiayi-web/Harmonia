@@ -1,8 +1,8 @@
-"""Tenant-scoped in-process MCP tools backed by Harmonia's encrypted OAuth vault.
+"""Tenant-scoped in-process MCP tools backed by Harmonia's encrypted connector vault.
 
-Only read/search operations are exposed in this first bridge. Every invocation
+Only bounded read/search operations are exposed. Every invocation
 opens its own database connection and resolves credentials for the requesting
-organization and user; Secrets never enter the model or tool schema.
+organization and user; secrets never enter the model or tool schema.
 """
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from uuid import UUID
 from app.auth import AuthUser
 from app.config import get_settings
 
-# Providers already implemented in connectors.py with OAuth storage, token
-# refresh, membership checks, and read-only search functions.
+# Providers already implemented in connectors.py with OAuth or API-key vault
+# storage, tenant membership checks, and read-only search functions.
 MCP_OAUTH_PROVIDERS: dict[str, str] = {
     "google_drive": "google_drive",
     "gmail": "gmail",
@@ -30,9 +30,22 @@ MCP_API_KEY_PROVIDERS: dict[str, str] = {
     "serper": "serper",
     "apollo": "apollo",
     "linear": "linear",
+    "stripe": "stripe",
+    "flutterwave": "flutterwave",
+    "paystack": "paystack",
+    "hunter": "hunter",
+    "resend": "resend",
 }
 
 MCP_TENANT_PROVIDERS = {**MCP_OAUTH_PROVIDERS, **MCP_API_KEY_PROVIDERS}
+
+MCP_QUERY_HINTS = {
+    "stripe": "La requête doit être une expression de recherche client Stripe, par exemple email:'personne@domaine.com'.",
+    "flutterwave": "Fournissez un identifiant de transaction Flutterwave exact.",
+    "paystack": "Fournissez un identifiant numérique de transaction Paystack exact.",
+    "hunter": "Fournissez uniquement un nom de domaine, par exemple exemple.com.",
+    "resend": "Fournissez un identifiant d’email Resend exact.",
+}
 
 
 def build_tenant_mcp_server(
@@ -88,8 +101,9 @@ def build_tenant_mcp_server(
             name=f"{server_key}_search",
             description=(
                 f"Recherche en lecture seule dans le connecteur {_provider_label(provider)} "
-                "de l'organisation actuellement autorisée. N'accède qu'aux connexions "
-                "OAuth actives de cette organisation ou de cet utilisateur."
+                "de l'organisation actuellement autorisée. N'accède qu'aux identifiants "
+                "chiffrés actifs de cette organisation ou de cet utilisateur. "
+                + MCP_QUERY_HINTS.get(provider, "Les résultats sont limités et en lecture seule.")
             ),
             annotations={"readOnlyHint": True, "destructiveHint": False},
         )(make_search(provider))
