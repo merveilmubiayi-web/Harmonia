@@ -161,7 +161,7 @@ def test_jira_api_credentials_are_validated_and_encrypted(monkeypatch):
 
     monkeypatch.setattr(connectors, "get_active_membership", lambda *args: {"role": "owner"})
     monkeypatch.setattr(connectors, "require_capability", lambda *args: None)
-    monkeypatch.setattr(connectors, "encrypt_token", lambda value, associated_data: captured.setdefault("secret", value) or b"ciphertext")
+    monkeypatch.setattr(connectors, "encrypt_token", lambda value, associated_data: (captured.__setitem__("secret", value), b"ciphertext")[1])
     payload = json.dumps({
         "site_url": "https://example.atlassian.net",
         "email": "member@example.test",
