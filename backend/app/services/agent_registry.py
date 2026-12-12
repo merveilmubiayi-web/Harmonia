@@ -53,6 +53,8 @@ def _validate(payload: dict[str, Any], *, creating: bool) -> dict[str, Any]:
         if unknown:
             raise HTTPException(422, f"Serveur MCP non autorisé dans le catalogue : {', '.join(unknown)}.")
         data["allowed_mcp_servers"] = sorted(set(servers))
+        if set(data["allowed_mcp_servers"]) & SENSITIVE_MCP_SERVERS and data.get("requires_human_approval", True) is False:
+            raise HTTPException(422, "Les agents disposant d’outils à effets externes doivent conserver la validation humaine.")
 
     if "rag_collection_id" in data and data["rag_collection_id"] is not None:
         value = str(data["rag_collection_id"]).strip()
