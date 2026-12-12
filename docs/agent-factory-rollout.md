@@ -42,6 +42,7 @@ approval are a separate next phase.
 - MCP server endpoints and credentials come from deployment-managed `MCP_SERVERS_JSON`,
   never from organization-controlled configuration.
 - Agent rows may select only known MCP server keys. The server catalog remains authoritative.
+- Historical specialist keys (including Recruteur) cannot be shadowed by tenant registry rows.
 - Unknown servers, missing server configuration, unknown workflow keys, and invalid
   configurations fail closed.
 - Agents with side-effect-capable MCP servers cannot disable human approval.
