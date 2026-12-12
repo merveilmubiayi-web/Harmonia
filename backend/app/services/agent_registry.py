@@ -108,7 +108,10 @@ def _validate(payload: dict[str, Any], *, creating: bool) -> dict[str, Any]:
             ):
                 raise HTTPException(422, "config.allowed_mcp_tools doit être une liste de noms d'outils MCP valides.")
             configured_servers = set(data.get("allowed_mcp_servers", []))
-            if any(not any(name.startswith(f"{server}_") for server in configured_servers) for name in allowed_mcp_tools):
+            if (creating and allowed_mcp_tools and not configured_servers) or (
+                configured_servers
+                and any(not any(name.startswith(f"{server}_") for server in configured_servers) for name in allowed_mcp_tools)
+            ):
                 raise HTTPException(422, "Chaque outil MCP autorisé doit appartenir à un serveur présent dans allowed_mcp_servers.")
             config["allowed_mcp_tools"] = sorted(set(allowed_mcp_tools))
     allowed = {
