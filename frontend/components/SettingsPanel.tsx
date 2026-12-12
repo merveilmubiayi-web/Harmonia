@@ -74,6 +74,7 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
   const [scope, setScope] = useState<"personal" | "organization">("personal");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const canShare = org.role === "owner" || org.role === "admin";
 
@@ -105,6 +106,22 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
       window.location.assign(result.authorization_url);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Impossible de démarrer la connexion OAuth.");
+      setBusy(null);
+    }
+  }
+
+  async function connectApiKey(provider: string) {
+    const apiKey = (apiKeys[provider] || "").trim();
+    if (!apiKey) { setError("Saisissez une clé API pour continuer."); return; }
+    setBusy(provider);
+    setError(null);
+    try {
+      await api.connectConnectorApiKey(org.id, provider, apiKey, scope);
+      setApiKeys((current) => ({ ...current, [provider]: "" }));
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Impossible d’enregistrer cette clé API.");
+    } finally {
       setBusy(null);
     }
   }
@@ -168,6 +185,21 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
                     {linkedForScope.map((c) => (
                       <button key={c.id} type="button" className="btn btn-ghost" style={{ fontSize: 11 }} disabled={!!busy} onClick={() => revoke(c.id)}>Déconnecter</button>
                     ))}
+                  </div>
+                ) : item.auth_type === "api_key" ? (
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                    <input
+                      aria-label={`Clé API ${item.name}`}
+                      type="password"
+                      autoComplete="off"
+                      value={apiKeys[item.provider] || ""}
+                      onChange={(event) => setApiKeys((current) => ({ ...current, [item.provider]: event.target.value }))}
+                      placeholder="Clé API"
+                      style={{ width: 132, minWidth: 0, padding: "7px 8px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 11.5 }}
+                    />
+                    <button type="button" className="btn btn-primary" style={{ minWidth: 84 }} disabled={!!busy || !apiKeys[item.provider]?.trim() || (scope === "organization" && !canShare)} onClick={() => connectApiKey(item.provider)}>
+                      {busy === item.provider ? "Enregistrement…" : "Connecter"}
+                    </button>
                   </div>
                 ) : item.configured === false ? (
                   <span title={item.setup_note || "Identifiants OAuth à configurer côté serveur"} style={{ fontSize: 11, color: "var(--text-faint)", whiteSpace: "nowrap" }}>À configurer</span>
