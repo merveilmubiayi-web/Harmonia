@@ -53,7 +53,8 @@ OAUTH = {
         "client": ("slack_client_id", "slack_client_secret"),
         "authorize": "https://slack.com/oauth/v2/authorize",
         "token": "https://slack.com/api/oauth.v2.access",
-        "scopes": ["channels:read", "search:read", "users:read"],
+        # Slack OAuth v2 separates bot scopes (scope) from user scopes (user_scope).
+        "scopes": ["channels:read"],
         "pkce": False,
     },
     "notion": {
