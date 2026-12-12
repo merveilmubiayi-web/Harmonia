@@ -58,6 +58,7 @@ def catalog_snapshot() -> list[dict[str, Any]]:
             **MCP_SERVER_CATALOG[key],
             "configured": key in configured,
             "tenant_oauth_bridge": key in {"google_drive", "gmail", "google_calendar", "github", "slack", "hubspot"},
+            "tenant_api_key_bridge": key in {"tavily", "firecrawl", "apollo", "hunter", "serper"},
             "tool_execution": "explicit_allowlist_read_only",
             "write_actions_enabled": False,
         }
@@ -142,7 +143,14 @@ async def open_mcp_tools(
         if any(name.startswith(f"{server}_") for name in tool_allowlist)
     }
     from app.agents.mcp_connectors import MCP_OAUTH_PROVIDERS
-    local_requested = requested & set(MCP_OAUTH_PROVIDERS) if connector_actor and organization_id else set()
+    from app.agents.mcp_api_connectors import MCP_API_KEY_PROVIDERS
+    if connector_actor and organization_id:
+        oauth_requested = requested & set(MCP_OAUTH_PROVIDERS)
+        api_key_requested = requested & MCP_API_KEY_PROVIDERS
+    else:
+        oauth_requested = set()
+        api_key_requested = set()
+    local_requested = oauth_requested | api_key_requested
     remote_requested = requested - local_requested
     catalog = configured_mcp_servers()
     missing = remote_requested - set(catalog)
@@ -159,6 +167,16 @@ async def open_mcp_tools(
             from app.agents.mcp_connectors import build_tenant_mcp_server
             server = build_tenant_mcp_server(
                 sorted(local_requested),
+                actor=connector_actor,
+                organization_id=organization_id,
+            )
+            if server is not None:
+                adapter = await stack.enter_async_context(MCPAdapter(server))
+                discovered.extend(await adapter.list_tools())
+        if api_key_requested:
+            from app.agents.mcp_api_connectors import build_tenant_api_mcp_server
+            server = build_tenant_api_mcp_server(
+                sorted(api_key_requested),
                 actor=connector_actor,
                 organization_id=organization_id,
             )
