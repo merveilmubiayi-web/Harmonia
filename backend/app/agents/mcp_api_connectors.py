@@ -6,6 +6,7 @@ organization/user. This initial batch exposes read/search operations only.
 from __future__ import annotations
 
 import json
+import ipaddress
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -41,7 +42,13 @@ def _search_provider(provider: str, credentials: dict[str, str], query: str) -> 
                 if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
                     raise ValueError("Firecrawl requires a public HTTPS URL.")
                 host = parsed.hostname.lower()
-                if host in {"localhost", "127.0.0.1", "::1"} or host.endswith((".local", ".internal")):
+                if host in {"localhost", "localhost.localdomain"} or host.endswith((".local", ".internal")):
+                    raise ValueError("Private and local URLs are not allowed.")
+                try:
+                    address = ipaddress.ip_address(host)
+                except ValueError:
+                    address = None
+                if address is not None and not address.is_global:
                     raise ValueError("Private and local URLs are not allowed.")
                 response = client.post(
                     "https://api.firecrawl.dev/v2/scrape",
