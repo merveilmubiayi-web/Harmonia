@@ -94,3 +94,15 @@ def test_api_key_connector_catalog_is_marked_as_tenant_scoped():
     assert catalog["tavily"]["auth_type"] == "api_key"
     assert catalog["firecrawl"]["credential_fields"][0]["name"] == "api_key"
     assert catalog["tavily"]["scopes"] == ["mcp:read"]
+
+
+def test_load_api_key_credentials_denies_cross_tenant_access(monkeypatch):
+    actor = SimpleNamespace(id=uuid4())
+    conn = FakeConnection()
+    monkeypatch.setattr(connectors, "get_active_membership", lambda *args: None)
+
+    with pytest.raises(HTTPException) as exc:
+        connectors.load_api_key_credentials(conn, actor, uuid4(), "tavily")
+
+    assert exc.value.status_code == 404
+    assert conn.calls == []
