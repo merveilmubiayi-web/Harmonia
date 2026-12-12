@@ -100,6 +100,7 @@ def build_tenant_mcp_server(
             import httpx
             import psycopg
             from psycopg.rows import dict_row
+            from app.access import get_active_membership
             from app.services.connectors import decrypt_token
 
             settings = get_settings()
@@ -110,6 +111,8 @@ def build_tenant_mcp_server(
                 row_factory=dict_row,
                 connect_timeout=10,
             ) as conn:
+                if get_active_membership(conn, actor.id, organization_id) is None:
+                    return json.dumps({"connected": False, "message": "Accès à cette organisation refusé."})
                 row = conn.execute(
                     """select c.id, c.granted_scopes, cr.access_token_ciphertext
                        from public.connector_connections c
