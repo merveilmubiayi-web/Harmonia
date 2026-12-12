@@ -217,6 +217,7 @@ def build_plan(
 ) -> tuple[list[PlannedTask], str]:
     planned: list[PlannedTask] = []
     mode = "mots-cles"
+    registry_match = _registry_keyword_plan(message, registry_agents or [])
     if _is_job_search_request(message):
         # Route métier déterministe : un profil de développeur ne transforme pas
         # une recherche d'emploi en demande de programmation.
@@ -227,6 +228,14 @@ def build_plan(
             action="read",
         )]
         mode = "regle:recrutement"
+    elif is_management_question(message) and registry_match:
+        # Un signal métier net du registre prime sur la règle générique de management.
+        allowed_agent_keys = {
+            item["agent_key"] for item in (registry_agents or [])
+            if item.get("is_active", True) and item.get("execution_mode", "react") == "react"
+        }
+        planned = _clean(registry_match, message, allowed_agent_keys)
+        mode = "mots-cles:registre"
     elif is_management_question(message):
         planned = [PlannedTask(
             agent_key="analyst",
@@ -247,13 +256,12 @@ def build_plan(
         except Exception as exc:
             logger.error("Planification LLM indisponible, repli sur les règles (%s)", type(exc).__name__)
     if not planned:
-        if registry_agents:
-            dynamic = _registry_keyword_plan(message, registry_agents)
+        if registry_agents and registry_match:
             allowed_agent_keys = {
                 item["agent_key"] for item in registry_agents
                 if item.get("is_active", True) and item.get("execution_mode", "react") == "react"
             }
-            planned = _clean(dynamic, message, allowed_agent_keys)
+            planned = _clean(registry_match, message, allowed_agent_keys)
         if not planned:
             planned = _clean(keyword_plan(message), message)
     # Le contrôle général ajoute un appel IA complet : ne le déclenche que lorsqu'il apporte une vraie valeur.
