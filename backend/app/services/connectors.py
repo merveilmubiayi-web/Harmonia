@@ -881,10 +881,59 @@ def write_github_repository_file(
 
 def _provider_search(provider: str, token: str, query: str) -> list[dict]:
     """Read-only provider tools. Never expose raw access tokens to agents or logs."""
-    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
     q = query.strip()[:300]
     if not q:
         return []
+    if provider == "jira":
+        try:
+            details = json.loads(token)
+            site_url = details["site_url"]
+            email = details["email"]
+            api_token = details["api_token"]
+        except (ValueError, KeyError, TypeError):
+            return []
+        parsed = urlsplit(site_url)
+        if parsed.scheme != "https" or not (parsed.hostname or "").lower().endswith(".atlassian.net"):
+            return []
+        escaped = q.replace("\\", "\\\\").replace('"', '\\"')
+        jql = f'text ~ "{escaped}" ORDER BY updated DESC'
+        with httpx.Client(timeout=18, auth=(email, api_token), headers={"Accept": "application/json"}) as jira_client:
+            data = jira_client.get(
+                f"{site_url}/rest/api/3/search/jql",
+                params={"jql": jql, "maxResults": 5, "fields": "summary,status,project,updated"},
+            )
+            data.raise_for_status()
+            issues = data.json().get("issues", [])
+            return [{
+                "title": f"{item.get('key', '')} {(item.get('fields') or {}).get('summary', 'Issue')}".strip(),
+                "url": f"{site_url}/browse/{item.get('key')}" if item.get("key") else None,
+                "excerpt": str(((item.get("fields") or {}).get("status") or {}).get("name") or "")[:1200],
+            } for item in issues[:5]]
+    if provider == "ayrshare":
+        try:
+            details = json.loads(token)
+            primary_key = details["api_key"]
+            profile_key = details.get("profile_key")
+        except (ValueError, KeyError, TypeError):
+            return []
+        ayrshare_headers = {"Authorization": f"Bearer {primary_key}", "Accept": "application/json"}
+        if profile_key:
+            ayrshare_headers["Profile-Key"] = profile_key
+        with httpx.Client(timeout=18, headers=ayrshare_headers) as ayrshare_client:
+            data = ayrshare_client.get("https://api.ayrshare.com/api/user")
+            data.raise_for_status()
+            payload = data.json() or {}
+            platforms = payload.get("activeSocialAccounts") or payload.get("activeSocialNetworks") or []
+            if isinstance(platforms, dict):
+                platforms = [name for name, active in platforms.items() if active]
+            if not isinstance(platforms, list):
+                platforms = []
+            return [{
+                "title": "Profil social Ayrshare",
+                "url": None,
+                "excerpt": "Réseaux connectés : " + ", ".join(str(item) for item in platforms[:20]),
+            }]
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
     with httpx.Client(timeout=18, headers=headers) as client:
         if provider == "stripe":
             data = client.get("https://api.stripe.com/v1/customers/search", params={"query": q, "limit": 5})
