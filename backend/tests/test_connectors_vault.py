@@ -94,7 +94,7 @@ def test_tenant_api_key_provider_search_adapters_are_registered():
 def test_connector_catalog_exposes_api_key_auth_modes(monkeypatch):
     from types import SimpleNamespace
 
-    monkeypatch.setattr(connectors, "get_settings", lambda: SimpleNamespace())
+    monkeypatch.setattr(connectors, "get_settings", lambda: SimpleNamespace(connector_oauth_redirect_base_url="https://api.example.test"))
     items = {item["provider"]: item for item in connectors.list_catalog()}
     for provider in ("tavily", "firecrawl", "serper", "apollo", "linear"):
         assert items[provider]["auth_type"] == "api_key"
