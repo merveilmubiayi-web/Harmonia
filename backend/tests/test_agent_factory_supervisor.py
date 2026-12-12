@@ -21,6 +21,9 @@ class FakeConnection:
     def commit(self):
         self.commits += 1
 
+    def rollback(self):
+        pass
+
 
 def _registry_agent(**overrides):
     value = {
