@@ -1372,8 +1372,10 @@ def search_available_sources(
         (organization_id, actor.id),
     ).fetchall()
     results: list[dict] = []
+    seen_providers: set[str] = set()
     for row in rows:
         provider = row["provider"]
+        seen_providers.add(provider)
         if provider_filter is not None and provider not in provider_filter:
             continue
         if agent_key is not None and not agent_can_access_connector(agent_key, provider):
@@ -1389,19 +1391,47 @@ def search_available_sources(
             "github": "repo",
         }.get(provider)
         if required and required not in (row["granted_scopes"] or []):
+            if provider == "github":
+                results.append({
+                    "provider": "github", "connection_scope": row["scope"],
+                    "title": "GitHub : autorisation de dépôt manquante", "url": None,
+                    "excerpt": "La connexion GitHub ne possède pas le scope repo nécessaire pour lire ce dépôt. Reconnectez GitHub et accordez l'accès aux dépôts concernés.",
+                    "status": "unavailable",
+                })
             continue
         cred = conn.execute(
             "select access_token_ciphertext,refresh_token_ciphertext,expires_at from public.connector_credentials where connection_id=%s",
             (row["id"],),
         ).fetchone()
         if not cred:
+            if provider == "github":
+                results.append({
+                    "provider": "github", "connection_scope": row["scope"],
+                    "title": "GitHub : identifiants de connexion manquants", "url": None,
+                    "excerpt": "La connexion GitHub est marquée comme active, mais aucun jeton associé n'est disponible. Reconnectez GitHub dans Harmonia.",
+                    "status": "unavailable",
+                })
             continue
         try:
             if cred["expires_at"] and cred["expires_at"] <= datetime.now(timezone.utc):
                 if not cred["refresh_token_ciphertext"]:
+                    if provider == "github":
+                        results.append({
+                            "provider": "github", "connection_scope": row["scope"],
+                            "title": "GitHub : session expirée", "url": None,
+                            "excerpt": "La session GitHub a expiré et ne peut pas être renouvelée automatiquement. Reconnectez GitHub.",
+                            "status": "unavailable",
+                        })
                     continue
                 refreshed = _refresh_access_token(conn, row["id"], provider, bytes(cred["refresh_token_ciphertext"]))
                 if not refreshed:
+                    if provider == "github":
+                        results.append({
+                            "provider": "github", "connection_scope": row["scope"],
+                            "title": "GitHub : renouvellement impossible", "url": None,
+                            "excerpt": "La session GitHub n'a pas pu être renouvelée. Reconnectez GitHub et réessayez.",
+                            "status": "unavailable",
+                        })
                     continue
                 token = refreshed[0]
             else:
@@ -1441,6 +1471,19 @@ def search_available_sources(
                     "excerpt": "La connexion GitHub n'a pas permis de lire ce dépôt. Vérifiez l'accès au dépôt et reconnectez GitHub si nécessaire.",
                     "status": "unavailable",
                 })
+    if (
+        agent_key is not None
+        and agent_can_access_connector(agent_key, "github")
+        and (provider_filter is None or "github" in provider_filter)
+        and "github" not in seen_providers
+    ):
+        results.append({
+            "provider": "github",
+            "title": "GitHub non connecté",
+            "url": None,
+            "excerpt": "Aucune connexion GitHub active n'est disponible pour cette organisation ou cet utilisateur. Connectez GitHub dans les paramètres Harmonia.",
+            "status": "unavailable",
+        })
     return results[:20]
 
 
