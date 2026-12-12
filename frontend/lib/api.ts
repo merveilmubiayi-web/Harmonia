@@ -367,6 +367,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ api_key: apiKey, scope }),
     }),
+  listRegisteredAgents: (orgId: string) =>
+    authedFetch<Array<{ agent_key: string; name: string; allowed_mcp_servers: string[]; config: Record<string, unknown>; requires_human_approval: boolean }>>(`/organizations/${orgId}/agents`),
+  listMcpCatalog: (orgId: string) =>
+    authedFetch<{ servers: Array<{ key: string; category: string; risk: string; configured: boolean; runtime_available: boolean; available_tools: string[]; readiness: string; write_actions_enabled: boolean }>; execution_policy: Record<string, unknown> }>(`/organizations/${orgId}/agents/mcp/catalog`),
+  updateRegisteredAgent: (orgId: string, agentKey: string, patch: { allowed_mcp_servers?: string[]; config?: Record<string, unknown> }) =>
+    authedFetch<Record<string, unknown>>(`/organizations/${orgId}/agents/${encodeURIComponent(agentKey)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
   revokeConnector: (orgId: string, connectionId: string) =>
     authedFetch<void>(`/organizations/${orgId}/connectors/${connectionId}`, { method: "DELETE" }),
 
