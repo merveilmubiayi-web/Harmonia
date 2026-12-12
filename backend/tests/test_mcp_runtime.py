@@ -1,10 +1,14 @@
+import asyncio
 import json
-from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
 
 from app.agents import mcp
+
+
+def run(coro):
+    return asyncio.run(coro)
 
 
 def test_catalog_covers_every_registered_server():
@@ -64,21 +68,22 @@ def test_tool_must_have_explicit_read_only_annotation():
     assert not mcp._tool_is_read_only(destructive_tool)
 
 
-@pytest.mark.asyncio
-async def test_open_mcp_tools_returns_empty_without_explicit_tool_allowlist():
-    async with mcp.open_mcp_tools(["github"], []) as tools:
-        assert tools == []
+def test_open_mcp_tools_returns_empty_without_explicit_tool_allowlist():
+    async def scenario():
+        async with mcp.open_mcp_tools(["github"], []) as tools:
+            assert tools == []
+    run(scenario())
 
 
-@pytest.mark.asyncio
-async def test_open_mcp_tools_rejects_tool_from_unapproved_server():
-    with pytest.raises(mcp.MCPConfigurationError, match="ne correspond pas"):
-        async with mcp.open_mcp_tools(["github"], ["slack_search_messages"]):
-            pass
+def test_open_mcp_tools_rejects_tool_from_unapproved_server():
+    async def scenario():
+        with pytest.raises(mcp.MCPConfigurationError, match="ne correspond pas"):
+            async with mcp.open_mcp_tools(["github"], ["slack_search_messages"]):
+                pass
+    run(scenario())
 
 
-@pytest.mark.asyncio
-async def test_open_mcp_tools_discovers_and_exposes_only_exact_read_tools(monkeypatch):
+def test_open_mcp_tools_discovers_and_exposes_only_exact_read_tools(monkeypatch):
     class FakeTool:
         def __init__(self, name, readonly):
             self.name = name
@@ -102,12 +107,13 @@ async def test_open_mcp_tools_discovers_and_exposes_only_exact_read_tools(monkey
     monkeypatch.setattr(mcp, "configured_mcp_servers", lambda: {"github": {"url": "https://example.com/mcp"}})
     monkeypatch.setattr("langchain.mcp.MCPAdapter", FakeAdapter)
 
-    async with mcp.open_mcp_tools(["github"], ["github_search_code"]) as tools:
-        assert [tool.name for tool in tools] == ["github_search_code"]
+    async def scenario():
+        async with mcp.open_mcp_tools(["github"], ["github_search_code"]) as tools:
+            assert [tool.name for tool in tools] == ["github_search_code"]
+    run(scenario())
 
 
-@pytest.mark.asyncio
-async def test_open_mcp_tools_rejects_unknown_or_write_tool(monkeypatch):
+def test_open_mcp_tools_rejects_unknown_or_write_tool(monkeypatch):
     class FakeTool:
         name = "github_delete_repo"
         description = "Delete repository"
@@ -130,6 +136,8 @@ async def test_open_mcp_tools_rejects_unknown_or_write_tool(monkeypatch):
     monkeypatch.setattr(mcp, "configured_mcp_servers", lambda: {"github": {"url": "https://example.com/mcp"}})
     monkeypatch.setattr("langchain.mcp.MCPAdapter", FakeAdapter)
 
-    with pytest.raises(mcp.MCPConfigurationError, match="lecture seule"):
-        async with mcp.open_mcp_tools(["github"], ["github_delete_repo"]):
-            pass
+    async def scenario():
+        with pytest.raises(mcp.MCPConfigurationError, match="lecture seule"):
+            async with mcp.open_mcp_tools(["github"], ["github_delete_repo"]):
+                pass
+    run(scenario())
