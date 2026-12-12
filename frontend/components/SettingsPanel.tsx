@@ -213,7 +213,7 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
                     ))}
                   </div>
                 ) : item.auth_type === "api_key" ? (
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
                     {item.provider === "jira" && (
                       <>
                         <input aria-label="URL du site Jira" type="url" value={apiKeyMetadata.jira?.site_url || ""} onChange={(event) => setApiKeyMetadata((current) => ({ ...current, jira: { ...(current.jira || {}), site_url: event.target.value } }))} placeholder="https://espace.atlassian.net" style={{ width: 170, minWidth: 0, padding: "7px 8px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 11.5 }} />
