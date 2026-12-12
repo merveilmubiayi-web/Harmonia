@@ -157,6 +157,8 @@ def test_catalog_reports_tenant_oauth_readiness_without_exposing_credentials(mon
             slack_client_secret=None,
             hubspot_client_id=None,
             hubspot_client_secret=None,
+            linkedin_client_id="linkedin-id",
+            linkedin_client_secret="linkedin-secret",
         ),
     )
     items = {item["key"]: item for item in mcp.catalog_snapshot()}
@@ -164,6 +166,8 @@ def test_catalog_reports_tenant_oauth_readiness_without_exposing_credentials(mon
     assert items["google_drive"]["readiness"] == "tenant_oauth_ready"
     assert items["gmail"]["runtime_available"] is True
     assert items["github"]["tenant_connection_required"] is True
+    assert items["linkedin"]["readiness"] == "tenant_oauth_ready"
+    assert items["linkedin"]["available_tools"] == ["linkedin_profile"]
     assert items["slack"]["readiness"] == "oauth_application_setup_required"
     assert items["stripe"]["readiness"] == "tenant_api_key_ready"
     assert items["stripe"]["available_tools"] == ["stripe_search"]
@@ -175,5 +179,6 @@ def test_catalog_reports_tenant_oauth_readiness_without_exposing_credentials(mon
     serialized = json.dumps(items)
     assert "google-secret" not in serialized
     assert "github-secret" not in serialized
+    assert "linkedin-secret" not in serialized
     assert all(item["write_actions_enabled"] is False for item in items.values())
 
