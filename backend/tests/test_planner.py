@@ -276,3 +276,15 @@ def test_development_routing_does_not_capture_job_search():
     plan, mode = build_plan("Trouve-moi des offres d'emploi de développeur web", None)
     assert mode == "regle:recrutement"
     assert _keys(plan) == ["recruiter"]
+
+
+def test_company_analysis_routing_is_not_case_sensitive():
+    plan, mode = build_plan("analyse congo zando", None)
+    assert mode == "regle:analyse_entreprise"
+    assert _keys(plan)[:2] == ["research", "analyst"]
+
+
+def test_code_review_without_explicit_repository_slug_still_uses_coder():
+    plan, mode = build_plan("Analyse le code de mon application", None)
+    assert mode == "regle:developpement"
+    assert _keys(plan)[:2] == ["coder", "code_auditor"]
