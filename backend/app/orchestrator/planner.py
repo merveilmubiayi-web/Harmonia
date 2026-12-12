@@ -163,43 +163,40 @@ def _llm_plan(
     return _PlanEnvelope.model_validate(raw).tasks
 
 
-def _registry_keyword_plan(message: str, registry_agents: list[dict]) -> list[PlannedTask]:
-    """Fallback déterministe : sélectionne un agent configurable seulement si le signal est net."""
+def _registry_keyword_candidates(message: str, registry_agents: list[dict]) -> list[dict]:
+    """Return specialists matched by explicit admin-configured keywords only.
+
+    Descriptions are for semantic LLM routing; they are too broad for deterministic
+    matching. If more than one specialist matches, leave the choice to the Supervisor.
+    """
     normalized = re.sub(r"[^a-z0-9_ ]", " ", message.casefold())
-    words = {word for word in normalized.split() if len(word) >= 4}
-    scored: list[tuple[int, dict]] = []
+    words = {word for word in normalized.split() if len(word) >= 2}
+    matches: list[dict] = []
     for agent in registry_agents:
         if not agent.get("is_active", True) or agent.get("execution_mode", "react") != "react":
             continue
         config = agent.get("config") or {}
         keywords = config.get("routing_keywords", []) if isinstance(config, dict) else []
-        normalized_keywords = {
+        keyword_tokens = {
             token
             for item in keywords if isinstance(item, str)
             for token in re.sub(r"[^a-z0-9_ ]", " ", item.casefold()).split()
             if len(token) >= 2
         }
-        searchable = " ".join([
-            str(agent.get("name", "")),
-            str(agent.get("supervisor_description", "")),
-            " ".join(str(item) for item in keywords if isinstance(item, str)),
-        ]).casefold()
-        searchable = re.sub(r"[^a-z0-9_ ]", " ", searchable)
-        terms = {word for word in searchable.split() if len(word) >= 4}
-        explicit_hits = words & normalized_keywords
-        exact_key = str(agent.get("agent_key", "")).casefold() in normalized
-        # Les mots-clés définis explicitement par l'administrateur sont des signaux forts.
-        score = len(words & terms) + (2 * len(explicit_hits)) + (3 if exact_key else 0)
-        if score >= 2:
-            scored.append((score, agent))
-    scored.sort(key=lambda item: (-item[0], item[1]["agent_key"]))
-    if not scored:
+        explicit_hits = words & keyword_tokens
+        agent_key = str(agent.get("agent_key", "")).casefold()
+        exact_key = agent_key in normalized
+        if explicit_hits or exact_key:
+            matches.append(agent)
+    return matches
+
+
+def _registry_keyword_plan(message: str, registry_agents: list[dict]) -> list[PlannedTask]:
+    """Fallback déterministe : ne route que si un seul spécialiste explicite correspond."""
+    matches = _registry_keyword_candidates(message, registry_agents)
+    if len(matches) != 1:
         return []
-    best_score = scored[0][0]
-    winners = [agent for score, agent in scored if score == best_score]
-    if len(winners) != 1:
-        return []
-    agent = winners[0]
+    agent = matches[0]
     action = _sensitive_action(message) or "read"
     return [PlannedTask(
         agent_key=agent["agent_key"],
@@ -207,7 +204,6 @@ def _registry_keyword_plan(message: str, registry_agents: list[dict]) -> list[Pl
         instruction=message,
         action=action,
     )]
-
 
 def _is_job_search_request(message: str) -> bool:
     """Les recherches d'emploi sont toujours routées vers Recruteur, jamais vers Codeur."""
@@ -225,6 +221,7 @@ def build_plan(
 ) -> tuple[list[PlannedTask], str]:
     planned: list[PlannedTask] = []
     mode = "mots-cles"
+    registry_candidates = _registry_keyword_candidates(message, registry_agents or [])
     registry_match = _registry_keyword_plan(message, registry_agents or [])
     if _is_job_search_request(message):
         # Route métier déterministe : un profil de développeur ne transforme pas
@@ -236,15 +233,12 @@ def build_plan(
             action="read",
         )]
         mode = "regle:recrutement"
-    elif is_management_question(message) and registry_match:
-        # Un signal métier net du registre prime sur la règle générique de management.
-        allowed_agent_keys = {
-            item["agent_key"] for item in (registry_agents or [])
-            if item.get("is_active", True) and item.get("execution_mode", "react") == "react"
-        }
+    elif is_management_question(message) and len(registry_candidates) == 1:
+        # Un signal métier unique et explicite prime sur la règle générique de management.
+        allowed_agent_keys = {registry_candidates[0]["agent_key"]}
         planned = _clean(registry_match, message, allowed_agent_keys)
         mode = "mots-cles:registre"
-    elif is_management_question(message):
+    elif is_management_question(message) and not registry_candidates:
         planned = [PlannedTask(
             agent_key="analyst",
             title="Analyse des données de management",
@@ -264,12 +258,8 @@ def build_plan(
         except Exception as exc:
             logger.error("Planification LLM indisponible, repli sur les règles (%s)", type(exc).__name__)
     if not planned:
-        if registry_agents and registry_match:
-            allowed_agent_keys = {
-                item["agent_key"] for item in registry_agents
-                if item.get("is_active", True) and item.get("execution_mode", "react") == "react"
-            }
-            planned = _clean(registry_match, message, allowed_agent_keys)
+        if registry_agents and len(registry_candidates) == 1:
+            planned = _clean(registry_match, message, {registry_candidates[0]["agent_key"]})
         if not planned:
             planned = _clean(keyword_plan(message), message)
     # Le contrôle général ajoute un appel IA complet : ne le déclenche que lorsqu'il apporte une vraie valeur.
