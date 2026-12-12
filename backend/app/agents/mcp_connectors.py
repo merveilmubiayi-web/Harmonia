@@ -45,8 +45,8 @@ def build_tenant_mcp_server(
 
     server = FastMCP("harmonia-tenant-connectors")
 
-    for server_key, provider in supported.items():
-        def search(query: str, _provider: str = provider) -> str:
+    def make_search(provider: str):
+        def search(query: str) -> str:
             # Import lazily to keep the MCP catalogue independent from DB drivers.
             import psycopg
             from psycopg.rows import dict_row
@@ -69,12 +69,14 @@ def build_tenant_mcp_server(
                 )
             selected = [
                 item for item in results
-                if item.get("provider") == _provider
+                if item.get("provider") == provider
             ][:5]
             # Return only bounded, non-secret search results.
             return json.dumps(selected, ensure_ascii=False, default=str)
 
-        search.__name__ = f"{server_key}_search"
+        return search
+
+    for server_key, provider in supported.items():
         server.tool(
             name=f"{server_key}_search",
             description=(
@@ -83,7 +85,7 @@ def build_tenant_mcp_server(
                 "OAuth actives de cette organisation ou de cet utilisateur."
             ),
             annotations={"readOnlyHint": True, "destructiveHint": False},
-        )(search)
+        )(make_search(provider))
 
     return server
 
