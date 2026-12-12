@@ -103,7 +103,7 @@ def _finance_registry_agent():
         "supervisor_description": "Préparation de devis, factures, paiements et analyse de budget.",
         "execution_mode": "react",
         "is_active": True,
-        "config": {"routing_keywords": ["finance", "facture", "devis", "budget"]},
+        "config": {"routing_keywords": ["finance", "facture", "devis", "budget", "couts", "cout"]},
     }
 
 
