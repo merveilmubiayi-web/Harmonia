@@ -21,7 +21,7 @@ class FakeFastMCP:
         return register
 
 
-def test_tenant_server_exposes_only_supported_oauth_read_tools(monkeypatch):
+def test_tenant_server_exposes_supported_oauth_read_tools(monkeypatch):
     fake = FakeFastMCP("unused")
     monkeypatch.setitem(sys.modules, "fastmcp", SimpleNamespace(FastMCP=lambda name: fake))
 
@@ -36,23 +36,27 @@ def test_tenant_server_exposes_only_supported_oauth_read_tools(monkeypatch):
         "google_drive_search",
         "gmail_search",
         "github_search",
+        "linkedin_profile",
     }
+    assert server.tools["linkedin_profile"]["fn"].__code__.co_argcount == 0
+    assert "profil LinkedIn" in server.tools["linkedin_profile"]["description"]
     for item in server.tools.values():
         assert item["annotations"] == {
             "readOnlyHint": True,
             "destructiveHint": False,
         }
-        assert "lecture seule" in item["description"]
+        assert "lecture seule" in item["description"] or "profil LinkedIn" in item["description"]
 
 
-def test_tenant_server_returns_none_when_no_oauth_provider_is_supported(monkeypatch):
+def test_tenant_server_returns_none_when_no_provider_is_supported(monkeypatch):
     fake = FakeFastMCP("unused")
     monkeypatch.setitem(sys.modules, "fastmcp", SimpleNamespace(FastMCP=lambda name: fake))
     assert mcp_connectors.build_tenant_mcp_server(
-        ["linkedin", "e2b"],
+        ["e2b", "postgres_readonly"],
         actor=SimpleNamespace(id=uuid4(), email="member@example.test"),
         organization_id=uuid4(),
     ) is None
+
 
 def test_tenant_server_exposes_api_key_mcp_tools(monkeypatch):
     fake = FakeFastMCP("unused")

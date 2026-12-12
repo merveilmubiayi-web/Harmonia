@@ -56,6 +56,7 @@ MCP_OAUTH_CLIENT_FIELDS: dict[str, tuple[str, str]] = {
     "github": ("github_client_id", "github_client_secret"),
     "slack": ("slack_client_id", "slack_client_secret"),
     "hubspot": ("hubspot_client_id", "hubspot_client_secret"),
+    "linkedin": ("linkedin_client_id", "linkedin_client_secret"),
 }
 
 
@@ -87,6 +88,10 @@ def catalog_snapshot() -> list[dict[str, Any]]:
             readiness = "tenant_api_key_ready"
         else:
             readiness = "adapter_pending"
+        available_tools = (
+            ["linkedin_profile"] if key == "linkedin"
+            else [f"{key}_search"] if tenant_bridge else []
+        )
         items.append({
             "key": key,
             **MCP_SERVER_CATALOG[key],
@@ -95,7 +100,7 @@ def catalog_snapshot() -> list[dict[str, Any]]:
             "tenant_oauth_bridge": tenant_oauth_bridge,
             "tenant_api_key_bridge": tenant_api_key_bridge,
             "tenant_connection_required": tenant_bridge,
-            "available_tools": [f"{key}_search"] if tenant_bridge else [],
+            "available_tools": available_tools,
             "readiness": readiness,
             "tool_execution": "explicit_allowlist_read_only",
             "write_actions_enabled": False,
@@ -135,8 +140,6 @@ def configured_mcp_servers() -> dict[str, dict[str, Any]]:
         if address is not None and (not address.is_global):
             raise MCPConfigurationError(f"Le serveur MCP {key} ne peut pas cibler une adresse IP privée ou réservée.")
         if set(spec) - {"url", "transport"}:
-            # No shared bearer tokens, headers, inherited process environment or
-            # arbitrary stdio commands: tenant credentials are not yet wired.
             raise MCPConfigurationError(f"Options non prises en charge pour le serveur MCP distant {key}.")
     return servers
 
@@ -146,8 +149,6 @@ def _tool_is_read_only(tool: Any) -> bool:
     mcp_metadata = metadata.get("mcp", {}) if isinstance(metadata, dict) else {}
     tool_metadata = mcp_metadata.get("tool", {}) if isinstance(mcp_metadata, dict) else {}
     annotations = tool_metadata.get("annotations", {}) if isinstance(tool_metadata, dict) else {}
-    # Missing annotations are not treated as safe. Writes remain disabled until
-    # the durable approval phase is wired into tool execution.
     return isinstance(annotations, dict) and annotations.get("read_only_hint") is True and annotations.get("destructive_hint") is not True
 
 
@@ -174,7 +175,6 @@ async def open_mcp_tools(
         return
     if any(not any(name.startswith(f"{server}_") for server in declared_servers) for name in tool_allowlist):
         raise MCPConfigurationError("La liste d'outils contient un outil qui ne correspond pas aux serveurs autorisés.")
-    # Connect only servers that contribute at least one explicitly allowed tool.
     requested = {
         server for server in declared_servers
         if any(name.startswith(f"{server}_") for name in tool_allowlist)
