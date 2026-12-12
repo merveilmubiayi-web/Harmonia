@@ -123,6 +123,21 @@ def test_registry_specialist_is_routed_and_executed_end_to_end(api, people):
     member_id, member_email = people["member"]
     llm = DynamicFinanceLLM()
     api.llm_holder["llm"] = llm
+    api.db.execute(
+        """
+        insert into public.agents_registry
+          (agent_key, organization_id, name, supervisor_description, system_prompt,
+           allowed_mcp_servers, requires_human_approval, is_active, execution_mode, config)
+        values (
+          'finance', null, 'Agent Finance & Facturation',
+          'Préparation de devis, factures et suivi de paiements.',
+          'Tu es un spécialiste finance. Vérifie les montants et explique les hypothèses.',
+          '[]'::jsonb, true, true, 'react',
+          '{"routing_keywords":["finance","facture","devis"]}'::jsonb
+        )
+        on conflict (agent_key) where organization_id is null do nothing
+        """
+    )
     seeded = api.db.execute(
         "select agent_key, is_active, execution_mode, config from public.agents_registry where organization_id is null"
     ).fetchall()
