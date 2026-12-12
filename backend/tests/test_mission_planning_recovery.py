@@ -47,11 +47,11 @@ def test_interrupted_planning_can_resume_same_mission_without_duplicate(api, peo
     calls = {"count": 0}
     api.llm_holder["llm"] = RecoveryLLM()
 
-    def interrupted_once(objective, llm):
+    def interrupted_once(objective, llm, registry_agents=None):
         calls["count"] += 1
         if calls["count"] == 1:
             raise RuntimeError("simulated interruption during planning")
-        return original_build_plan(objective, llm)
+        return original_build_plan(objective, llm, registry_agents=registry_agents)
 
     monkeypatch.setattr(graph, "build_plan", interrupted_once)
     member = api.as_user(member_id, member_email)
