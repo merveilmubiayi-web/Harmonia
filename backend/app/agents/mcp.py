@@ -100,7 +100,7 @@ def _tool_is_read_only(tool: Any) -> bool:
     annotations = tool_metadata.get("annotations", {}) if isinstance(tool_metadata, dict) else {}
     # Missing annotations are not treated as safe. Writes remain disabled until
     # the durable approval phase is wired into tool execution.
-    return isinstance(annotations, dict) and annotations.get("readOnlyHint") is True and annotations.get("destructiveHint") is not True
+    return isinstance(annotations, dict) and annotations.get("read_only_hint") is True and annotations.get("destructive_hint") is not True
 
 
 @asynccontextmanager
