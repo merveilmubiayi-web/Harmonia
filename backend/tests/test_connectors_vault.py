@@ -31,3 +31,62 @@ def test_encryption_fails_closed_without_key(monkeypatch):
     monkeypatch.setattr(connectors, "get_settings", lambda: SimpleNamespace(connector_encryption_key=None))
     with pytest.raises(RuntimeError, match="not configured"):
         connectors.encrypt_token("secret", associated_data=b"connection")
+
+def test_api_key_connection_is_encrypted_and_scoped(monkeypatch):
+    from uuid import uuid4
+
+    connection_id = uuid4()
+
+    class FakeConnection:
+        def __init__(self):
+            self.calls = []
+            self.committed = False
+
+        def execute(self, query, params=()):
+            self.calls.append((query, params))
+            if "select id from public.connector_connections" in query:
+                return SimpleNamespace(fetchone=lambda: None)
+            if "insert into public.connector_connections" in query:
+                return SimpleNamespace(fetchone=lambda: {"id": connection_id})
+            return SimpleNamespace(fetchone=lambda: None)
+
+        def commit(self):
+            self.committed = True
+
+    conn = FakeConnection()
+    actor = SimpleNamespace(id=uuid4())
+    organization_id = uuid4()
+    monkeypatch.setattr(connectors, "get_active_membership", lambda *args: {"role": "owner"})
+    monkeypatch.setattr(connectors, "require_capability", lambda *args: None)
+    monkeypatch.setattr(connectors, "encrypt_token", lambda token, associated_data: b"ciphertext")
+
+    result = connectors.connect_api_key(
+        conn, actor, organization_id, "tavily", "tvly-test-secret-123", "organization", "Research"
+    )
+
+    assert result == {
+        "id": str(connection_id),
+        "provider": "tavily",
+        "scope": "organization",
+        "status": "connected",
+        "account_label": "Research",
+    }
+    credential_write = next(call for call in conn.calls if "insert into public.connector_credentials" in call[0])
+    assert b"ciphertext" in credential_write[1]
+    assert "tvly-test-secret-123" not in repr(conn.calls)
+    assert conn.committed
+
+
+def test_api_key_connection_rejects_non_api_key_provider(monkeypatch):
+    from uuid import uuid4
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as exc:
+        connectors.connect_api_key(
+            SimpleNamespace(), SimpleNamespace(id=uuid4()), uuid4(), "github", "ghp-test-secret-123"
+        )
+    assert exc.value.status_code == 422
+
+
+def test_tenant_api_key_provider_search_adapters_are_registered():
+    assert {"tavily", "firecrawl", "serper", "apollo", "linear"} <= connectors.API_KEY_MCP_PROVIDERS
