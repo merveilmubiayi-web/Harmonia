@@ -170,3 +170,8 @@ def test_domain_specialist_can_override_generic_management_rule_when_signal_is_c
     )
     assert mode == "mots-cles:registre"
     assert _keys(plan) == ["finance"]
+
+def test_single_explicit_registry_keyword_routes_to_its_specialist():
+    plan, mode = build_plan("facture", None, [_finance_registry_agent()])
+    assert mode == "mots-cles"
+    assert _keys(plan) == ["finance"]
