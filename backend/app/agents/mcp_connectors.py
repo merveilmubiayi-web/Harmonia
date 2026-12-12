@@ -39,6 +39,14 @@ MCP_API_KEY_PROVIDERS: dict[str, str] = {
 
 MCP_TENANT_PROVIDERS = {**MCP_OAUTH_PROVIDERS, **MCP_API_KEY_PROVIDERS}
 
+MCP_QUERY_HINTS = {
+    "stripe": "La requête doit être une expression de recherche client Stripe, par exemple email:'personne@domaine.com'.",
+    "flutterwave": "Fournissez un identifiant de transaction Flutterwave exact.",
+    "paystack": "Fournissez un identifiant numérique de transaction Paystack exact.",
+    "hunter": "Fournissez uniquement un nom de domaine, par exemple exemple.com.",
+    "resend": "Fournissez un identifiant d’email Resend exact.",
+}
+
 
 def build_tenant_mcp_server(
     server_keys: list[str],
@@ -93,8 +101,9 @@ def build_tenant_mcp_server(
             name=f"{server_key}_search",
             description=(
                 f"Recherche en lecture seule dans le connecteur {_provider_label(provider)} "
-                "de l'organisation actuellement autorisée. N'accède qu'aux connexions "
-                "OAuth actives de cette organisation ou de cet utilisateur."
+                "de l'organisation actuellement autorisée. N'accède qu'aux identifiants "
+                "chiffrés actifs de cette organisation ou de cet utilisateur. "
+                + MCP_QUERY_HINTS.get(provider, "Les résultats sont limités et en lecture seule.")
             ),
             annotations={"readOnlyHint": True, "destructiveHint": False},
         )(make_search(provider))
