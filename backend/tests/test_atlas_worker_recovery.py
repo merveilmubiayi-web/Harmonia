@@ -30,6 +30,14 @@ def test_checkpoint_message_returns_none_when_checkpoint_is_missing(monkeypatch)
     assert mission_worker._checkpoint_message("mission-1") is None
 
 
+class _Cursor:
+    def __init__(self, row=None):
+        self.row = row
+
+    def fetchone(self):
+        return self.row
+
+
 class FakeConnection:
     def __init__(self, conversation_id, existing_message=None):
         self.conversation_id = conversation_id
@@ -39,14 +47,12 @@ class FakeConnection:
     def execute(self, query, params):
         self.statements.append((query, params))
         if "select conversation_id" in query:
-            return _Row({"conversation_id": self.conversation_id})
+            return _Cursor({"conversation_id": self.conversation_id})
         if "select 1 from public.messages" in query:
-            return _Row({"exists": 1}) if self.existing_message else None
-        return None
+            return _Cursor({"exists": 1} if self.existing_message else None)
+        return _Cursor()
 
 
-class _Row(dict):
-    pass
 
 
 def test_terminal_recovery_inserts_missing_assistant_message(monkeypatch):
