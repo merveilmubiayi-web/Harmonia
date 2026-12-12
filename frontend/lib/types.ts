@@ -327,6 +327,7 @@ export interface ConnectorCatalogItem {
   actions: string[];
   scopes: string[];
   configured?: boolean;
+  auth_type?: "oauth" | "api_key";
   setup_note?: string | null;
 }
 

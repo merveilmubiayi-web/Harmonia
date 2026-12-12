@@ -145,6 +145,11 @@ CONNECTORS = (
     {"provider": "hubspot", "name": "HubSpot", "category": "crm", "actions": ["search", "read"]},
     {"provider": "github", "name": "GitHub", "category": "development", "actions": ["search", "read", "write"]},
     {"provider": "linkedin", "name": "LinkedIn", "category": "professional_network", "actions": ["profile"]},
+    {"provider": "tavily", "name": "Tavily", "category": "research", "actions": ["search", "read"]},
+    {"provider": "firecrawl", "name": "Firecrawl", "category": "research", "actions": ["search", "read"]},
+    {"provider": "serper", "name": "Serper", "category": "research", "actions": ["search", "read"]},
+    {"provider": "apollo", "name": "Apollo", "category": "sales", "actions": ["search", "read"]},
+    {"provider": "linear", "name": "Linear", "category": "project_management", "actions": ["search", "read"]},
 )
 
 
@@ -171,19 +176,103 @@ def list_catalog() -> list[dict[str, Any]]:
     settings = get_settings()
     catalog = []
     for item in CONNECTORS:
-        client_attr, secret_attr = OAUTH[item["provider"]]["client"]
-        configured = bool(getattr(settings, client_attr, None) and getattr(settings, secret_attr, None))
+        provider = item["provider"]
         setup_note = None
-        if item["provider"] == "linkedin":
+        if provider in API_KEY_MCP_PROVIDERS:
+            scopes = ["api_key", "read"]
+            configured = True
+            auth_type = "api_key"
+            setup_note = "Saisissez une clé API personnelle ou partagée avec l’organisation. Elle sera chiffrée côté serveur."
+        else:
+            client_attr, secret_attr = OAUTH[provider]["client"]
+            configured = bool(getattr(settings, client_attr, None) and getattr(settings, secret_attr, None))
+            scopes = OAUTH[provider]["scopes"]
+            auth_type = "oauth"
+        if provider == "linkedin":
             setup_note = f"Profil OpenID Connect uniquement. Callback : {_redirect_uri('linkedin')}. Configurez LINKEDIN_CLIENT_ID et LINKEDIN_CLIENT_SECRET dans Render ; les offres sont recherchées via le Web public."
-        if item["provider"] == "github":
+        if provider == "github":
             setup_note = (f"Accès aux dépôts GitHub. Lecture, modification et commit sur la branche par défaut après confirmation humaine dans l’atelier ; workflows et fichiers secrets exclus. Callback : {_redirect_uri('github')}. "
                           "Configurez GITHUB_CLIENT_ID et GITHUB_CLIENT_SECRET dans Render. "
                           "Autorisations demandées : read:user, read:org, repo et workflow. "
                           "Le scope repo donne un accès étendu aux dépôts privés et publics du compte ; "
                           "une GitHub App à permissions limitées par dépôt sera préférable avant ouverture à grande échelle.")
-        catalog.append(dict(item, scopes=OAUTH[item["provider"]]["scopes"], configured=configured, setup_note=setup_note))
+        catalog.append(dict(item, scopes=scopes, configured=configured, setup_note=setup_note, auth_type=auth_type))
     return catalog
+
+
+
+API_KEY_MCP_PROVIDERS = frozenset({"tavily", "firecrawl", "serper", "apollo", "linear"})
+
+
+def connect_api_key(
+    conn: Connection,
+    actor: AuthUser,
+    organization_id: UUID,
+    provider: str,
+    api_key: str,
+    scope: str = "organization",
+    account_label: str | None = None,
+) -> dict[str, Any]:
+    """Store an organization/personal API key encrypted in the existing connector vault."""
+    if provider not in API_KEY_MCP_PROVIDERS:
+        raise HTTPException(status_code=422, detail="Ce fournisseur ne prend pas encore en charge la connexion par clé API.")
+    if scope not in {"organization", "personal"}:
+        raise HTTPException(status_code=422, detail="Portée invalide")
+    secret = api_key.strip()
+    if len(secret) < 8:
+        raise HTTPException(status_code=422, detail="Clé API invalide")
+    if get_active_membership(conn, actor.id, organization_id) is None:
+        raise HTTPException(status_code=404, detail="Organisation introuvable")
+    if scope == "organization":
+        require_capability(conn, actor, organization_id, Capability.INTEGRATIONS_MANAGE)
+
+    owner_id = actor.id if scope == "personal" else None
+    existing = conn.execute(
+        """select id from public.connector_connections
+           where organization_id=%s and provider=%s and scope=%s
+             and coalesce(owner_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+                 = coalesce(%s, '00000000-0000-0000-0000-000000000000'::uuid)
+             and status <> 'revoked' limit 1""",
+        (organization_id, provider, scope, owner_id),
+    ).fetchone()
+    if existing:
+        connection_id = existing["id"]
+        conn.execute(
+            """update public.connector_connections
+               set status='connected', connected_by=%s, account_label=%s,
+                   granted_scopes=ARRAY['api_key','read']::text[], revoked_at=null, updated_at=now()
+               where id=%s""",
+            (actor.id, (account_label or "").strip()[:160] or None, connection_id),
+        )
+    else:
+        row = conn.execute(
+            """insert into public.connector_connections
+               (organization_id,provider,scope,owner_user_id,connected_by,status,account_label,granted_scopes)
+               values (%s,%s,%s,%s,%s,'connected',%s,ARRAY['api_key','read']::text[])
+               returning id""",
+            (organization_id, provider, scope, owner_id, actor.id, (account_label or "").strip()[:160] or None),
+        ).fetchone()
+        connection_id = row["id"]
+
+    ciphertext = encrypt_token(secret, associated_data=str(connection_id).encode())
+    conn.execute(
+        """insert into public.connector_credentials
+           (connection_id,access_token_ciphertext,refresh_token_ciphertext,encryption_key_version,token_type,expires_at,updated_at)
+           values (%s,%s,null,1,'api_key',null,now())
+           on conflict (connection_id) do update
+           set access_token_ciphertext=excluded.access_token_ciphertext,
+               refresh_token_ciphertext=null,encryption_key_version=1,
+               token_type='api_key',expires_at=null,updated_at=now()""",
+        (connection_id, ciphertext),
+    )
+    conn.commit()
+    return {
+        "id": str(connection_id),
+        "provider": provider,
+        "scope": scope,
+        "status": "connected",
+        "account_label": (account_label or "").strip()[:160] or None,
+    }
 
 
 def _cipher() -> Any:
@@ -755,6 +844,56 @@ def _provider_search(provider: str, token: str, query: str) -> list[dict]:
     if not q:
         return []
     with httpx.Client(timeout=18, headers=headers) as client:
+        if provider == "tavily":
+            data = client.post(
+                "https://api.tavily.com/search",
+                json={"api_key": token, "query": q, "max_results": 5, "search_depth": "basic"},
+            )
+            data.raise_for_status()
+            payload = data.json()
+            return [{"title": x.get("title"), "url": x.get("url"), "excerpt": x.get("content", "")[:1200]} for x in payload.get("results", [])[:5]]
+        if provider == "firecrawl":
+            data = client.post(
+                "https://api.firecrawl.dev/v1/search",
+                json={"query": q, "limit": 5},
+            )
+            data.raise_for_status()
+            payload = data.json()
+            results = payload.get("data", payload.get("results", []))
+            return [{"title": x.get("title"), "url": x.get("url"), "excerpt": (x.get("description") or x.get("markdown") or "")[:1200]} for x in results[:5]]
+        if provider == "serper":
+            data = client.post(
+                "https://google.serper.dev/search",
+                headers={"X-API-KEY": token, "Content-Type": "application/json"},
+                json={"q": q, "num": 5},
+            )
+            data.raise_for_status()
+            return [{"title": x.get("title"), "url": x.get("link"), "excerpt": x.get("snippet", "")[:1200]} for x in data.json().get("organic", [])[:5]]
+        if provider == "apollo":
+            data = client.post(
+                "https://api.apollo.io/api/v1/mixed_people/api_search",
+                headers={"X-Api-Key": token, "Content-Type": "application/json"},
+                json={"q_keywords": q, "page": 1, "per_page": 5},
+            )
+            data.raise_for_status()
+            payload = data.json()
+            return [{
+                "title": " ".join(filter(None, [x.get("first_name"), x.get("last_name")])) or "Contact Apollo",
+                "url": x.get("linkedin_url"),
+                "excerpt": " — ".join(filter(None, [x.get("title"), (x.get("organization") or {}).get("name")]))[:1200],
+            } for x in payload.get("people", [])[:5]]
+        if provider == "linear":
+            data = client.post(
+                "https://api.linear.app/graphql",
+                json={
+                    "query": "query SearchIssues($term: String!) { issueSearch(query: $term) { nodes { identifier title url description } } }",
+                    "variables": {"term": q},
+                },
+            )
+            data.raise_for_status()
+            payload = data.json()
+            issues = (payload.get("data") or {}).get("issueSearch", {}).get("nodes", [])
+            return [{"title": f"{x.get('identifier', '')} {x.get('title', 'Issue')}".strip(), "url": x.get("url"), "excerpt": (x.get("description") or "")[:1200]} for x in issues[:5]]
         if provider == "google_drive":
             safe = q.replace("\\", "\\\\").replace("'", "\\'")
             data = client.get("https://www.googleapis.com/drive/v3/files", params={

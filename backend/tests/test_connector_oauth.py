@@ -7,7 +7,7 @@ from app.services import connectors
 
 def test_oauth_catalog_has_supported_provider_configuration():
     providers = {item["provider"] for item in connectors.list_catalog()}
-    assert providers == set(connectors.OAUTH)
+    assert providers == set(connectors.OAUTH) | set(connectors.API_KEY_MCP_PROVIDERS)
     assert {"google_drive", "gmail", "google_calendar", "microsoft_365", "slack", "notion", "hubspot", "github", "linkedin"} <= providers
 
 

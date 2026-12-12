@@ -16,6 +16,12 @@ class BillingCheckoutRequest(BaseModel):
     currency: Literal["USD", "CDF"]
 
 
+class ApiKeyConnectorRequest(BaseModel):
+    api_key: str = Field(min_length=8, max_length=4096)
+    scope: Literal["organization", "personal"] = "organization"
+    account_label: str | None = Field(default=None, max_length=160)
+
+
 class OrganizationCreate(BaseModel):
     name: str = Field(min_length=1, max_length=160)
 

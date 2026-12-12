@@ -18,6 +18,7 @@ from app.config import get_settings
 from app.permissions import Capability
 from app.schemas import (
     ApprovalDecision,
+    ApiKeyConnectorRequest,
     BillingCheckoutRequest,
     ConversationCreate,
     IntegrationCreate,
@@ -648,6 +649,25 @@ def revoke_connector_connection(
 
 
 # ----- OAuth des connecteurs externes -----
+
+@router.post("/organizations/{organization_id}/connectors/{provider}/api-key")
+def connect_api_key_provider(
+    organization_id: UUID,
+    provider: str,
+    payload: ApiKeyConnectorRequest,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    return connector_service.connect_api_key(
+        conn,
+        user,
+        organization_id,
+        provider,
+        payload.api_key,
+        payload.scope,
+        payload.account_label,
+    )
+
 
 @router.post("/organizations/{organization_id}/connectors/{provider}/oauth/start")
 def start_connector_oauth(
