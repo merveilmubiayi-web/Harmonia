@@ -49,7 +49,8 @@ from app.services import cv as cv_service
 from app.services import opportunities as opportunity_service
 from app.services import recruitment_watch as recruitment_watch_service
 from app.services import web_push as web_push_service
-from app.services import workspace as workspace_service\nfrom app.services import agent_registry as agent_registry_service
+from app.services import workspace as workspace_service
+from app.services import agent_registry as agent_registry_service
 
 router = APIRouter()
 
