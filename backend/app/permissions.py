@@ -20,7 +20,7 @@ class Capability(StrEnum):
     AUDIT_READ = "audit:read"
     INTEGRATIONS_READ = "integrations:read"
     INTEGRATIONS_MANAGE = "integrations:manage"
-    OPERATIONS_MANAGE = "operations:manage"
+    OPERATIONS_MANAGE = "operations:manage"\n    AGENTS_MANAGE = "agents:manage"
 
 
 ROLE_CAPABILITIES: dict[Role, frozenset[Capability]] = {
