@@ -94,3 +94,49 @@ def test_recruitment_keywords_do_not_route_to_coder_or_duplicate_research():
     plan = keyword_plan("Je cherche un emploi comme développeur full-stack")
     assert _keys(plan) == ["recruiter"]
     assert "coder" not in _keys(plan)
+
+
+def _finance_registry_agent():
+    return {
+        "agent_key": "finance",
+        "name": "Agent Finance & Facturation",
+        "supervisor_description": "Préparation de devis, factures, paiements et analyse de budget.",
+        "execution_mode": "react",
+        "is_active": True,
+        "config": {"routing_keywords": ["finance", "facture", "devis", "budget"]},
+    }
+
+
+def test_supervisor_prompt_includes_only_active_registry_specialists():
+    llm = _ScriptedLLM({"tasks": [
+        {"agent_key": "finance", "title": "Facturation", "instruction": "Prépare un devis", "action": "read"}
+    ]})
+    plan, mode = build_plan("Prépare un devis", llm, registry_agents=[
+        _finance_registry_agent(),
+        {**_finance_registry_agent(), "agent_key": "inactive", "is_active": False},
+    ])
+    assert mode == "llm"
+    assert _keys(plan) == ["finance"]
+
+
+def test_supervisor_rejects_registry_agent_not_in_tenant_catalog():
+    llm = _ScriptedLLM({"tasks": [
+        {"agent_key": "finance_hidden", "title": "Finance", "instruction": "x", "action": "read"}
+    ]})
+    plan, mode = build_plan("Bonjour", llm, registry_agents=[_finance_registry_agent()])
+    assert "finance_hidden" not in _keys(plan)
+    assert mode == "mots-cles"
+
+
+def test_registry_keyword_fallback_routes_to_configured_specialist():
+    plan, mode = build_plan("Prépare un devis finance avec un budget", None, registry_agents=[_finance_registry_agent()])
+    assert mode == "mots-cles"
+    assert _keys(plan) == ["finance"]
+
+
+def test_registry_inactive_and_workflow_agents_are_not_routable():
+    inactive = {**_finance_registry_agent(), "is_active": False}
+    workflow = {**_finance_registry_agent(), "agent_key": "tech_team", "execution_mode": "workflow"}
+    plan, _ = build_plan("Prépare un devis finance avec un budget", None, registry_agents=[inactive, workflow])
+    assert "finance" not in _keys(plan)
+    assert "tech_team" not in _keys(plan)
