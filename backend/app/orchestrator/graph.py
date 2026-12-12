@@ -456,6 +456,7 @@ def _plan_node(ctx: MissionContext, state: MissionState) -> dict:
                 "allowed_roles", ["owner", "admin", "member", "approver"]
             )
         ]
+        ctx.conn.commit()  # Close registry read before the planning LLM call.
     except UndefinedTable:
         ctx.conn.rollback()
         logger.warning("agents_registry absente ; utilisation du planificateur historique.")
@@ -648,7 +649,7 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
         # n'existe encore, donc rejouer un agent est sans risque de duplication réelle.
         mission_db.set_task_state(ctx.conn, task_id=task["id"], status="running", output=task["output"])
         ctx.conn.commit()
-        label = AGENT_SPECS[task["agent_key"]].label
+        label = _agent_label(ctx, task["agent_key"])
         if task["agent_key"] in {"research", "recruiter"}:
             opening = ("Analyse le profil et recherche des offres professionnelles compatibles." if task["agent_key"] == "recruiter" else "Recherche les informations pertinentes sur le Web, puis vérifie et organise les sources obtenues.")
         elif task["agent_key"] == "analyst":
