@@ -70,6 +70,11 @@ const CONNECTOR_LOGOS: Record<string, string> = {
   serper: "google",
   apollo: "apollo",
   linear: "linear",
+  stripe: "stripe",
+  flutterwave: "flutterwave",
+  paystack: "paystack",
+  hunter: "hunter",
+  resend: "resend",
 };
 
 function OAuthConnectorsSection({ org }: { org: Organization }) {
