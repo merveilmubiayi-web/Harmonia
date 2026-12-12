@@ -2,7 +2,7 @@
 
 Only read/search operations are exposed in this first bridge. Every invocation
 opens its own database connection and resolves credentials for the requesting
-organization and user; OAuth tokens never enter the model or tool schema.
+organization and user; Secrets never enter the model or tool schema.
 """
 from __future__ import annotations
 
@@ -41,11 +41,11 @@ def build_tenant_mcp_server(
     actor: AuthUser,
     organization_id: UUID,
 ) -> Any:
-    """Build a FastMCP server whose tools use only this tenant's OAuth grants."""
+    """Build a FastMCP server whose tools use only this tenant's active connector grants."""
     from fastmcp import FastMCP
 
     supported = {
-        key: MCP_OAUTH_PROVIDERS[key]
+        key: MCP_TENANT_PROVIDERS[key]
         for key in sorted(set(server_keys))
         if key in MCP_TENANT_PROVIDERS
     }
