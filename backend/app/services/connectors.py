@@ -830,6 +830,56 @@ def _provider_search(provider: str, token: str, query: str) -> list[dict]:
     if not q:
         return []
     with httpx.Client(timeout=18, headers=headers) as client:
+        if provider == "tavily":
+            data = client.post(
+                "https://api.tavily.com/search",
+                json={"api_key": token, "query": q, "max_results": 5, "search_depth": "basic"},
+            )
+            data.raise_for_status()
+            payload = data.json()
+            return [{"title": x.get("title"), "url": x.get("url"), "excerpt": x.get("content", "")[:1200]} for x in payload.get("results", [])[:5]]
+        if provider == "firecrawl":
+            data = client.post(
+                "https://api.firecrawl.dev/v1/search",
+                json={"query": q, "limit": 5},
+            )
+            data.raise_for_status()
+            payload = data.json()
+            results = payload.get("data", payload.get("results", []))
+            return [{"title": x.get("title"), "url": x.get("url"), "excerpt": (x.get("description") or x.get("markdown") or "")[:1200]} for x in results[:5]]
+        if provider == "serper":
+            data = client.post(
+                "https://google.serper.dev/search",
+                headers={"X-API-KEY": token, "Content-Type": "application/json"},
+                json={"q": q, "num": 5},
+            )
+            data.raise_for_status()
+            return [{"title": x.get("title"), "url": x.get("link"), "excerpt": x.get("snippet", "")[:1200]} for x in data.json().get("organic", [])[:5]]
+        if provider == "apollo":
+            data = client.post(
+                "https://api.apollo.io/api/v1/mixed_people/api_search",
+                headers={"X-Api-Key": token, "Content-Type": "application/json"},
+                json={"q_keywords": q, "page": 1, "per_page": 5},
+            )
+            data.raise_for_status()
+            payload = data.json()
+            return [{
+                "title": " ".join(filter(None, [x.get("first_name"), x.get("last_name")])) or "Contact Apollo",
+                "url": x.get("linkedin_url"),
+                "excerpt": " — ".join(filter(None, [x.get("title"), (x.get("organization") or {}).get("name")]))[:1200],
+            } for x in payload.get("people", [])[:5]]
+        if provider == "linear":
+            data = client.post(
+                "https://api.linear.app/graphql",
+                json={
+                    "query": "query SearchIssues($term: String!) { issueSearch(query: $term) { nodes { identifier title url description } } }",
+                    "variables": {"term": q},
+                },
+            )
+            data.raise_for_status()
+            payload = data.json()
+            issues = (payload.get("data") or {}).get("issueSearch", {}).get("nodes", [])
+            return [{"title": f"{x.get('identifier', '')} {x.get('title', 'Issue')}".strip(), "url": x.get("url"), "excerpt": (x.get("description") or "")[:1200]} for x in issues[:5]]
         if provider == "google_drive":
             safe = q.replace("\\", "\\\\").replace("'", "\\'")
             data = client.get("https://www.googleapis.com/drive/v3/files", params={
