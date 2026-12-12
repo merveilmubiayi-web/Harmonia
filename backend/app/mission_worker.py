@@ -13,6 +13,7 @@ from app.agents.llm import OpenAIJSONClient, get_selected_llm
 from app.auth import AuthUser
 from app.config import get_settings
 from app.orchestrator.graph import resume_mission
+from app.orchestrator.checkpoints import mission_checkpointer
 from app.permissions import Role
 from app.services import mission_queue
 
@@ -61,6 +62,46 @@ def _heartbeat_loop(job: dict, worker_id: str, stop: threading.Event) -> None:
             logger.exception("Échec du heartbeat du job %s", job["id"])
 
 
+def _checkpoint_message(mission_id: str) -> str | None:
+    """Récupère la réponse finale persistée par LangGraph après un crash du worker."""
+    settings = get_settings()
+    with mission_checkpointer(settings.database_url) as checkpointer:
+        snapshot = checkpointer.get_tuple({"configurable": {"thread_id": str(mission_id)}})
+    if snapshot is None:
+        return None
+    values = (snapshot.checkpoint or {}).get("channel_values") or {}
+    message = values.get("message")
+    return message if isinstance(message, str) and message.strip() else None
+
+
+def _recover_terminal_message(conn, job: dict, status: str) -> None:
+    """Répare la fenêtre crash entre la finalisation LangGraph et l'écriture du chat."""
+    if status not in {"completed", "waiting_approval"}:
+        return
+    row = conn.execute(
+        "select conversation_id from public.missions where id=%s and organization_id=%s",
+        (job["mission_id"], job["organization_id"]),
+    ).fetchone()
+    if not row or not row["conversation_id"]:
+        return
+    message = _checkpoint_message(str(job["mission_id"]))
+    if not message:
+        raise RuntimeError("Mission finalisée, mais réponse ATLAS absente du checkpoint ; récupération impossible.")
+    existing = conn.execute(
+        """select 1 from public.messages
+           where organization_id=%s and conversation_id=%s
+             and role='assistant' and agent_key='atlas' and content=%s
+           limit 1""",
+        (job["organization_id"], row["conversation_id"], message),
+    ).fetchone()
+    if existing is None:
+        conn.execute(
+            """insert into public.messages (organization_id, conversation_id, role, agent_key, content)
+               values (%s, %s, 'assistant', 'atlas', %s)""",
+            (job["organization_id"], row["conversation_id"], message),
+        )
+
+
 def process_claimed_job(conn, job: dict, worker_id: str, llm=None) -> None:
     """Exécute le graphe et ne valide le job que si son bail est toujours détenu."""
     mission_state = conn.execute(
@@ -70,6 +111,7 @@ def process_claimed_job(conn, job: dict, worker_id: str, llm=None) -> None:
     if mission_state is None:
         raise RuntimeError("La mission associée au job n'existe plus.")
     if mission_state["status"] in {"completed", "failed", "cancelled", "waiting_approval"}:
+        _recover_terminal_message(conn, job, mission_state["status"])
         if not mission_queue.complete_job(conn, job["id"], worker_id, job["lease_generation"]):
             raise RuntimeError("Le bail du job a changé avant son acquittement.")
         return
