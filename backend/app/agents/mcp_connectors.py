@@ -24,6 +24,16 @@ MCP_OAUTH_PROVIDERS: dict[str, str] = {
     "hubspot": "hubspot",
 }
 
+MCP_API_KEY_PROVIDERS: dict[str, str] = {
+    "tavily": "tavily",
+    "firecrawl": "firecrawl",
+    "serper": "serper",
+    "apollo": "apollo",
+    "linear": "linear",
+}
+
+MCP_TENANT_PROVIDERS = {**MCP_OAUTH_PROVIDERS, **MCP_API_KEY_PROVIDERS}
+
 
 def build_tenant_mcp_server(
     server_keys: list[str],
@@ -37,7 +47,7 @@ def build_tenant_mcp_server(
     supported = {
         key: MCP_OAUTH_PROVIDERS[key]
         for key in sorted(set(server_keys))
-        if key in MCP_OAUTH_PROVIDERS
+        if key in MCP_TENANT_PROVIDERS
     }
     if not supported:
         return None
@@ -96,4 +106,9 @@ def _provider_label(provider: str) -> str:
         "slack": "Slack",
         "hubspot": "HubSpot",
         "notion": "Notion",
+        "tavily": "Tavily",
+        "firecrawl": "Firecrawl",
+        "serper": "Serper",
+        "apollo": "Apollo",
+        "linear": "Linear",
     }.get(provider, provider)
