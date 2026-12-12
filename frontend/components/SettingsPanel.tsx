@@ -186,6 +186,29 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
                       <button key={c.id} type="button" className="btn btn-ghost" style={{ fontSize: 11 }} disabled={!!busy} onClick={() => revoke(c.id)}>Déconnecter</button>
                     ))}
                   </div>
+                ) : item.auth_type === "api_key" && apiKeyProvider === item.provider ? (
+                  <form onSubmit={(event) => { event.preventDefault(); void connectApiKey(item.provider); }} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end", maxWidth: 300 }}>
+                    {item.credential_fields?.map((field) => (
+                      <input
+                        key={field.name}
+                        type={field.input_type}
+                        autoComplete="off"
+                        aria-label={field.label}
+                        placeholder={field.label}
+                        value={apiKeyValues[field.name] || ""}
+                        onChange={(event) => setApiKeyValues((current) => ({ ...current, [field.name]: event.target.value }))}
+                        style={{ width: 150, minWidth: 0, padding: "7px 9px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--bg-sunken)", color: "var(--text)" }}
+                      />
+                    ))}
+                    <button type="submit" className="btn btn-primary" style={{ minWidth: 92 }} disabled={!!busy || (scope === "organization" && !canShare) || (item.credential_fields || []).some((field) => !(apiKeyValues[field.name] || "").trim())}>
+                      {busy === item.provider ? "Enregistrement…" : "Enregistrer"}
+                    </button>
+                    <button type="button" className="btn btn-ghost" onClick={() => { setApiKeyProvider(null); setApiKeyValues({}); }}>Annuler</button>
+                  </form>
+                ) : item.auth_type === "api_key" ? (
+                  <button type="button" className="btn btn-primary" style={{ minWidth: 100 }} disabled={!!busy || (scope === "organization" && !canShare)} onClick={() => { setApiKeyProvider(item.provider); setApiKeyValues({}); }}>
+                    {linkedForScope.length ? "Remplacer la clé" : "Configurer"}
+                  </button>
                 ) : item.configured === false ? (
                   <span title={item.setup_note || "Identifiants OAuth à configurer côté serveur"} style={{ fontSize: 11, color: "var(--text-faint)", whiteSpace: "nowrap" }}>À configurer</span>
                 ) : needsScopeUpgrade ? (
