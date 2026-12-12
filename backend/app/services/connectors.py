@@ -145,6 +145,11 @@ CONNECTORS = (
     {"provider": "hubspot", "name": "HubSpot", "category": "crm", "actions": ["search", "read"]},
     {"provider": "github", "name": "GitHub", "category": "development", "actions": ["search", "read", "write"]},
     {"provider": "linkedin", "name": "LinkedIn", "category": "professional_network", "actions": ["profile"]},
+    {"provider": "tavily", "name": "Tavily", "category": "research", "actions": ["search", "read"]},
+    {"provider": "firecrawl", "name": "Firecrawl", "category": "research", "actions": ["search", "read"]},
+    {"provider": "serper", "name": "Serper", "category": "research", "actions": ["search", "read"]},
+    {"provider": "apollo", "name": "Apollo", "category": "sales", "actions": ["search", "read"]},
+    {"provider": "linear", "name": "Linear", "category": "project_management", "actions": ["search", "read"]},
 )
 
 
@@ -171,18 +176,27 @@ def list_catalog() -> list[dict[str, Any]]:
     settings = get_settings()
     catalog = []
     for item in CONNECTORS:
-        client_attr, secret_attr = OAUTH[item["provider"]]["client"]
-        configured = bool(getattr(settings, client_attr, None) and getattr(settings, secret_attr, None))
+        provider = item["provider"]
         setup_note = None
-        if item["provider"] == "linkedin":
+        if provider in API_KEY_MCP_PROVIDERS:
+            scopes = ["api_key", "read"]
+            configured = True
+            auth_type = "api_key"
+            setup_note = "Saisissez une clé API personnelle ou partagée avec l’organisation. Elle sera chiffrée côté serveur."
+        else:
+            client_attr, secret_attr = OAUTH[provider]["client"]
+            configured = bool(getattr(settings, client_attr, None) and getattr(settings, secret_attr, None))
+            scopes = OAUTH[provider]["scopes"]
+            auth_type = "oauth"
+        if provider == "linkedin":
             setup_note = f"Profil OpenID Connect uniquement. Callback : {_redirect_uri('linkedin')}. Configurez LINKEDIN_CLIENT_ID et LINKEDIN_CLIENT_SECRET dans Render ; les offres sont recherchées via le Web public."
-        if item["provider"] == "github":
+        if provider == "github":
             setup_note = (f"Accès aux dépôts GitHub. Lecture, modification et commit sur la branche par défaut après confirmation humaine dans l’atelier ; workflows et fichiers secrets exclus. Callback : {_redirect_uri('github')}. "
                           "Configurez GITHUB_CLIENT_ID et GITHUB_CLIENT_SECRET dans Render. "
                           "Autorisations demandées : read:user, read:org, repo et workflow. "
                           "Le scope repo donne un accès étendu aux dépôts privés et publics du compte ; "
                           "une GitHub App à permissions limitées par dépôt sera préférable avant ouverture à grande échelle.")
-        catalog.append(dict(item, scopes=OAUTH[item["provider"]]["scopes"], configured=configured, setup_note=setup_note))
+        catalog.append(dict(item, scopes=scopes, configured=configured, setup_note=setup_note, auth_type=auth_type))
     return catalog
 
 
