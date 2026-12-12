@@ -207,8 +207,8 @@ def _call_agent(
                     instruction=instruction,
                     previous_results=previous,
                     original_request=original_request,
-                    connector_actor=ctx.actor,
-                    organization_id=ctx.organization_id,
+                    connector_actor=getattr(ctx, "actor", None),
+                    organization_id=getattr(ctx, "organization_id", None),
                 )
             return output, None
     except Exception as exc:
