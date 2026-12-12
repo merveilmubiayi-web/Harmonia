@@ -1,0 +1,47 @@
+import pytest
+from fastapi import HTTPException
+
+from app.services.agent_registry import _validate
+
+
+def valid_payload():
+    return {
+        "agent_key": "custom_finance",
+        "name": "Finance personnalisé",
+        "supervisor_description": "Analyse financière et suivi des factures de l'organisation.",
+        "system_prompt": "Tu es un analyste financier prudent. Ne réalise aucun paiement.",
+        "allowed_mcp_servers": ["postgres_readonly"],
+    }
+
+
+def test_registry_accepts_custom_agent_configuration():
+    result = _validate(valid_payload(), creating=True)
+    assert result["agent_key"] == "custom_finance"
+    assert result["allowed_mcp_servers"] == ["postgres_readonly"]
+    assert result["system_prompt"].startswith("Tu es")
+
+
+def test_registry_rejects_unknown_mcp_server():
+    payload = valid_payload()
+    payload["allowed_mcp_servers"] = ["arbitrary_internal_admin"]
+    with pytest.raises(HTTPException) as error:
+        _validate(payload, creating=True)
+    assert error.value.status_code == 422
+
+
+def test_registry_rejects_side_effect_tools_without_human_approval():
+    payload = valid_payload()
+    payload["allowed_mcp_servers"] = ["stripe"]
+    payload["requires_human_approval"] = False
+    with pytest.raises(HTTPException) as error:
+        _validate(payload, creating=True)
+    assert error.value.status_code == 422
+
+
+def test_registry_rejects_unregistered_workflow_key():
+    payload = valid_payload()
+    payload["execution_mode"] = "workflow"
+    payload["workflow_key"] = "execute_arbitrary_python"
+    with pytest.raises(HTTPException) as error:
+        _validate(payload, creating=True)
+    assert error.value.status_code == 422
