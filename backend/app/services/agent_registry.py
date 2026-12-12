@@ -128,13 +128,14 @@ def get_agent(conn: Connection, organization_id: UUID, agent_key: str, *, active
                execution_mode, workflow_key, config, created_at, updated_at
         from public.agents_registry
         where agent_key = %s and (organization_id = %s or organization_id is null)
-          and (%s = false or is_active = true)
         order by (organization_id = %s) desc nulls last
         limit 1
         """,
-        (agent_key, organization_id, active_only, organization_id),
+        (agent_key, organization_id, organization_id),
     ).fetchone()
-    return dict(row) if row else None
+    if row is None or (active_only and not row["is_active"]):
+        return None
+    return dict(row)
 
 
 def create_agent(conn: Connection, *, organization_id: UUID, actor_id: UUID, payload: dict) -> dict:
