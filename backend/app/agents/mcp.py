@@ -90,6 +90,7 @@ def catalog_snapshot() -> list[dict[str, Any]]:
             readiness = "adapter_pending"
         available_tools = (
             ["linkedin_profile"] if key == "linkedin"
+            else ["ayrshare_profile"] if key == "ayrshare"
             else [f"{key}_search"] if tenant_bridge else []
         )
         items.append({
