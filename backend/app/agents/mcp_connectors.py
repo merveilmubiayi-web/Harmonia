@@ -30,6 +30,11 @@ MCP_API_KEY_PROVIDERS: dict[str, str] = {
     "serper": "serper",
     "apollo": "apollo",
     "linear": "linear",
+    "stripe": "stripe",
+    "flutterwave": "flutterwave",
+    "paystack": "paystack",
+    "hunter": "hunter",
+    "resend": "resend",
 }
 
 MCP_TENANT_PROVIDERS = {**MCP_OAUTH_PROVIDERS, **MCP_API_KEY_PROVIDERS}
