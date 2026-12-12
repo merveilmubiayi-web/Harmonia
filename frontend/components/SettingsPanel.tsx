@@ -33,7 +33,7 @@ export function SettingsPanel({ org, onOrgRenamed }: SettingsPanelProps) {
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setSection("overview")} style={{ alignSelf: "flex-start", padding: "6px 0", color: "var(--text-muted)" }}>← Retour aux paramètres</button>
             {section === "profile" && <PersonalProfileSection />}
-            {section === "connectors" && <OAuthConnectorsSection org={org} />}
+            {section === "connectors" && <><OAuthConnectorsSection org={org} />{(org.role === "owner" || org.role === "admin") && <McpAgentAccessSection org={org} />}</>}
             {section === "organization" && <OrganizationSection org={org} onRenamed={onOrgRenamed} />}
             {section === "billing" && <BillingSection org={org} />}
           </>
@@ -261,6 +261,148 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
         </div>
       )}
 
+    </section>
+  );
+}
+
+
+type McpAgentDraft = { servers: string[]; tools: string[]; allowDataEgress: boolean };
+
+function McpAgentAccessSection({ org }: { org: Organization }) {
+  const [agents, setAgents] = useState<Array<{ agent_key: string; name: string; allowed_mcp_servers: string[]; config: Record<string, unknown>; requires_human_approval: boolean }>>([]);
+  const [servers, setServers] = useState<Array<{ key: string; category: string; runtime_available: boolean; available_tools: string[]; readiness: string }>>([]);
+  const [drafts, setDrafts] = useState<Record<string, McpAgentDraft>>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function refresh() {
+    try {
+      const [agentRows, catalog] = await Promise.all([
+        api.listRegisteredAgents(org.id),
+        api.listMcpCatalog(org.id),
+      ]);
+      setAgents(agentRows);
+      setServers(catalog.servers);
+      setDrafts(Object.fromEntries(agentRows.map((agent) => [
+        agent.agent_key,
+        {
+          servers: agent.allowed_mcp_servers || [],
+          tools: Array.isArray(agent.config?.allowed_mcp_tools) ? agent.config.allowed_mcp_tools.filter((x): x is string => typeof x === "string") : [],
+          allowDataEgress: agent.config?.allow_mcp_data_egress === true,
+        },
+      ])));
+      setError(null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Impossible de charger les autorisations MCP.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { void refresh(); }, [org.id]);
+
+  function toggleTool(agentKey: string, serverKey: string, toolName: string, checked: boolean) {
+    setDrafts((current) => {
+      const draft = current[agentKey];
+      const tools = checked
+        ? Array.from(new Set([...draft.tools, toolName]))
+        : draft.tools.filter((name) => name !== toolName);
+      const servers = checked
+        ? Array.from(new Set([...draft.servers, serverKey]))
+        : (tools.some((name) => name.startsWith(serverKey + "_"))
+            ? draft.servers
+            : draft.servers.filter((name) => name !== serverKey));
+      return { ...current, [agentKey]: { ...draft, servers, tools } };
+    });
+  }
+
+  async function save(agent: typeof agents[number]) {
+    const draft = drafts[agent.agent_key];
+    if (draft.tools.length && !draft.allowDataEgress) {
+      setError("Activez le consentement d'envoi de données avant d'autoriser des outils MCP.");
+      return;
+    }
+    setSaving(agent.agent_key);
+    setError(null);
+    setNotice(null);
+    try {
+      await api.updateRegisteredAgent(org.id, agent.agent_key, {
+        allowed_mcp_servers: draft.servers,
+        config: {
+          ...agent.config,
+          allowed_mcp_tools: draft.tools,
+          allow_mcp_data_egress: draft.allowDataEgress,
+        },
+      });
+      await refresh();
+      setNotice("Autorisations MCP enregistrées pour " + agent.name + ".");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Impossible d'enregistrer les autorisations MCP.");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  return (
+    <section style={{ marginTop: 18 }}>
+      <h2 style={{ fontSize: 18, marginBottom: 6 }}>Autorisations MCP des agents</h2>
+      <p style={{ color: "var(--text-faint)", fontSize: 12.5, marginBottom: 12 }}>
+        Choisissez les outils de lecture accessibles à chaque agent. L'envoi de données vers un fournisseur externe exige votre consentement explicite. Les actions d'écriture restent désactivées.
+      </p>
+      {error && <div className="error-banner" style={{ marginBottom: 10 }}>{error}</div>}
+      {notice && <div className="card" style={{ marginBottom: 10, padding: 10, color: "var(--success, #16a34a)", fontSize: 12 }}>{notice}</div>}
+      {loading ? <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Chargement des autorisations…</p> : (
+        <div style={{ display: "grid", gap: 10 }}>
+          {agents.map((agent) => {
+            const draft = drafts[agent.agent_key];
+            if (!draft) return null;
+            const dirty = draft.tools.join("|") !== (Array.isArray(agent.config?.allowed_mcp_tools) ? agent.config.allowed_mcp_tools.join("|") : "")
+              || draft.servers.join("|") !== (agent.allowed_mcp_servers || []).join("|")
+              || draft.allowDataEgress !== (agent.config?.allow_mcp_data_egress === true);
+            return (
+              <div key={agent.agent_key} className="card" style={{ padding: 13 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", marginBottom: 8 }}>
+                  <strong style={{ fontSize: 13 }}>{agent.name || agent.agent_key}</strong>
+                  <span style={{ color: "var(--text-faint)", fontSize: 10.5 }}>{agent.agent_key}</span>
+                </div>
+                <div style={{ display: "grid", gap: 7 }}>
+                  {servers.filter((server) => server.runtime_available && server.available_tools.length > 0).map((server) => (
+                    <div key={server.key} style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                      <span style={{ fontSize: 12 }}>{server.key}</span>
+                      {server.available_tools.map((tool) => (
+                        <label key={tool} style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, color: "var(--text-muted)" }}>
+                          <input
+                            type="checkbox"
+                            checked={draft.tools.includes(tool)}
+                            onChange={(event) => toggleTool(agent.agent_key, server.key, tool, event.target.checked)}
+                          />
+                          {tool}
+                        </label>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+                <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12, fontSize: 11.5, color: "var(--text-muted)" }}>
+                  <input
+                    type="checkbox"
+                    checked={draft.allowDataEgress}
+                    onChange={(event) => setDrafts((current) => ({ ...current, [agent.agent_key]: { ...current[agent.agent_key], allowDataEgress: event.target.checked } }))}
+                  />
+                  <span>J'autorise cet agent à transmettre les extraits nécessaires de la mission aux outils externes que j'ai sélectionnés.</span>
+                </label>
+                <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 10 }}>
+                  <button type="button" className="btn btn-primary" disabled={!dirty || !!saving || (draft.tools.length > 0 && !draft.allowDataEgress)} onClick={() => save(agent)}>
+                    {saving === agent.agent_key ? "Enregistrement…" : "Enregistrer"}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          {agents.length === 0 && <p style={{ color: "var(--text-faint)", fontSize: 12 }}>Aucun agent dynamique disponible.</p>}
+        </div>
+      )}
     </section>
   );
 }

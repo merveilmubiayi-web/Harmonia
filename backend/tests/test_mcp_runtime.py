@@ -168,6 +168,8 @@ def test_catalog_reports_tenant_oauth_readiness_without_exposing_credentials(mon
     assert items["stripe"]["readiness"] == "adapter_pending"
     assert items["tavily"]["readiness"] == "tenant_api_key_ready"
     assert items["tavily"]["tenant_api_key_bridge"] is True
+    assert items["tavily"]["available_tools"] == ["tavily_search"]
+    assert items["stripe"]["available_tools"] == []
     assert items["linear"]["runtime_available"] is True
     serialized = json.dumps(items)
     assert "google-secret" not in serialized

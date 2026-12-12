@@ -95,6 +95,7 @@ def catalog_snapshot() -> list[dict[str, Any]]:
             "tenant_oauth_bridge": tenant_oauth_bridge,
             "tenant_api_key_bridge": tenant_api_key_bridge,
             "tenant_connection_required": tenant_bridge,
+            "available_tools": [f"{key}_search"] if tenant_bridge else [],
             "readiness": readiness,
             "tool_execution": "explicit_allowlist_read_only",
             "write_actions_enabled": False,
