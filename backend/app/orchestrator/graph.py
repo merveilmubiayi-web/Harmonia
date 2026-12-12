@@ -203,7 +203,12 @@ def _call_agent(
                 if ctx.actor_role.value not in allowed_roles:
                     raise PermissionError("Le rôle de l'utilisateur ne permet plus d'utiliser ce spécialiste.")
                 output = SpecialistAgentFactory(ctx.llm).run(
-                    config, instruction=instruction, previous_results=previous, original_request=original_request
+                    config,
+                    instruction=instruction,
+                    previous_results=previous,
+                    original_request=original_request,
+                    connector_actor=getattr(ctx, "actor", None),
+                    organization_id=getattr(ctx, "organization_id", None),
                 )
             return output, None
     except Exception as exc:

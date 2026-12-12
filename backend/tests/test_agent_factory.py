@@ -93,7 +93,8 @@ def test_factory_runs_explicit_mcp_tools_for_dynamic_specialist(monkeypatch):
     calls = {}
 
     @asynccontextmanager
-    async def fake_open_mcp_tools(servers, names):
+    async def fake_open_mcp_tools(servers, names, **kwargs):
+        calls["connector_context"] = kwargs
         calls["servers"] = servers
         calls["names"] = names
         yield [tool]
@@ -118,6 +119,7 @@ def test_factory_runs_explicit_mcp_tools_for_dynamic_specialist(monkeypatch):
     assert calls["servers"] == ["github"]
     assert calls["names"] == ["github_search_code"]
     assert calls["tools"] == [tool]
+    assert calls["connector_context"] == {"connector_actor": None, "organization_id": None}
 
 
 def test_factory_preserves_existing_execution_when_only_server_metadata_is_present():

@@ -933,6 +933,7 @@ def search_available_sources(
     organization_id: UUID,
     query: str,
     agent_key: str | None = None,
+    provider_filter: set[str] | None = None,
 ) -> list[dict]:
     """Search connected providers in read-only mode, filtered by the specialist allowlist."""
     if get_active_membership(conn, actor.id, organization_id) is None:
@@ -948,6 +949,8 @@ def search_available_sources(
     results: list[dict] = []
     for row in rows:
         provider = row["provider"]
+        if provider_filter is not None and provider not in provider_filter:
+            continue
         if agent_key is not None and not agent_can_access_connector(agent_key, provider):
             continue
         required = {
