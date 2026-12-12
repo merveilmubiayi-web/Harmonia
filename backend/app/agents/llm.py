@@ -1,5 +1,6 @@
 """Client LLM compatible OpenAI côté serveur (OpenAI ou OpenRouter)."""
 
+import asyncio
 import json
 import urllib.request
 from urllib.error import HTTPError, URLError
@@ -24,6 +25,85 @@ class OpenAIJSONClient:
         self._model = model
         self._base_url = base_url
         self._reasoning_effort = reasoning_effort
+
+    async def acomplete_json_with_tools(
+        self, *, system: str, user: str, tools: list[Any], max_tool_calls: int = 8
+    ) -> dict[str, Any]:
+        """Run a bounded OpenAI-compatible tool loop with explicitly approved read tools."""
+        if not tools:
+            return await asyncio.to_thread(self.complete_json, system=system, user=user)
+
+        tools_by_name = {tool.name: tool for tool in tools}
+        definitions = []
+        for tool in tools:
+            schema_model = getattr(tool, "args_schema", None)
+            schema = schema_model.model_json_schema() if hasattr(schema_model, "model_json_schema") else schema_model
+            if not isinstance(schema, dict):
+                raise ValueError(f"Le schéma de l'outil MCP {tool.name} est invalide.")
+            definitions.append({
+                "type": "function",
+                "function": {
+                    "name": tool.name,
+                    "description": str(getattr(tool, "description", ""))[:1200],
+                    "parameters": schema,
+                },
+            })
+
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
+        calls_used = 0
+        for _ in range(max_tool_calls + 1):
+            def request():
+                return self._client.chat.completions.create(
+                    model=self._model,
+                    messages=messages,
+                    tools=definitions,
+                    tool_choice="auto",
+                    response_format={"type": "json_object"},
+                    temperature=0.2,
+                    **({"extra_body": {"reasoning": {"effort": self._reasoning_effort}}} if self._reasoning_effort else {}),
+                )
+
+            response = await asyncio.to_thread(request)
+            message = response.choices[0].message
+            pending = message.tool_calls or []
+            if not pending:
+                content = message.content or "{}"
+                data = json.loads(content)
+                if not isinstance(data, dict):
+                    raise ValueError("Réponse JSON inattendue du modèle après exécution MCP.")
+                return data
+
+            messages.append(message.model_dump(exclude_none=True))
+            for call in pending:
+                calls_used += 1
+                if calls_used > max_tool_calls:
+                    raise RuntimeError("La limite d'appels d'outils MCP a été atteinte.")
+                tool = tools_by_name.get(call.function.name)
+                if tool is None:
+                    raise RuntimeError("Le modèle a demandé un outil MCP qui n'est pas autorisé.")
+                try:
+                    arguments = json.loads(call.function.arguments or "{}")
+                    if not isinstance(arguments, dict):
+                        raise ValueError("Les arguments d'un outil MCP doivent être un objet JSON.")
+                    result = await asyncio.wait_for(tool.ainvoke(arguments), timeout=30)
+                    content = json.dumps(result, ensure_ascii=False, default=str)[:16000]
+                except Exception as exc:
+                    # Do not leak exception text, request headers, credentials or server internals.
+                    content = json.dumps({
+                        "error": "L'appel MCP a échoué.",
+                        "error_type": type(exc).__name__,
+                        "retryable": False,
+                    }, ensure_ascii=False)
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": call.id,
+                    "content": content,
+                })
+
+        raise RuntimeError("Le modèle n'a pas produit de réponse finale après les appels MCP.")
 
     def complete_json(self, *, system: str, user: str) -> dict[str, Any]:
         def request():
