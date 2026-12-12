@@ -2,6 +2,7 @@
 
 import json
 import urllib.request
+from urllib.error import HTTPError, URLError
 from typing import Any
 
 from fastapi import Depends
@@ -62,34 +63,60 @@ def get_llm(settings: Settings = Depends(get_settings)) -> LLMClient | None:
     raise ValueError("LLM_PROVIDER doit être 'openai' ou 'openrouter'.")
 
 
-def list_available_models(settings: Settings) -> list[dict[str, Any]]:
-    """Catalogue OpenRouter: identifiants officiels, capacités et tarifs fournisseur."""
-    if not settings.openrouter_api_key:
-        return []
-    request = urllib.request.Request(
-        "https://openrouter.ai/api/v1/models",
-        headers={"Authorization": f"Bearer {settings.openrouter_api_key}", "Accept": "application/json"},
-    )
+class ModelCatalogUnavailable(RuntimeError):
+    """Erreur de catalogue sans donnée sensible ni détail de requête fournisseur."""
+
+
+def list_available_models(settings: Settings, *, strict: bool = False) -> list[dict[str, Any]]:
+    """Catalogue OpenRouter. strict=True permet à l'API d'expliquer une indisponibilité."""
     try:
-        with urllib.request.urlopen(request, timeout=12) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except Exception:
+        if not settings.openrouter_api_key:
+            raise ModelCatalogUnavailable("La clé OPENROUTER_API_KEY n'est pas configurée sur le serveur.")
+        request = urllib.request.Request(
+            "https://openrouter.ai/api/v1/models",
+            headers={"Authorization": f"Bearer {settings.openrouter_api_key}", "Accept": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=12) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except HTTPError as exc:
+            if exc.code in {401, 403}:
+                raise ModelCatalogUnavailable("OpenRouter refuse la clé configurée. Vérifiez la clé et les droits du compte fournisseur.") from None
+            if exc.code == 429:
+                raise ModelCatalogUnavailable("Le catalogue OpenRouter est temporairement limité par le quota. Réessayez plus tard.") from None
+            raise ModelCatalogUnavailable(f"OpenRouter ne fournit pas le catalogue (HTTP {exc.code}).") from None
+        except (URLError, TimeoutError, OSError):
+            raise ModelCatalogUnavailable("FastAPI ne parvient pas à joindre OpenRouter. Vérifiez la connectivité sortante de Render.") from None
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise ModelCatalogUnavailable("OpenRouter a renvoyé une réponse de catalogue illisible.") from None
+        if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+            raise ModelCatalogUnavailable("La réponse du catalogue OpenRouter n'a pas le format attendu.")
+        models = []
+        for item in payload["data"]:
+            if not isinstance(item, dict):
+                continue
+            pricing = item.get("pricing") or {}
+            params = item.get("supported_parameters") or []
+            model_id = item.get("id")
+            if not isinstance(model_id, str) or not model_id:
+                continue
+            models.append({
+                "id": model_id,
+                "name": item.get("name") or model_id,
+                "provider": model_id.split("/", 1)[0],
+                "context_length": item.get("context_length"),
+                "input_price_per_million": _price_per_million(pricing.get("prompt")),
+                "output_price_per_million": _price_per_million(pricing.get("completion")),
+                "supports_reasoning": bool({"reasoning", "reasoning_effort"} & set(params)),
+                "supports_reasoning_effort": "reasoning_effort" in params,
+            })
+        if not models:
+            raise ModelCatalogUnavailable("OpenRouter a répondu, mais aucun modèle n'est actuellement disponible.")
+        return sorted(models, key=lambda model: (model["provider"], model["name"]))
+    except ModelCatalogUnavailable:
+        if strict:
+            raise
         return []
-    models = []
-    for item in payload.get("data", []):
-        pricing = item.get("pricing") or {}
-        params = item.get("supported_parameters") or []
-        models.append({
-            "id": item.get("id"),
-            "name": item.get("name") or item.get("id"),
-            "provider": (item.get("id") or "").split("/", 1)[0],
-            "context_length": item.get("context_length"),
-            "input_price_per_million": _price_per_million(pricing.get("prompt")),
-            "output_price_per_million": _price_per_million(pricing.get("completion")),
-            "supports_reasoning": bool({"reasoning", "reasoning_effort"} & set(params)),
-            "supports_reasoning_effort": "reasoning_effort" in params,
-        })
-    return sorted(models, key=lambda model: (model["provider"], model["name"]))
 
 
 def _price_per_million(value: Any) -> float | None:
