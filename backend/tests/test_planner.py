@@ -140,3 +140,21 @@ def test_registry_inactive_and_workflow_agents_are_not_routable():
     plan, _ = build_plan("Prépare un devis finance avec un budget", None, registry_agents=[inactive, workflow])
     assert "finance" not in _keys(plan)
     assert "tech_team" not in _keys(plan)
+
+def test_supervisor_receives_registry_descriptions_not_private_system_prompts():
+    class CaptureLLM:
+        system = ""
+
+        def complete_json(self, *, system, user):
+            self.system = system
+            return {"tasks": [
+                {"agent_key": "finance", "title": "Finance", "instruction": "Prépare le devis", "action": "read"}
+            ]}
+
+    llm = CaptureLLM()
+    registry = _finance_registry_agent()
+    registry["system_prompt"] = "SECRET_PROMPT_SHOULD_NOT_REACH_PLANNER"
+    plan, _ = build_plan("Prépare un devis", llm, registry_agents=[registry])
+    assert _keys(plan) == ["finance"]
+    assert "Préparation de devis" in llm.system or registry["supervisor_description"] in llm.system
+    assert "SECRET_PROMPT_SHOULD_NOT_REACH_PLANNER" not in llm.system
