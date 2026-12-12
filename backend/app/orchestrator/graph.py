@@ -546,7 +546,7 @@ def _request_approval(
     (brouillon + demande d'approbation, ou échec) est validé en un seul commit avant
     de rendre la main.
     """
-    label = AGENT_SPECS[task["agent_key"]].label
+    label = _agent_label(ctx, task["agent_key"])
     output, error = _call_agent(ctx, task["agent_key"], instruction, previous, original_request)
     if mission_db.get_mission_status(ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id) == "paused":
         _set_task(ctx, mission_id, task, "queued", {"message": "Étape mise en attente après interruption ; elle sera reprise."})
