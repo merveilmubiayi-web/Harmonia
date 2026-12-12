@@ -66,11 +66,9 @@ def build_tenant_mcp_server(
                     organization_id,
                     query[:300],
                     agent_key=None,
+                    provider_filter={provider},
                 )
-            selected = [
-                item for item in results
-                if item.get("provider") == provider
-            ][:5]
+            selected = results[:5]
             # Return only bounded, non-secret search results.
             return json.dumps(selected, ensure_ascii=False, default=str)
 
