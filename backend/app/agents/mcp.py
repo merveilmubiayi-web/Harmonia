@@ -7,8 +7,11 @@ from __future__ import annotations
 
 import ipaddress
 import json
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any, AsyncIterator
+from uuid import UUID
+
+from app.auth import AuthUser
 from urllib.parse import urlsplit
 
 from app.config import get_settings
@@ -54,6 +57,7 @@ def catalog_snapshot() -> list[dict[str, Any]]:
             "key": key,
             **MCP_SERVER_CATALOG[key],
             "configured": key in configured,
+            "tenant_oauth_bridge": key in {"google_drive", "gmail", "google_calendar", "github", "slack", "hubspot", "notion"},
             "tool_execution": "explicit_allowlist_read_only",
             "write_actions_enabled": False,
         }
@@ -113,6 +117,9 @@ def _tool_is_read_only(tool: Any) -> bool:
 async def open_mcp_tools(
     allowed_server_keys: list[str],
     allowed_tool_names: list[str],
+    *,
+    connector_actor: AuthUser | None = None,
+    organization_id: UUID | None = None,
 ) -> AsyncIterator[list[Any]]:
     """Connect only requested servers and expose exact, explicitly allowed read tools."""
     declared_servers = set(allowed_server_keys)
@@ -134,8 +141,11 @@ async def open_mcp_tools(
         server for server in declared_servers
         if any(name.startswith(f"{server}_") for name in tool_allowlist)
     }
+    from app.agents.mcp_connectors import MCP_OAUTH_PROVIDERS
+    local_requested = requested & set(MCP_OAUTH_PROVIDERS) if connector_actor and organization_id else set()
+    remote_requested = requested - local_requested
     catalog = configured_mcp_servers()
-    missing = requested - set(catalog)
+    missing = remote_requested - set(catalog)
     if missing:
         raise MCPConfigurationError(f"Serveurs MCP non configurés : {', '.join(sorted(missing))}.")
     try:
@@ -143,9 +153,23 @@ async def open_mcp_tools(
     except ImportError:
         raise MCPConfigurationError('Dépendance MCP absente : installez langchain[mcp]>=1.4.0.') from None
 
-    config = {"mcpServers": {key: catalog[key] for key in sorted(requested)}}
-    async with MCPAdapter(config) as adapter:
-        discovered = await adapter.list_tools()
+    async with AsyncExitStack() as stack:
+        discovered: list[Any] = []
+        if local_requested:
+            from app.agents.mcp_connectors import build_tenant_mcp_server
+            server = build_tenant_mcp_server(
+                sorted(local_requested),
+                actor=connector_actor,
+                organization_id=organization_id,
+            )
+            if server is not None:
+                adapter = await stack.enter_async_context(MCPAdapter(server))
+                discovered.extend(await adapter.list_tools())
+        if remote_requested:
+            config = {"mcpServers": {key: catalog[key] for key in sorted(remote_requested)}}
+            adapter = await stack.enter_async_context(MCPAdapter(config))
+            discovered.extend(await adapter.list_tools())
+
         discovered_by_name = {tool.name: tool for tool in discovered}
         unknown = tool_allowlist - set(discovered_by_name)
         if unknown:
