@@ -152,6 +152,24 @@ def create_agent(conn: Connection, *, organization_id: UUID, actor_id: UUID, pay
 
 
 def update_agent(conn: Connection, *, organization_id: UUID, actor_id: UUID, agent_key: str, payload: dict) -> dict:
+    current = conn.execute(
+        """
+        select allowed_mcp_servers, requires_human_approval, execution_mode, workflow_key
+        from public.agents_registry
+        where organization_id = %s and agent_key = %s
+        """,
+        (organization_id, agent_key),
+    ).fetchone()
+    if current is None:
+        raise HTTPException(404, "Agent personnalisé introuvable.")
+
+    # Validate cross-field security invariants against the complete persisted configuration,
+    # not only the fields present in a partial PATCH request.
+    merged = dict(current)
+    merged.update(payload)
+    merged["agent_key"] = agent_key
+    _validate(merged, creating=False)
+
     data = _validate(payload, creating=False)
     if "agent_key" in data and data["agent_key"] != agent_key:
         raise HTTPException(422, "L'identifiant d'un agent existant ne peut pas être modifié.")
