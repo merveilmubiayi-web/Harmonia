@@ -32,7 +32,7 @@ direct table privileges.
    executors. If the registry migration is not yet present, ATLAS falls back to its static
    roster rather than breaking existing missions.
 
-The dynamic factory is intentionally tool-free in this increment. It cannot send e-mails,
+The dynamic factory currently accepts only ReAct configurations; workflow and legacy modes are rejected until their dedicated subgraphs are implemented. It is intentionally tool-free in this increment. It cannot send e-mails,
 create invoices, charge payments, modify CRMs, or push code. MCP tools and durable action
 approval are a separate next phase.
 
