@@ -75,6 +75,8 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [apiKeyProvider, setApiKeyProvider] = useState<string | null>(null);
+  const [apiKeyValues, setApiKeyValues] = useState<Record<string, string>>({});
   const canShare = org.role === "owner" || org.role === "admin";
 
   async function refresh() {
@@ -105,6 +107,21 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
       window.location.assign(result.authorization_url);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Impossible de démarrer la connexion OAuth.");
+      setBusy(null);
+    }
+  }
+
+  async function connectApiKey(provider: string) {
+    setBusy(provider);
+    setError(null);
+    try {
+      await api.connectApiKeyConnector(org.id, provider, scope, apiKeyValues);
+      setApiKeyValues({});
+      setApiKeyProvider(null);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Impossible d'enregistrer la clé API.");
+    } finally {
       setBusy(null);
     }
   }
