@@ -288,3 +288,10 @@ def test_code_review_without_explicit_repository_slug_still_uses_coder():
     plan, mode = build_plan("Analyse le code de mon application", None)
     assert mode == "regle:developpement"
     assert _keys(plan)[:2] == ["coder", "code_auditor"]
+
+
+def test_ordinary_sales_analysis_does_not_trigger_company_research_pipeline():
+    plan, mode = build_plan("Analyse les ventes du trimestre", None)
+    assert mode != "regle:analyse_entreprise"
+    assert "analyst" in _keys(plan)
+    assert "research" not in _keys(plan)
