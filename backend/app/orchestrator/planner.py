@@ -2,6 +2,7 @@
 
 import logging
 import re
+import unicodedata
 
 from pydantic import BaseModel, Field
 
@@ -169,23 +170,22 @@ def _registry_keyword_candidates(message: str, registry_agents: list[dict]) -> l
     Descriptions are for semantic LLM routing; they are too broad for deterministic
     matching. If more than one specialist matches, leave the choice to the Supervisor.
     """
-    normalized = re.sub(r"[^a-z0-9_ ]", " ", message.casefold())
-    words = {word for word in normalized.split() if len(word) >= 2}
+    def tokens(value: str) -> set[str]:
+        decomposed = unicodedata.normalize("NFKD", value.casefold())
+        ascii_text = "".join(char for char in decomposed if not unicodedata.combining(char))
+        return {word for word in re.sub(r"[^a-z0-9_ ]", " ", ascii_text).split() if len(word) >= 2}
+
+    words = tokens(message)
     matches: list[dict] = []
     for agent in registry_agents:
         if not agent.get("is_active", True) or agent.get("execution_mode", "react") != "react":
             continue
         config = agent.get("config") or {}
         keywords = config.get("routing_keywords", []) if isinstance(config, dict) else []
-        keyword_tokens = {
-            token
-            for item in keywords if isinstance(item, str)
-            for token in re.sub(r"[^a-z0-9_ ]", " ", item.casefold()).split()
-            if len(token) >= 2
-        }
+        keyword_tokens = set().union(*(tokens(item) for item in keywords if isinstance(item, str)))
         explicit_hits = words & keyword_tokens
         agent_key = str(agent.get("agent_key", "")).casefold()
-        exact_key = agent_key in normalized
+        exact_key = agent_key in " ".join(sorted(words))
         if explicit_hits or exact_key:
             matches.append(agent)
     return matches
