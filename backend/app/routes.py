@@ -694,8 +694,24 @@ def list_registered_agents(
     conn=Depends(get_conn),
 ) -> list[dict]:
     require_capability(conn, user, organization_id, Capability.MISSION_READ)
+    if include_inactive:
+        require_capability(conn, user, organization_id, Capability.AGENTS_MANAGE)
     return agent_registry_service.list_agents(conn, organization_id, include_inactive=include_inactive)
 
+
+
+@router.get("/organizations/{organization_id}/agents/{agent_key}")
+def get_registered_agent(
+    organization_id: UUID,
+    agent_key: str,
+    user: AuthUser = Depends(get_current_user),
+    conn=Depends(get_conn),
+) -> dict:
+    require_capability(conn, user, organization_id, Capability.AGENTS_MANAGE)
+    agent = agent_registry_service.get_agent(conn, organization_id, agent_key, active_only=False)
+    if agent is None or agent["organization_id"] != organization_id:
+        raise HTTPException(404, "Agent personnalisé introuvable.")
+    return agent
 
 @router.post("/organizations/{organization_id}/agents", status_code=201)
 def create_registered_agent(
