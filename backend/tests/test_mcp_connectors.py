@@ -153,3 +153,55 @@ def test_ayrshare_profile_search_is_read_only_and_scoped(monkeypatch):
     assert calls["headers"]["Profile-Key"] == "profile-secret"
     assert "linkedin" in result[0]["excerpt"]
     assert "instagram" in result[0]["excerpt"]
+
+
+def test_github_agent_search_reads_repository_context_and_skips_secret_files(monkeypatch):
+    import base64
+    from app.services import connectors
+
+    calls = []
+    def encoded(value):
+        return base64.b64encode(value.encode("utf-8")).decode("ascii")
+
+    def fake_get(token, path, params=None):
+        calls.append((path, params))
+        if path == "/repos/merveilmubiayi-web/Harmonia":
+            return {
+                "full_name": "merveilmubiayi-web/Harmonia",
+                "html_url": "https://github.com/merveilmubiayi-web/Harmonia",
+                "description": "Multi-agent workspace",
+                "default_branch": "main",
+                "language": "Python",
+            }
+        if path.endswith("/git/trees/main"):
+            return {"tree": [
+                {"path": ".env", "type": "blob", "size": 100},
+                {"path": "package.json", "type": "blob", "size": 100},
+                {"path": "src/app/page.tsx", "type": "blob", "size": 200},
+                {"path": "README.md", "type": "blob", "size": 100},
+                {"path": "node_modules/pkg/index.js", "type": "blob", "size": 100},
+            ]}
+        if path.endswith("/readme"):
+            return {"encoding": "base64", "content": encoded("# Harmonia\nApplication multi-agent.")}
+        if path.endswith("/contents/package.json"):
+            return {"encoding": "base64", "content": encoded('{"scripts":{"test":"vitest"}}')}
+        if path.endswith("/contents/src/app/page.tsx"):
+            return {"encoding": "base64", "content": encoded("export default function Page(){ return <main>Harmonia</main> }")}
+        raise AssertionError(f"Unexpected GitHub API path: {path}")
+
+    monkeypatch.setattr(connectors, "_github_api_get", fake_get)
+    results = connectors._provider_search(
+        "github",
+        "github-access-token",
+        "Analyse le dépôt merveilmubiayi-web/Harmonia",
+    )
+
+    assert len(results) == 1
+    assert results[0]["title"] == "Analyse du dépôt GitHub merveilmubiayi-web/Harmonia"
+    assert "Application multi-agent" in results[0]["excerpt"]
+    assert "package.json" in results[0]["excerpt"]
+    assert "vitest" in results[0]["excerpt"]
+    assert "src/app/page.tsx" in results[0]["excerpt"]
+    assert "Harmonia</main>" in results[0]["excerpt"]
+    assert all(".env" not in path for path, _ in calls if "/contents/" in path)
+    assert all("node_modules" not in path for path, _ in calls)
