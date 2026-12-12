@@ -216,8 +216,8 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
                   <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
                     {item.provider === "jira" && (
                       <>
-                        <input aria-label="URL du site Jira" type="url" value={apiKeyMetadata.jira?.site_url || ""} onChange={(event) => setApiKeyMetadata((current) => ({ ...current, jira: { ...current.jira, site_url: event.target.value } }))} placeholder="https://espace.atlassian.net" style={{ width: 170, minWidth: 0, padding: "7px 8px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 11.5 }} />
-                        <input aria-label="E-mail Jira" type="email" autoComplete="email" value={apiKeyMetadata.jira?.email || ""} onChange={(event) => setApiKeyMetadata((current) => ({ ...current, jira: { ...current.jira, email: event.target.value } }))} placeholder="E-mail Atlassian" style={{ width: 145, minWidth: 0, padding: "7px 8px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 11.5 }} />
+                        <input aria-label="URL du site Jira" type="url" value={apiKeyMetadata.jira?.site_url || ""} onChange={(event) => setApiKeyMetadata((current) => ({ ...current, jira: { ...(current.jira || {}), site_url: event.target.value } }))} placeholder="https://espace.atlassian.net" style={{ width: 170, minWidth: 0, padding: "7px 8px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 11.5 }} />
+                        <input aria-label="E-mail Jira" type="email" autoComplete="email" value={apiKeyMetadata.jira?.email || ""} onChange={(event) => setApiKeyMetadata((current) => ({ ...current, jira: { ...(current.jira || {}), email: event.target.value } }))} placeholder="E-mail Atlassian" style={{ width: 145, minWidth: 0, padding: "7px 8px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 11.5 }} />
                       </>
                     )}
                     <input
@@ -230,7 +230,7 @@ function OAuthConnectorsSection({ org }: { org: Organization }) {
                       style={{ width: 132, minWidth: 0, padding: "7px 8px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 11.5 }}
                     />
                     {item.provider === "ayrshare" && (
-                      <input aria-label="Profile Key Ayrshare (facultative)" type="password" autoComplete="off" value={apiKeyMetadata.ayrshare?.profile_key || ""} onChange={(event) => setApiKeyMetadata((current) => ({ ...current, ayrshare: { ...current.ayrshare, profile_key: event.target.value } }))} placeholder="Profile Key (facultative)" style={{ width: 145, minWidth: 0, padding: "7px 8px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 11.5 }} />
+                      <input aria-label="Profile Key Ayrshare (facultative)" type="password" autoComplete="off" value={apiKeyMetadata.ayrshare?.profile_key || ""} onChange={(event) => setApiKeyMetadata((current) => ({ ...current, ayrshare: { ...(current.ayrshare || {}), profile_key: event.target.value } }))} placeholder="Profile Key (facultative)" style={{ width: 145, minWidth: 0, padding: "7px 8px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 11.5 }} />
                     )}
                     <button type="button" className="btn btn-primary" style={{ minWidth: 84 }} disabled={!!busy || !apiKeys[item.provider]?.trim() || (scope === "organization" && !canShare)} onClick={() => connectApiKey(item.provider)}>
                       {busy === item.provider ? "Enregistrement…" : "Connecter"}
