@@ -45,3 +45,10 @@ def test_registry_rejects_unregistered_workflow_key():
     with pytest.raises(HTTPException) as error:
         _validate(payload, creating=True)
     assert error.value.status_code == 422
+
+def test_registry_cannot_shadow_historical_recruiter_or_other_static_agents():
+    payload = valid_payload()
+    payload["agent_key"] = "recruiter"
+    with pytest.raises(HTTPException) as error:
+        _validate(payload, creating=True)
+    assert error.value.status_code == 409
