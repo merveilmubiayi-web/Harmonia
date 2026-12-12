@@ -362,6 +362,11 @@ export const api = {
       `/organizations/${orgId}/connectors/${provider}/oauth/start?scope=${scope}`,
       { method: "POST" }
     ),
+  connectApiKeyConnector: (orgId: string, provider: string, scope: "organization" | "personal", credentials: Record<string, string>) =>
+    authedFetch<{ id: string; provider: string; scope: string; status: string; account_label: string }>(
+      `/organizations/${orgId}/connectors/${provider}/api-key`,
+      { method: "POST", body: JSON.stringify({ scope, credentials }) }
+    ),
   revokeConnector: (orgId: string, connectionId: string) =>
     authedFetch<void>(`/organizations/${orgId}/connectors/${connectionId}`, { method: "DELETE" }),
 
