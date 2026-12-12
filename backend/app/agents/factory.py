@@ -74,6 +74,8 @@ class SpecialistAgentFactory:
         # Server allowlists alone remain metadata: no remote connection or tool
         # execution occurs until exact tool names are explicitly granted per agent.
         if allowed_tools:
+            if (config.get("config") or {}).get("allow_mcp_data_egress") is not True:
+                raise MCPConfigurationError("L'agent n'a pas reçu l'autorisation explicite d'envoyer des données à son serveur MCP.")
             async def run_with_mcp() -> dict[str, Any]:
                 async with open_mcp_tools(allowed_servers, allowed_tools) as tools:
                     if not tools:
