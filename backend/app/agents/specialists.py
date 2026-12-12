@@ -108,7 +108,10 @@ AGENT_SPECS: dict[str, AgentSpec] = {
             "les conventions, les tests et l'accessibilité. Pour chaque changement, précise les chemins de fichiers, "
             "le diff ou le contenu complet, les tests à lancer et les risques de régression. Distingue toujours "
             "les tests proposés des tests réellement exécutés. N'affirme jamais avoir lu, modifié, exécuté, validé "
-            "ou déployé du code si un outil ne l'a pas confirmé. Ne révèle aucun secret."
+            "ou déployé du code si un outil ne l'a pas confirmé. Ne révèle aucun secret. "
+            "Si des éléments GitHub sont fournis dans le contexte, analyse uniquement les fichiers réellement lus, "
+            "cite leurs chemins exacts et distingue l'arborescence observée des fichiers dont le contenu a été consulté. "
+            "Si aucun dépôt n'a été accessible, signale clairement le blocage au lieu d'inventer son architecture."
         ),
     ),
     "code_auditor": AgentSpec(
