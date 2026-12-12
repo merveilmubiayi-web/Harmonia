@@ -73,11 +73,10 @@ def _validate(payload: dict[str, Any], *, creating: bool) -> dict[str, Any]:
     if "execution_mode" in data:
         if data["execution_mode"] != "react":
             raise HTTPException(422, "Seuls les agents ReAct configurables sont activés dans cette phase.")
-    if "workflow_key" in data:
-        if data["workflow_key"] is not None and data["workflow_key"] not in WORKFLOW_KEYS:
-            raise HTTPException(422, "workflow_key ne correspond à aucun sous-graphe autorisé.")
-    if data.get("execution_mode") == "workflow" and not data.get("workflow_key"):
-        raise HTTPException(422, "Un agent workflow exige un workflow_key autorisé.")
+    if "workflow_key" in data and data["workflow_key"] is not None:
+        raise HTTPException(422, "Les sous-graphes ne sont pas activés dans cette phase ; workflow_key doit rester nul.")
+    if data.get("execution_mode", "react") != "react":
+        raise HTTPException(422, "Seuls les agents ReAct configurables sont activés dans cette phase.")
     if "config" in data and not isinstance(data["config"], dict):
         raise HTTPException(422, "config doit être un objet JSON.")
     if "config" in data:
