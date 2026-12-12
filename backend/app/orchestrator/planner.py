@@ -308,7 +308,7 @@ def build_plan(
             PlannedTask(agent_key="coder", title=TASK_TITLES["coder"], instruction=message, action="draft")
         ], message, set(AGENT_SPECS))
         mode = "regle:developpement"
-    elif _is_explicit_marketing_request(message):
+    elif _is_explicit_marketing_request(message) and llm is None:
         marketing = next((item for item in (registry_agents or []) if item.get("agent_key") == "marketing" and item.get("is_active", True)), None)
         if marketing:
             planned = [
@@ -318,7 +318,7 @@ def build_plan(
         else:
             planned = [
                 PlannedTask(agent_key="research", title=TASK_TITLES["research"], instruction=message, action="read"),
-                PlannedTask(agent_key="analyst", title=TASK_TITLES["analyst"], instruction=message, action="read"),
+                PlannedTask(agent_key="business", title=TASK_TITLES["business"], instruction=message, action="read"),
             ]
         mode = "regle:marketing"
     elif _is_entity_analysis_request(message):
@@ -353,6 +353,14 @@ def build_plan(
                 mode = "llm"
         except Exception as exc:
             logger.error("Planification LLM indisponible, repli sur les règles (%s)", type(exc).__name__)
+    if _is_explicit_marketing_request(message) and planned:
+        # Si le Supervisor choisit Marketing, Recherche doit d'abord lui transmettre des sources vérifiées.
+        marketing_index = next((i for i, task in enumerate(planned) if task.agent_key == "marketing"), None)
+        if marketing_index is not None and not any(task.agent_key == "research" for task in planned):
+            planned.insert(0, PlannedTask(
+                agent_key="research", title=TASK_TITLES["research"], instruction=message, action="read"
+            ))
+            planned = planned[:MAX_WORK_TASKS]
     if not planned:
         if registry_agents and len(registry_candidates) == 1:
             planned = _clean(registry_match, message, {registry_candidates[0]["agent_key"]})
