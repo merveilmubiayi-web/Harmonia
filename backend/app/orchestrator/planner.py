@@ -294,7 +294,11 @@ def _is_entity_analysis_request(message: str) -> bool:
     generic_subjects = {
         "contrat", "clauses", "vulnerabilites", "securite", "site", "document",
         "fichier", "projet", "code", "donnees", "chiffres", "budget", "tableau",
-        "rapport", "texte", "article", "fonctionnalite", "application",
+        "rapport", "texte", "article", "fonctionnalite", "application", "ventes",
+        "vente", "resultats", "performances", "performance", "trimestre", "marche",
+        "activite", "retards", "indicateurs", "couts", "depenses", "produits",
+        "services", "clients", "candidats", "offres", "emploi", "strategie",
+        "demande", "missions", "taches", "entretiens", "documents",
     }
     multiword_entity = len(subject_tokens) >= 2 and subject_tokens[0] not in generic_subjects
     explicit_company = bool(re.search(r"\b(?:entreprise|societe|organisation|concurrent|marque|entrepreneur)\b", normalized))
