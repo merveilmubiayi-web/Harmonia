@@ -1,3 +1,5 @@
+import pytest
+
 from app.agents.llm import OpenAIJSONClient, get_llm
 from app.config import Settings
 
