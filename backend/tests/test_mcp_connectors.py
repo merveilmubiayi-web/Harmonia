@@ -53,3 +53,18 @@ def test_tenant_server_returns_none_when_no_oauth_provider_is_supported(monkeypa
         actor=SimpleNamespace(id=uuid4(), email="member@example.test"),
         organization_id=uuid4(),
     ) is None
+
+def test_tenant_server_exposes_api_key_mcp_tools(monkeypatch):
+    fake = FakeFastMCP("unused")
+    monkeypatch.setitem(sys.modules, "fastmcp", SimpleNamespace(FastMCP=lambda name: fake))
+    server = mcp_connectors.build_tenant_mcp_server(
+        ["tavily", "firecrawl", "serper", "apollo", "linear"],
+        actor=SimpleNamespace(id=uuid4(), email="member@example.test"),
+        organization_id=uuid4(),
+    )
+    assert server is fake
+    assert set(server.tools) == {
+        "tavily_search", "firecrawl_search", "serper_search", "apollo_search", "linear_search"
+    }
+    assert all(item["annotations"]["readOnlyHint"] is True for item in server.tools.values())
+    assert all(item["annotations"]["destructiveHint"] is False for item in server.tools.values())
