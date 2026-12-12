@@ -84,3 +84,49 @@ def test_factory_requires_configured_llm():
             previous_results=[],
             original_request="x",
         )
+
+def test_factory_runs_explicit_mcp_tools_for_dynamic_specialist(monkeypatch):
+    from contextlib import asynccontextmanager
+    from app.agents import factory
+
+    tool = object()
+    calls = {}
+
+    @asynccontextmanager
+    async def fake_open_mcp_tools(servers, names):
+        calls["servers"] = servers
+        calls["names"] = names
+        yield [tool]
+
+    class ToolLLM(FakeLLM):
+        async def acomplete_json_with_tools(self, *, system, user, tools):
+            calls["tools"] = tools
+            return {"summary": "Résultat MCP", "findings": ["Donnée vérifiée"]}
+
+    monkeypatch.setattr(factory, "open_mcp_tools", fake_open_mcp_tools)
+    config = configured_agent(
+        allowed_mcp_servers=["github"],
+        config={"allowed_mcp_tools": ["github_search_code"]},
+    )
+    result = SpecialistAgentFactory(ToolLLM({})).run(
+        config,
+        instruction="Recherche dans le dépôt",
+        previous_results=[],
+        original_request="Recherche le code",
+    )
+    assert result.summary == "Résultat MCP"
+    assert calls["servers"] == ["github"]
+    assert calls["names"] == ["github_search_code"]
+    assert calls["tools"] == [tool]
+
+
+def test_factory_fails_closed_when_server_allowlist_has_no_tool_allowlist():
+    from app.agents.mcp import MCPConfigurationError
+
+    with pytest.raises(MCPConfigurationError, match="aucun outil"):
+        SpecialistAgentFactory(FakeLLM({})).run(
+            configured_agent(allowed_mcp_servers=["github"]),
+            instruction="x",
+            previous_results=[],
+            original_request="x",
+        )
