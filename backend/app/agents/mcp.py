@@ -18,7 +18,7 @@ class MCPConfigurationError(RuntimeError):
 
 
 MCP_SERVER_CATALOG: dict[str, dict[str, str]] = {
-    "stripe": {"category": "payments", "risk": "critical", "access": "organization"},
+    "stripe": {"category": "payments", "risk": "critical", "access": "shared_deployment_endpoint"},
     "flutterwave": {"category": "payments", "risk": "critical", "access": "organization"},
     "paystack": {"category": "payments", "risk": "critical", "access": "organization"},
     "llamaparse": {"category": "documents", "risk": "medium", "access": "organization"},
@@ -44,10 +44,17 @@ MCP_SERVER_CATALOG: dict[str, dict[str, str]] = {
 }
 
 
-def catalog_snapshot() -> list[dict[str, str]]:
-    """Return stable, non-secret catalog metadata for diagnostics and tests."""
+def catalog_snapshot() -> list[dict[str, Any]]:
+    """Return non-secret server metadata and whether each endpoint is configured."""
+    configured = set(configured_mcp_servers())
     return [
-        {"key": key, **MCP_SERVER_CATALOG[key], "configured": "unknown"}
+        {
+            "key": key,
+            **MCP_SERVER_CATALOG[key],
+            "configured": key in configured,
+            "tool_execution": "explicit_allowlist_read_only",
+            "write_actions_enabled": False,
+        }
         for key in sorted(MCP_SERVER_KEYS)
     ]
 
