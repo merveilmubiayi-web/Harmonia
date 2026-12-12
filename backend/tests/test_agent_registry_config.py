@@ -52,3 +52,11 @@ def test_registry_cannot_shadow_historical_recruiter_or_other_static_agents():
     with pytest.raises(HTTPException) as error:
         _validate(payload, creating=True)
     assert error.value.status_code == 409
+
+def test_registry_rejects_workflow_mode_until_complex_subgraphs_are_implemented():
+    payload = valid_payload()
+    payload["execution_mode"] = "workflow"
+    payload["workflow_key"] = "tech_team"
+    with pytest.raises(HTTPException) as error:
+        _validate(payload, creating=True)
+    assert error.value.status_code == 422
