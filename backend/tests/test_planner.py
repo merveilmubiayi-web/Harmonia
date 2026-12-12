@@ -201,7 +201,7 @@ def test_supervisor_can_decompose_one_request_across_multiple_configured_special
             "config": {"routing_keywords": ["marketing", "marché", "campagne"]},
         },
     ]
-    plan, mode = build_plan("Analyse les coûts et le positionnement marketing", llm, registry_agents=registry)
+    plan, mode = build_plan("Prépare un devis et une campagne de communication", llm, registry_agents=registry)
     assert mode == "llm"
     assert {"finance", "marketing"} <= set(_keys(plan))
     assert _keys(plan)[-1] == "auditor"
@@ -218,7 +218,7 @@ def test_registry_fallback_does_not_route_ambiguous_equal_specialist_matches():
         "is_active": True,
         "config": {"routing_keywords": ["campagne", "contenu"]},
     }
-    plan, mode = build_plan("finance marketing", None, registry_agents=[finance, marketing])
+    plan, mode = build_plan("budget contenu", None, registry_agents=[finance, marketing])
     assert mode == "mots-cles"
     assert "finance" not in _keys(plan)
     assert "marketing" not in _keys(plan)
