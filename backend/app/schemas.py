@@ -121,6 +121,22 @@ class IntegrationUpdate(BaseModel):
     secret_reference: str | None = Field(default=None, max_length=200)
 
 
+class ApiKeyConnectorRequest(BaseModel):
+    scope: Literal["organization", "personal"] = "personal"
+    credentials: dict[str, str] = Field(min_length=1, max_length=4)
+    account_label: str | None = Field(default=None, max_length=120)
+
+    @model_validator(mode="after")
+    def validate_credentials(self):
+        for key, value in self.credentials.items():
+            if not key or len(key) > 40 or not isinstance(value, str):
+                raise ValueError("Identifiants de connecteur invalides.")
+            normalized = value.strip()
+            if not normalized or len(normalized) > 4096 or any(ord(ch) < 32 for ch in normalized):
+                raise ValueError("Identifiants de connecteur invalides.")
+        return self
+
+
 class PersonalProfileUpdate(BaseModel):
     display_name: str | None = Field(default=None, max_length=120)
     phone: str | None = Field(default=None, max_length=40)
