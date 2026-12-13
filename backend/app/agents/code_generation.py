@@ -129,10 +129,10 @@ def generate_code_project(
             else:
                 details = [{"field": "JSON", "problem": "La réponse n'est pas un JSON valide."}]
             correction = (
-                "\\n\\n[CORRECTION OBLIGATOIRE — TENTATIVE 2]\\n"
+                "\n\n[CORRECTION OBLIGATOIRE — TENTATIVE 2]\n"
                 "La réponse précédente ne respectait pas le contrat. Corrige uniquement "
                 "les erreurs suivantes et renvoie un objet JSON complet avec project_name, "
-                "summary et files (liste non vide d'objets path/content).\\n"
+                "summary et files (liste non vide d'objets path/content).\n"
                 + json.dumps(details, ensure_ascii=False)
             )
     if last_error is not None:
