@@ -128,11 +128,13 @@ jobs:
           DISABLE_ERROR_REPORTING: "1"
         run: |
           set -euo pipefail
-          cat > /tmp/claude-codeur-task.txt <<'TASK'
-          You are claude-codeur, the implementation agent inside Harmonia.
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          instructions = """You are claude-codeur, the implementation agent inside Harmonia.
 
           DEVELOPMENT OBJECTIVE:
-          $TASK_OBJECTIVE
+          """ + os.environ["TASK_OBJECTIVE"] + """
 
           REPOSITORY RULES:
           - Inspect the existing repository and read its project instructions (AGENTS.md, CLAUDE.md, README and relevant package/backend docs) before editing.
@@ -145,7 +147,9 @@ jobs:
           - Preserve existing features and backward compatibility. Do not remove tests or weaken security checks.
           - If the task requires a protected file, an unapproved dependency, a paid service, or an architecture decision, stop and report the blocker instead of bypassing the restriction.
           - Before finishing, inspect git diff, ensure only task-related files changed, and summarize the actual files and work completed.
-          TASK
+          """
+          Path("/tmp/claude-codeur-task.txt").write_text(instructions)
+          PY
           claude -p "$(cat /tmp/claude-codeur-task.txt)" \
             --output-format json \
             --permission-mode acceptEdits \
@@ -171,6 +175,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          git add -N .
           git diff --check "$BASE_SHA"
           git diff --name-status "$BASE_SHA" > /tmp/claude-codeur-changes.txt
           if [ ! -s /tmp/claude-codeur-changes.txt ]; then
