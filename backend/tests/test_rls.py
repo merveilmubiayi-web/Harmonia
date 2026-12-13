@@ -36,6 +36,7 @@ def test_anon_role_has_no_access_to_business_tables(db):
     create_org_with_owner(db, owner)
     act_as_anon(db)
     expect_denied(db, "select id from public.organizations", None, psycopg.errors.InsufficientPrivilege)
+    expect_denied(db, "select visitor_hash from public.public_guest_usage", None, psycopg.errors.InsufficientPrivilege)
     reset_role(db)
 
 
