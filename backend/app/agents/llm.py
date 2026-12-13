@@ -116,12 +116,12 @@ class OpenAIJSONClient:
                     arguments = json.loads(call.function.arguments or "{}")
                     if not isinstance(arguments, dict):
                         raise ValueError("Les arguments d'un outil MCP doivent être un objet JSON.")
+                    result = await asyncio.wait_for(tool.ainvoke(arguments), timeout=30)
+                    content = json.dumps(result, ensure_ascii=False, default=str)[:16000]
                     if call.function.name == "exa_search":
                         query_value = arguments.get("query")
                         if isinstance(query_value, str) and query_value.strip():
                             distinct_search_queries.add(" ".join(query_value.casefold().split()))
-                    result = await asyncio.wait_for(tool.ainvoke(arguments), timeout=30)
-                    content = json.dumps(result, ensure_ascii=False, default=str)[:16000]
                     if include_tool_evidence and call.function.name.startswith("exa_"):
                         try:
                             parsed_result = json.loads(content)
