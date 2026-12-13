@@ -218,7 +218,7 @@ jobs:
               *) echo "Type de modification non autorisé: $status $path" >&2; exit 1 ;;
             esac
             case "$path" in
-              .github/workflows/*|.env|.env.*|*/.env|*/.env.*|*secrets*|*.pem|*.key|*.p12|*.pfx|*.secret|*.token|*/.ssh/*|*/.aws/*|credentials.json|service-account.json|.npmrc|.pypirc)
+              .github/workflows/*|.env|.env.*|*/.env|*/.env.*|*.env|*secrets*|*.pem|*.key|*.p12|*.pfx|*.secret|*.token|*/.ssh/*|*/.aws/*|credentials.json|service-account.json|.npmrc|.pypirc|package.json|*/package.json|package-lock.json|*/package-lock.json|pnpm-lock.yaml|*/pnpm-lock.yaml|yarn.lock|*/yarn.lock|pyproject.toml|*/pyproject.toml|requirements*.txt|*/requirements*.txt|Pipfile|*/Pipfile|Pipfile.lock|*/Pipfile.lock|uv.lock|*/uv.lock|poetry.lock|*/poetry.lock|supabase/migrations/*)
                 echo "Chemin protégé détecté: $path" >&2
                 exit 1
                 ;;
