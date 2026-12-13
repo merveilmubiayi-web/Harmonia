@@ -67,7 +67,7 @@ class OpenAIJSONClient:
                     tool_choice="auto",
                     response_format={"type": "json_object"},
                     temperature=0.2,
-                    **({"extra_body": {**self._extra_body, **({"reasoning": {"effort": self._reasoning_effort}} if self._reasoning_effort else {})}} if (self._extra_body or self._reasoning_effort) else {}),
+                    **({"extra_body": {**getattr(self, "_extra_body", {}), **({"reasoning": {"effort": self._reasoning_effort}} if self._reasoning_effort else {})}} if (getattr(self, "_extra_body", {}) or self._reasoning_effort) else {}),
                 )
 
             def request_with_retry():
@@ -156,7 +156,7 @@ class OpenAIJSONClient:
                     messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
                     response_format={"type": "json_object"},
                     temperature=0.2,
-                    **({"extra_body": {**self._extra_body, **({"reasoning": {"effort": self._reasoning_effort}} if self._reasoning_effort else {})}} if (self._extra_body or self._reasoning_effort) else {}),
+                    **({"extra_body": {**getattr(self, "_extra_body", {}), **({"reasoning": {"effort": self._reasoning_effort}} if self._reasoning_effort else {})}} if (getattr(self, "_extra_body", {}) or self._reasoning_effort) else {}),
                 ),
                 retry_exceptions=(APIConnectionError, ConnectionError, TimeoutError),
                 max_attempts=3,
