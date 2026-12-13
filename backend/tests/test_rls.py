@@ -3,6 +3,8 @@
 Ces tests exigent TEST_DATABASE_URL (voir README).
 """
 
+import json
+
 import psycopg
 import pytest
 
@@ -181,3 +183,27 @@ def test_only_one_pending_approval_per_task(db):
                 "insert into public.approvals (organization_id, task_id, requested_by, action_summary) values (%s, %s, %s, 'b')",
                 (org, task, alice),
             )
+
+
+def test_anonymous_supabase_auth_session_cannot_access_any_org_data(db):
+    """Anonymous Auth JWTs also carry role=authenticated: RLS must still deny them."""
+    owner = create_user(db, "anonymous-session-owner@example.test")
+    org = create_org_with_owner(db, owner)
+    db.execute(
+        "insert into public.profiles (id) values (%s) on conflict (id) do nothing",
+        (owner,),
+    )
+    db.execute("set role authenticated")
+    db.execute(
+        "select set_config('request.jwt.claims', %s, false)",
+        (json.dumps({
+            "sub": str(owner),
+            "role": "authenticated",
+            "is_anonymous": True,
+        }),),
+    )
+    visible_orgs = db.execute("select id from public.organizations").fetchall()
+    visible_profiles = db.execute("select id from public.profiles").fetchall()
+    reset_role(db)
+    assert visible_orgs == []
+    assert visible_profiles == []
