@@ -394,7 +394,7 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
           messages.map((m) => <MessageBubble key={m.id} message={m} onDelete={() => setMessagePendingDelete(m)} onRate={async (rating) => { try { await api.rateMessage(orgId, conversation.id, m.id, rating); } catch (err) { setError(err instanceof ApiError ? err.message : "Évaluation impossible."); } }} />)
         )}
 
-        {missionView && ["queued", "running", "waiting_approval", "paused"].includes(missionView.mission.status) && (
+        {missionView && (
           <MissionCard
             view={missionView}
             decidingApprovalId={decidingApprovalId}
@@ -538,6 +538,41 @@ function draftSummary(task: Task | undefined): string | null {
   return typeof output.summary === "string" && output.summary.trim() ? output.summary : null;
 }
 
+function GeneratedCodeFile({ file }: { file: { path: string; content: string } }) {
+  const [copyState, setCopyState] = useState("Copier le code");
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(file.content);
+      setCopyState("Copié");
+    } catch {
+      setCopyState("Copie indisponible");
+    }
+  }
+  function downloadCode() {
+    const blob = new Blob([file.content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = file.path.replace(/\\/g, "/").split("/").join("__");
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+  return (
+    <details style={{ border: "1px solid var(--border-soft)", borderRadius: 7, padding: "7px 9px" }}>
+      <summary style={{ cursor: "pointer", fontSize: 11.5, fontWeight: 600 }}>{file.path}</summary>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginTop: 8 }}>
+        <button type="button" className="btn" onClick={() => void copyCode()} style={{ fontSize: 11, padding: "5px 8px" }}>{copyState}</button>
+        <button type="button" className="btn" onClick={downloadCode} style={{ fontSize: 11, padding: "5px 8px" }}>Télécharger le fichier</button>
+      </div>
+      <pre style={{ overflowX: "auto", maxHeight: 420, whiteSpace: "pre", fontSize: 11, lineHeight: 1.5, padding: 10, borderRadius: 6, background: "var(--surface-muted)", margin: "8px 0 0" }}>
+        <code>{file.content}</code>
+      </pre>
+    </details>
+  );
+}
+
 function AgentResult({ task }: { task: Task }) {
   const activity = Array.isArray(task.output?.activity) ? (task.output.activity as AgentActivity[]) : [];
   const bundle = task.output?.code_bundle as {
@@ -549,7 +584,7 @@ function AgentResult({ task }: { task: Task }) {
     risks?: string[];
   } | undefined;
   const files = Array.isArray(bundle?.files) ? bundle.files : [];
-  if (activity.length === 0 && files.length === 0) return null;
+  if (activity.length === 0 && files.length === 0 && !(task.agent_key === "coder" && task.status === "completed")) return null;
 
   return (
     <div style={{ marginTop: 10 }}>
@@ -576,17 +611,17 @@ function AgentResult({ task }: { task: Task }) {
           {bundle?.summary && <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)" }}>{bundle.summary}</p>}
           <div style={{ display: "grid", gap: 7 }}>
             {files.map((file) => (
-              <details key={file.path} style={{ border: "1px solid var(--border-soft)", borderRadius: 7, padding: "7px 9px" }}>
-                <summary style={{ cursor: "pointer", fontSize: 11.5, fontWeight: 600 }}>{file.path}</summary>
-                <pre style={{ overflowX: "auto", maxHeight: 420, whiteSpace: "pre", fontSize: 11, lineHeight: 1.5, padding: 10, borderRadius: 6, background: "var(--surface-muted)", margin: "8px 0 0" }}>
-                  <code>{file.content}</code>
-                </pre>
-              </details>
+              <GeneratedCodeFile key={file.path} file={file} />
             ))}
           </div>
           <p style={{ margin: 0, fontSize: 10.5, color: "var(--text-faint)" }}>
             Brouillon non exécuté et non publié. Les commandes et tests proposés restent à lancer.
           </p>
+        </div>
+      )}
+      {task.agent_key === "coder" && task.status === "completed" && files.length === 0 && (
+        <div role="alert" style={{ marginTop: 10, padding: 11, borderRadius: 8, border: "1px solid var(--danger)", color: "var(--danger)", fontSize: 12 }}>
+          Codeur a terminé sans fournir de fichiers exploitables. Le résultat doit être corrigé avant de considérer le projet comme livré.
         </div>
       )}
     </div>
@@ -616,7 +651,7 @@ function MissionCard({
 
   return (
     <div className="card" style={{ alignSelf: "stretch", borderColor: "var(--border)" }}>
-      <div style={{ fontSize: 11, color: "var(--text-faint)", marginBottom: 2 }}>Mission générée</div>
+      <div style={{ fontSize: 11, color: "var(--text-faint)", marginBottom: 2 }}>Mission</div>
       <div style={{ fontWeight: 600, fontSize: 14.5, marginBottom: 2 }}>{view.mission.title}</div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 14 }}>
         <div style={{ fontSize: 12, color: "var(--accent-strong)" }}>
