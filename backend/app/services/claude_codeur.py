@@ -375,13 +375,33 @@ def get_run(conn: Connection, actor: AuthUser, organization_id: UUID, run_id: UU
     row = conn.execute(
         """select id,repository_owner,repository_name,base_branch,base_sha,work_branch,
                   status,pull_request_url,summary,files_changed,tests_run,blockers,next_steps,
-                  report,created_at,updated_at
+                  report,created_at,updated_at,expires_at
            from public.claude_codeur_runs
            where id=%s and organization_id=%s and created_by=%s""",
         (run_id, organization_id, actor.id),
     ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Mission Claude Codeur introuvable.")
+    if row["status"] in {"queued", "running"} and row["expires_at"] <= datetime.now(timezone.utc):
+        conn.execute(
+            """update public.claude_codeur_runs
+               set status='failure',
+                   summary=coalesce(summary, 'Le runner Claude Codeur a dépassé son délai maximal.'),
+                   blockers=case when jsonb_array_length(blockers)=0
+                     then '["Le runner isolé a expiré sans rapport final."]'::jsonb else blockers end,
+                   updated_at=now()
+               where id=%s and status in ('queued','running')""",
+            (run_id,),
+        )
+        conn.commit()
+        row = conn.execute(
+            """select id,repository_owner,repository_name,base_branch,base_sha,work_branch,
+                      status,pull_request_url,summary,files_changed,tests_run,blockers,next_steps,
+                      report,created_at,updated_at,expires_at
+               from public.claude_codeur_runs
+               where id=%s and organization_id=%s and created_by=%s""",
+            (run_id, organization_id, actor.id),
+        ).fetchone()
     return {**dict(row), "id": str(row["id"])}
 
 
