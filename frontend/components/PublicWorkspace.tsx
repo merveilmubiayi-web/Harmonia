@@ -99,8 +99,16 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
   }
 
   return (
-    <div className="harmonia-app-layout" style={{ position: "fixed", inset: 0, display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden", background: "var(--bg)" }}>
-      <div className="workspace-center" style={{ width: "100%", maxWidth: 1040, margin: "0 auto" }}>
+    <div className="harmonia-app-layout" style={{ position: "fixed", inset: 0, display: "flex", minHeight: 0, overflow: "hidden", background: "var(--bg)" }}>
+      <aside className="desktop-nav" aria-label="Navigation principale">
+        <div className="desktop-nav-brand"><img src="/brand/harmonia-mark.webp" alt="" /><span>HARMONIA<small>ATLAS • Intelligence in Harmony</small></span></div>
+        <div className="desktop-nav-user">Espace visiteur<small>Accès découverte</small></div>
+        {["Tableau de bord", "Conversations", "Missions", "Équipe", "Rapports", "Atelier de code", "Paramètres"].map((label) => (
+          <button key={label} type="button" onClick={() => requireSignIn(`L’accès à « ${label} »`)}>{label} <span aria-hidden="true" style={{ float: "right", opacity: .6 }}>⌑</span></button>
+        ))}
+        <button type="button" className="desktop-nav-new" onClick={onSignIn}>Se connecter</button>
+      </aside>
+      <div className="workspace-center">
         <TopBar mode="menu" onAction={onSignIn} title="HARMONIA" subtitle="ATLAS • Assistant IA" rightSlot={
           <button type="button" className="btn btn-primary" onClick={onSignIn} style={{ padding: "9px 13px", fontSize: 12 }}>Se connecter</button>
         } />
@@ -132,6 +140,11 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
           </form>
         </main>
       </div>
+      <aside className="desktop-work-preview" aria-label="Aperçu du travail">
+        <div className="desktop-preview-heading">Aperçu du travail</div>
+        <div className="desktop-preview-card"><span className="desktop-preview-kicker">ATLAS • ESPACE PUBLIC</span><strong>Votre espace de travail</strong><p>Posez vos questions à Atlas. Vos missions, documents, équipes et résultats seront disponibles après connexion.</p></div>
+        <div className="desktop-preview-card"><strong>Fonctionnalités protégées</strong><p>Missions · CV · Connecteurs · Dépôts GitHub</p><button type="button" className="btn btn-primary" onClick={onSignIn}>Se connecter</button></div>
+      </aside>
     </div>
   );
 }
