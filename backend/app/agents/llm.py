@@ -113,7 +113,7 @@ class OpenAIJSONClient:
                     data["_tool_evidence"] = tool_evidence[:30]
                 return data
 
-            messages.append(message.model_dump(exclude_none=True))
+            messages.append(assistant_history_message(message))
             for call in pending:
                 calls_used += 1
                 if calls_used > max_tool_calls:
