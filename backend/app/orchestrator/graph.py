@@ -30,7 +30,7 @@ from psycopg import Connection
 from psycopg.errors import UndefinedTable
 
 from app.agents.base import AgentOutput, LLMClient
-from app.agents.code_generation import generate_code_project
+from app.agents.code_generation import generate_code_project, render_code_deliverables
 from app.agents.specialists import AGENT_SPECS, run_agent
 from app.agents.factory import SpecialistAgentFactory
 from app.audit import record_event
@@ -907,11 +907,29 @@ def _plain_summary(tasks: list[dict]) -> str:
 
 def _task_for_synthesis(task: dict) -> dict:
     output = task["output"] or {}
+    result = output.get("draft", _agent_result_payload(output))
+    if not isinstance(result, dict):
+        result = {}
+    bundle = output.get("code_bundle")
+    if isinstance(bundle, dict) and isinstance(bundle.get("files"), list):
+        # Give ATLAS the inventory, not hundreds of kilobytes of source.
+        # Complete validated source is appended verbatim to the final chat message.
+        result = {
+            **result,
+            "code_deliverables": {
+                "project_name": bundle.get("project_name"),
+                "summary": bundle.get("summary"),
+                "files": [
+                    item.get("path") for item in bundle["files"]
+                    if isinstance(item, dict) and isinstance(item.get("path"), str)
+                ][:20],
+            },
+        }
     return {
         "agent": AGENT_SPECS[task["agent_key"]].label if task["agent_key"] in AGENT_SPECS else task["title"],
         "titre": task["title"],
         "statut": STATUS_LABELS.get(task["status"], task["status"]),
-        "resultat": {**output.get("draft", _agent_result_payload(output)), "execution": output.get("execution")} if task["status"] == "completed" else None,
+        "resultat": {**result, "execution": output.get("execution")} if task["status"] == "completed" else None,
         "erreur": output.get("message") if task["status"] == "failed" else None,
     }
 
@@ -921,7 +939,7 @@ def _synthesize(ctx: MissionContext, objective: str, tasks: list[dict], status: 
         return (
             "Aucun modèle IA n'est configuré : les agents n'ont pas pu analyser la demande. "
             "Renseignez OPENAI_API_KEY côté serveur, puis relancez la mission.\n\n"
-            + _plain_summary(tasks)
+            + _plain_summary(tasks) + render_code_deliverables(tasks)
         )
     payload = {
         "demande": objective,
@@ -957,10 +975,10 @@ def _synthesize(ctx: MissionContext, objective: str, tasks: list[dict], status: 
                 message = message.rstrip() + "\\n\\n### Sources vérifiées\\n" + "\\n".join(
                     f"- [{record['title']}]({record['url']})" for record in source_records[:12]
                 )
-            return message[:4500]
+            return message[:4500].rstrip() + render_code_deliverables(tasks)
     except Exception as exc:
         logger.error("Échec de la synthèse ATLAS (%s)", type(exc).__name__)
-    return _plain_summary(tasks)
+    return _plain_summary(tasks) + render_code_deliverables(tasks)
 
 
 def _finish_node(ctx: MissionContext, state: MissionState) -> dict:
