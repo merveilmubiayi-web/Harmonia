@@ -85,3 +85,54 @@ def test_report_enforces_file_count_and_size(monkeypatch):
             {"path": "src/file.ts", "content": "x" * 200_001}
         ])
     assert too_large.value.status_code == 413
+
+def test_repository_resolver_selects_unique_connected_repository(monkeypatch):
+    from uuid import uuid4
+
+    repositories = [{
+        "full_name": "merveilmubiayi-web/Harmonia",
+        "name": "Harmonia",
+        "description": "AI team SaaS",
+        "default_branch": "main",
+        "permissions": {"push": True},
+    }]
+    monkeypatch.setattr(
+        claude_codeur.connectors,
+        "_github_workspace_token",
+        lambda *args, **kwargs: "github-token",
+    )
+    monkeypatch.setattr(
+        claude_codeur.connectors,
+        "_github_api_get",
+        lambda token, path, params=None: repositories if path == "/user/repos" else {},
+    )
+
+    owner, repo, branch = claude_codeur.resolve_github_repository(
+        None, object(), uuid4(), "Modifie le dépôt Harmonia"
+    )
+
+    assert (owner, repo, branch) == ("merveilmubiayi-web", "Harmonia", "main")
+
+
+def test_repository_resolver_rejects_ambiguous_repositories(monkeypatch):
+    from uuid import uuid4
+
+    repositories = [
+        {"full_name": "org/Harmonia", "name": "Harmonia"},
+        {"full_name": "org/Harmonia-legacy", "name": "Harmonia-legacy"},
+    ]
+    monkeypatch.setattr(
+        claude_codeur.connectors,
+        "_github_workspace_token",
+        lambda *args, **kwargs: "github-token",
+    )
+    monkeypatch.setattr(
+        claude_codeur.connectors,
+        "_github_api_get",
+        lambda token, path, params=None: repositories,
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        claude_codeur.resolve_github_repository(None, object(), uuid4(), "Modifie le dépôt")
+
+    assert exc.value.status_code == 409
