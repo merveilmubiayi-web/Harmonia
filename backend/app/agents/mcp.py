@@ -93,7 +93,7 @@ def catalog_snapshot() -> list[dict[str, Any]]:
         else:
             readiness = "adapter_pending"
         available_tools = (
-            ["exa_search", "exa_fetch_url", "exa_find_similar"] if key == "exa"
+            ["exa_search", "fetch_url", "exa_find_similar"] if key == "exa"
             else ["linkedin_profile"] if key == "linkedin"
             else ["ayrshare_profile"] if key == "ayrshare"
             else [f"{key}_search"] if tenant_bridge else []
@@ -179,11 +179,16 @@ async def open_mcp_tools(
     if not tool_allowlist:
         yield []
         return
-    if any(not any(name.startswith(f"{server}_") for server in declared_servers) for name in tool_allowlist):
+    if any(
+        not any(name.startswith(f"{server}_") for server in declared_servers)
+        and not ("exa" in declared_servers and name == "fetch_url")
+        for name in tool_allowlist
+    ):
         raise MCPConfigurationError("La liste d'outils contient un outil qui ne correspond pas aux serveurs autorisés.")
     requested = {
         server for server in declared_servers
         if any(name.startswith(f"{server}_") for name in tool_allowlist)
+        or (server == "exa" and "fetch_url" in tool_allowlist)
     }
     from app.agents.mcp_connectors import MCP_TENANT_PROVIDERS
     deployment_requested = requested & {"exa"}
