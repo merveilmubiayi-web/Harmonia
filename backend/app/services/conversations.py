@@ -302,7 +302,7 @@ def _persist_execution_failure(
     else:
         current = mission["status"]
         task_count = None
-        if current in {"queued", "running"}:
+        if current in {"queued", "running", "paused"}:
             # Une erreur avant la première persistance des tâches signifie que le
             # planificateur a été interrompu. Ne pas rendre la mission terminale :
             # « continuer » doit pouvoir relancer le plan sur la même mission.
@@ -313,14 +313,14 @@ def _persist_execution_failure(
             # Les curseurs PostgreSQL renvoient toujours une ligne ; le repli protège
             # aussi les adaptateurs/mocks de connexion utilisés dans les tests unitaires.
             task_count = int(task_count_row["total"]) if task_count_row is not None else 0
-            if task_count == 0:
+            if current in {"queued", "running"} and task_count == 0:
                 conn.execute(
                     """update public.missions set status='paused'
                        where id=%s and organization_id=%s and status in ('queued','running')""",
                     (mission["id"], organization_id),
                 )
                 current = "paused"
-            else:
+            elif current in {"queued", "running"} and task_count > 0:
                 conn.execute(
                     """update public.tasks
                        set status='failed',
