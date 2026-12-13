@@ -9,7 +9,7 @@ import re
 from pathlib import PurePosixPath
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from app.agents.base import LLMClient
 
@@ -61,9 +61,12 @@ CODE_GENERATION_PROMPT = """
 [CODEUR — GÉNÉRATION DE PROJET]
 Tu es le spécialiste de développement logiciel de Harmonia. Produis un vrai brouillon
 de projet utilisable, et non une simple explication ou une liste d'étapes.
-Pour une création depuis zéro, fournis l'arborescence minimale cohérente et le CONTENU
-COMPLET de chaque fichier essentiel (au minimum page d'entrée, styles, configuration
-et documentation de lancement selon la stack choisie). Pour un dépôt existant, respecte
+Pour une création de site web depuis zéro, fournis obligatoirement un site directement
+ouvrable dans un navigateur : index.html complet, styles.css responsive et script.js
+si une interaction est utile, plus README.md. Si tu choisis une stack avec build,
+fournis aussi ses fichiers de configuration et son point d'entrée. Ne livre pas seulement
+un plan, une maquette textuelle ou une liste de tâches. Fournis le CONTENU COMPLET de
+chaque fichier essentiel. Pour un dépôt existant, respecte
 la stack et les conventions réellement visibles dans les résultats précédents.
 Ne prétends jamais avoir exécuté le code, lancé les tests, modifié GitHub ou déployé.
 N'exécute aucune commande. Ne fournis aucun secret, jeton, mot de passe, clé privée,
@@ -100,9 +103,38 @@ def generate_code_project(
         "demande_originale": objective,
         "contexte_depot_et_resultats": (previous_results or [])[:8],
     }
-    raw = llm.complete_json(
-        system=CODE_GENERATION_PROMPT,
-        user=json.dumps(payload, ensure_ascii=False, default=str)[:32_000],
-    )
-    proposal = CodeProjectProposal.model_validate(raw)
-    return proposal.model_dump()
+    user_payload = json.dumps(payload, ensure_ascii=False, default=str)[:32_000]
+    correction = ""
+    last_error: Exception | None = None
+    # Les modèles OpenRouter peuvent respecter le JSON sans respecter le contrat métier.
+    # Une seule correction guidée est tentée avant de remonter un échec explicite.
+    for attempt in range(2):
+        try:
+            raw = llm.complete_json(
+                system=CODE_GENERATION_PROMPT + correction,
+                user=user_payload,
+            )
+            proposal = CodeProjectProposal.model_validate(raw)
+            return proposal.model_dump()
+        except (ValidationError, json.JSONDecodeError) as exc:
+            last_error = exc
+            if attempt == 1:
+                raise
+            if isinstance(exc, ValidationError):
+                details = [
+                    {"field": ".".join(str(part) for part in item.get("loc", ())),
+                     "problem": str(item.get("msg", "invalid value"))[:180]}
+                    for item in exc.errors(include_input=False)[:12]
+                ]
+            else:
+                details = [{"field": "JSON", "problem": "La réponse n'est pas un JSON valide."}]
+            correction = (
+                "\\n\\n[CORRECTION OBLIGATOIRE — TENTATIVE 2]\\n"
+                "La réponse précédente ne respectait pas le contrat. Corrige uniquement "
+                "les erreurs suivantes et renvoie un objet JSON complet avec project_name, "
+                "summary et files (liste non vide d'objets path/content).\\n"
+                + json.dumps(details, ensure_ascii=False)
+            )
+    if last_error is not None:
+        raise last_error
+    raise RuntimeError("La génération du projet n'a produit aucun résultat.")
