@@ -7,7 +7,9 @@ import hmac
 import json
 import logging
 import re
+import secrets
 import time
+from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Any
 from uuid import UUID, uuid4
@@ -149,7 +151,7 @@ def start_run(
         raise HTTPException(status_code=502, detail="Impossible de confirmer le commit source du dépôt.")
 
     run_id = uuid4()
-    nonce = base64.urlsafe_b64encode(__import__("secrets").token_bytes(32)).decode("ascii").rstrip("=")
+    nonce = secrets.token_urlsafe(32)
     work_branch = f"claude-codeur/{run_id.hex[:12]}"
     conn.execute(
         """insert into public.claude_codeur_runs
@@ -215,7 +217,7 @@ def issue_runtime_session(conn: Connection, oidc_token: str, run_id: UUID, nonce
     ).fetchone()
     if row is None or not hmac.compare_digest(row["nonce_hash"], _nonce_hash(nonce)):
         raise HTTPException(status_code=404, detail="Session Claude Codeur introuvable.")
-    if row["status"] not in {"queued", "running"} or row["expires_at"] <= __import__("datetime").datetime.now(__import__("datetime").timezone.utc):
+    if row["status"] not in {"queued", "running"} or row["expires_at"] <= datetime.now(timezone.utc):
         raise HTTPException(status_code=410, detail="Cette mission Claude Codeur a expiré ou est déjà terminée.")
     github_run_id = int(claims["run_id"])
     conn.execute(
@@ -273,7 +275,7 @@ def report_run(conn: Connection, oidc_token: str, payload: dict) -> dict:
         raise HTTPException(status_code=422, detail="Nonce de mission invalide.")
 
     row = conn.execute(
-        """select id,repository_owner,repository_name,nonce_hash,status
+        """select id,repository_owner,repository_name,nonce_hash,status,github_run_id
            from public.claude_codeur_runs where id=%s for update""",
         (run_id,),
     ).fetchone()
@@ -281,8 +283,12 @@ def report_run(conn: Connection, oidc_token: str, payload: dict) -> dict:
         raise HTTPException(status_code=404, detail="Mission Claude Codeur introuvable.")
     if row["status"] not in {"queued", "running"}:
         raise HTTPException(status_code=409, detail="Cette mission Claude Codeur a déjà été clôturée.")
-    if int(claims["run_id"]) <= 0:
-        raise HTTPException(status_code=403, detail="Exécution GitHub Actions non reconnue.")
+    if (
+        int(claims["run_id"]) <= 0
+        or row["github_run_id"] is None
+        or int(claims["run_id"]) != int(row["github_run_id"])
+    ):
+        raise HTTPException(status_code=403, detail="Cette exécution GitHub Actions ne correspond pas à la mission.")
 
     status = payload.get("status")
     if status not in {"success", "failure"}:
