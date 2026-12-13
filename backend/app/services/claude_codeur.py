@@ -135,7 +135,7 @@ def resolve_github_repository(
     token = connectors._github_workspace_token(
         conn, actor, organization_id, require_workflow_scope=True
     )
-    direct = re.search(r"(?:github\\.com/)?([A-Za-z0-9_.-]{1,39})/([A-Za-z0-9_.-]{1,100})", query or "")
+    direct = re.search(r"(?:github\.com/)?([A-Za-z0-9_.-]{1,39})/([A-Za-z0-9_.-]{1,100})", query or "")
     repository = None
     if direct:
         owner, repo_name = direct.group(1), direct.group(2).rstrip(".,;:)")
@@ -207,7 +207,7 @@ def start_run(
     mission_id: UUID | None = None,
     task_id: UUID | None = None,
 ) -> dict:
-    if (bool(mission_id) != bool(task_id):
+    if bool(mission_id) != bool(task_id):
         raise HTTPException(status_code=422, detail="La mission et la tâche doivent être fournies ensemble.")
     objective = (objective or "").strip()
     if len(objective) < 10 or len(objective) > 8000:
