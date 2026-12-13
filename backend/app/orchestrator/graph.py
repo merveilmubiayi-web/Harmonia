@@ -205,7 +205,7 @@ def _call_agent(
                     "execution_mode": "react",
                     "config": {
                         "allow_mcp_data_egress": True,
-                        "allowed_mcp_tools": ["exa_search", "exa_fetch_url", "exa_find_similar"],
+                        "allowed_mcp_tools": ["exa_search", "fetch_url", "exa_find_similar"],
                     },
                 }
                 output = SpecialistAgentFactory(get_deepseek_llm(get_settings())).run(
