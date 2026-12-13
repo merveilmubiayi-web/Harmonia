@@ -208,3 +208,24 @@ def test_anonymous_supabase_auth_session_cannot_access_any_org_data(db):
     reset_role(db)
     assert visible_orgs == []
     assert visible_profiles == []
+
+
+def test_security_definer_helpers_are_not_exposed_as_public_rpc(db):
+    public_exec = db.execute(
+        "select has_function_privilege('authenticated', 'public.is_active_org_member(uuid)', 'EXECUTE') as allowed"
+    ).fetchone()["allowed"]
+    public_role_exec = db.execute(
+        "select has_function_privilege('authenticated', 'public.has_org_role(uuid, public.member_role[])', 'EXECUTE') as allowed"
+    ).fetchone()["allowed"]
+    private_exec = db.execute(
+        "select has_function_privilege('authenticated', 'private.is_active_org_member(uuid)', 'EXECUTE') as allowed"
+    ).fetchone()["allowed"]
+    assert public_exec is False
+    assert public_role_exec is False
+    assert private_exec is True
+
+    policy = db.execute(
+        "select qual from pg_policies where schemaname = 'public' and tablename = 'organizations' and policyname = 'organization_select_member'"
+    ).fetchone()
+    assert policy is not None
+    assert "private.is_active_org_member" in policy["qual"]
