@@ -285,8 +285,11 @@ def report_run(conn: Connection, oidc_token: str, payload: dict) -> dict:
         raise HTTPException(status_code=409, detail="Cette mission Claude Codeur a déjà été clôturée.")
     if (
         int(claims["run_id"]) <= 0
-        or row["github_run_id"] is None
-        or int(claims["run_id"]) != int(row["github_run_id"])
+        or (
+            row["github_run_id"] is not None
+            and int(claims["run_id"]) != int(row["github_run_id"])
+        )
+        or (row["github_run_id"] is None and row["status"] != "queued")
     ):
         raise HTTPException(status_code=403, detail="Cette exécution GitHub Actions ne correspond pas à la mission.")
 
@@ -308,6 +311,8 @@ def report_run(conn: Connection, oidc_token: str, payload: dict) -> dict:
         raise HTTPException(status_code=422, detail="Lien de pull request non autorisé.")
     if status == "success" and not pr_url:
         raise HTTPException(status_code=422, detail="Une exécution réussie doit fournir sa pull request.")
+    if status == "success" and row["github_run_id"] is None:
+        raise HTTPException(status_code=403, detail="Une exécution sans session Claude authentifiée ne peut pas être déclarée réussie.")
     report = {
         "summary": summary,
         "files": files,
