@@ -32,6 +32,7 @@ import type {
   GitHubWorkspaceCommit,
   GitHubCommitCheck,
   GitHubCodeProposal,
+  ClaudeCodeurRun,
   GitHubBatchProposal,
   WorkspaceCodeDraft,
   WorkspaceCodeValidation,
@@ -345,6 +346,15 @@ export const api = {
   getWorkspaceValidation: (orgId: string, draftId: string) =>
     authedFetch<WorkspaceCodeValidation>(
       `/organizations/${orgId}/workspace/drafts/${encodeURIComponent(draftId)}/validation`
+    ),
+  startClaudeCodeur: (orgId: string, owner: string, repo: string, baseBranch: string, objective: string) =>
+    authedFetch<{ run_id: string; status: "queued"; repository: string; base_branch: string; work_branch: string; base_sha: string; message: string }>(
+      `/organizations/${orgId}/workspace/github/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/claude-codeur`,
+      { method: "POST", body: JSON.stringify({ base_branch: baseBranch, objective }) }
+    ),
+  getClaudeCodeurRun: (orgId: string, runId: string) =>
+    authedFetch<ClaudeCodeurRun>(
+      `/organizations/${orgId}/workspace/claude-codeur/${encodeURIComponent(runId)}`
     ),
   commitWorkspaceDraft: (orgId: string, draftId: string, payload: { confirm: true; commit_message: string }) =>
     authedFetch<{ draft_id: string; repository: string; branch: string; commit_sha: string; commit_url: string; file_count: number }>(
