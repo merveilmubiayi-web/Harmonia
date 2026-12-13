@@ -357,7 +357,7 @@ export const api = {
       `/organizations/${orgId}/workspace/claude-codeur/${encodeURIComponent(runId)}`
     ),
   commitWorkspaceDraft: (orgId: string, draftId: string, payload: { confirm: true; commit_message: string }) =>
-    authedFetch<{ draft_id: string; repository: string; branch: string; commit_sha: string; commit_url: string; file_count: number }>(
+    authedFetch<{ draft_id: string; repository: string; branch: string; base_branch: string; commit_sha: string; commit_url: string | null; pull_request_url: string; file_count: number }>(
       `/organizations/${orgId}/workspace/drafts/${encodeURIComponent(draftId)}/commit`,
       { method: "POST", body: JSON.stringify(payload) }
     ),
