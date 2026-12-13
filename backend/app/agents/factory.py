@@ -159,7 +159,12 @@ class SpecialistAgentFactory:
                 if not isinstance(event, dict) or event.get("tool") not in {"exa_search", "exa_find_similar", "fetch_url"}:
                     continue
                 result = event.get("result") or {}
-                if event.get("tool") == "fetch_url" and isinstance(result, dict) and isinstance(result.get("url"), str):
+                if (
+                    event.get("tool") == "fetch_url"
+                    and isinstance(result, dict)
+                    and result.get("readable") is True
+                    and isinstance(result.get("url"), str)
+                ):
                     verified[result["url"]] = {"title": result.get("title") or result["url"]}
                 for item in result.get("results", []) if isinstance(result, dict) else []:
                     if isinstance(item, dict) and isinstance(item.get("url"), str):
