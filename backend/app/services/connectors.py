@@ -887,8 +887,16 @@ def write_github_repository_file(
 
 
 
-def _github_agent_repository_context(token: str, repository: dict[str, Any]) -> dict[str, Any]:
-    """Read a bounded, secret-filtered repository snapshot for Atlas specialists."""
+def _github_agent_repository_context(
+    token: str,
+    repository: dict[str, Any],
+    query: str = "",
+) -> dict[str, Any]:
+    """Build an evidence-led, bounded repository audit context for Atlas specialists.
+
+    Inventory evidence and file-content evidence are deliberately kept separate:
+    a path in the Git tree is not proof that its contents were read or validated.
+    """
     import re
 
     full_name = str(repository.get("full_name") or "")
@@ -904,24 +912,37 @@ def _github_agent_repository_context(token: str, repository: dict[str, Any]) -> 
         f"Description: {str(repository.get('description') or '')[:500]}",
         f"Default branch: {branch}",
         f"Primary language: {repository.get('language') or 'non renseignée'}",
+        "MÉTHODE DE PREUVE: les chemins listés ci-dessous proviennent de l'arborescence Git. "
+        "Seuls les fichiers explicitement marqués « CONTENU LU » ont été récupérés. "
+        "Ne déduis jamais qu'un fichier est absent parce que son contenu n'a pas été lu.",
     ]
 
+    readme_status = "non récupéré"
     try:
         readme = _github_api_get(token, f"{base}/readme", {"ref": branch})
         if isinstance(readme, dict) and readme.get("encoding") == "base64":
             content = base64.b64decode(readme.get("content") or "").decode("utf-8", errors="replace")
             if content.strip():
-                sections.append("README (extrait):\n" + content[:3200])
-    except (HTTPException, ValueError, UnicodeError):
-        pass
+                sections.append("README — CONTENU LU (extrait):\n" + content[:2200])
+                readme_status = "lu"
+            else:
+                readme_status = "vide"
+        else:
+            readme_status = "format non pris en charge"
+    except (HTTPException, ValueError, UnicodeError) as exc:
+        readme_status = f"échec de lecture ({getattr(exc, 'status_code', 'format/encodage')})"
 
-    tree_data: dict[str, Any] = {}
     try:
         tree_data = _github_api_get(token, f"{base}/git/trees/{quote(branch, safe='')}", {"recursive": "1"})
-    except HTTPException:
+        tree_available = isinstance(tree_data, dict) and isinstance(tree_data.get("tree"), list)
+    except HTTPException as exc:
         tree_data = {}
-    tree = tree_data.get("tree", []) if isinstance(tree_data, dict) else []
-    visible_files = []
+        tree_available = False
+        tree_error = f"HTTP {exc.status_code}"
+    else:
+        tree_error = ""
+    tree = tree_data.get("tree", []) if tree_available else []
+    visible_files: list[tuple[str, int]] = []
     for item in tree:
         if not isinstance(item, dict) or item.get("type") != "blob":
             continue
@@ -933,57 +954,176 @@ def _github_agent_repository_context(token: str, repository: dict[str, Any]) -> 
             continue
         visible_files.append((path, int(item.get("size") or 0)))
 
-    if visible_files:
-        sections.append("Arborescence (fichiers pertinents, chemins seulement):\n" + "\n".join(
-            f"- {path}" for path, _ in visible_files[:55]
-        ))
+    path_sizes = {path: size for path, size in visible_files}
+    path_set = set(path_sizes)
+    sections.append(
+        f"Inventaire Git: {len(visible_files)} fichiers visibles dans l'arborescence "
+        f"(tree_truncated={bool(tree_data.get('truncated')) if tree_available else 'inconnu'})."
+    )
+    sections.append(f"README: {readme_status}.")
+    if not tree_available:
+        sections.append(
+            f"ARBORESCENCE NON RÉCUPÉRÉE ({tree_error or 'réponse invalide'}): "
+            "aucune conclusion d'absence de fichier ou de couverture du dépôt n'est autorisée."
+        )
+    elif tree_data.get("truncated"):
+        sections.append(
+            "ATTENTION: GitHub a tronqué l'arborescence récursive. "
+            "Les absences ne peuvent pas être conclues à partir de cet inventaire partiel."
+        )
+
+    top_level: dict[str, int] = {}
+    for path in path_set:
+        root = path.split("/", 1)[0]
+        top_level[root] = top_level.get(root, 0) + 1
+    if top_level:
+        sections.append(
+            "Répartition des fichiers par dossier racine: "
+            + ", ".join(f"{key}={value}" for key, value in sorted(top_level.items()))
+        )
+
+    # Explicitly inventory the files a repository audit commonly needs to inspect.
+    expected_groups = {
+        "authentification": ["backend/app/auth.py", "backend/app/permissions.py"],
+        "agents": [
+            "backend/app/agents/base.py", "backend/app/agents/factory.py",
+            "backend/app/agents/llm.py", "backend/app/agents/specialists.py",
+        ],
+        "API": ["backend/app/routes.py", "backend/app/main.py"],
+        "orchestration": ["backend/app/orchestrator/planner.py", "backend/app/orchestrator/graph.py"],
+        "tests": ["backend/tests/conftest.py"],
+        "frontend": ["frontend/package.json", "frontend/next.config.js", "frontend/next.config.mjs"],
+    }
+    inventory_lines = []
+    for group, paths in expected_groups.items():
+        found = [path for path in paths if path in path_set]
+        absent = [path for path in paths if path not in path_set]
+        inventory_lines.append(
+            f"- {group}: présents dans l'arborescence: {', '.join(found) if found else 'aucun'}; "
+            f"non trouvés: {', '.join(absent) if absent else 'aucun'}"
+        )
+    sections.append("Vérification de présence (arborescence uniquement, pas une validation du contenu):\n" + "\n".join(inventory_lines))
+
+    migration_paths = sorted(
+        (path for path in path_set if path.startswith("supabase/migrations/")),
+        reverse=True,
+    )
+    workflow_paths = sorted(path for path in path_set if path.startswith(".github/workflows/"))
+    test_paths = sorted(
+        path for path in path_set
+        if path.startswith("backend/tests/") and (
+            path.endswith("conftest.py")
+            or any(term in path.lower() for term in ("auth", "permission", "concurr", "idempot", "connector", "planner"))
+        )
+    )
+    sections.append(
+        f"Inventaire complémentaire: {len(migration_paths)} migrations Supabase; "
+        f"{len(workflow_paths)} workflows GitHub Actions; {len(test_paths)} fichiers de tests pertinents."
+    )
+    if migration_paths:
+        sections.append("Migrations présentes (noms, 12 plus récentes):\n" + "\n".join(f"- {p}" for p in migration_paths[:12]))
+    if workflow_paths:
+        sections.append("Workflows présents:\n" + "\n".join(f"- {p}" for p in workflow_paths[:20]))
+    if test_paths:
+        sections.append("Tests pertinents présents:\n" + "\n".join(f"- {p}" for p in test_paths[:24]))
 
     manifest_names = {
         "package.json", "pyproject.toml", "requirements.txt", "requirements.lock",
         "composer.json", "go.mod", "cargo.toml", "pom.xml", "build.gradle",
         "next.config.js", "next.config.mjs", "vite.config.ts", "tsconfig.json",
     }
-
-    def priority(entry: tuple[str, int]) -> tuple[int, int, str]:
-        path, size = entry
-        lower = path.lower()
-        basename = lower.rsplit("/", 1)[-1]
-        if basename in manifest_names and "/" not in lower:
-            rank = 0
-        elif basename in manifest_names:
-            rank = 1
-        elif re.search(r"(?:^|/)(?:src/app/page|app/page|src/main|src/index|backend/app/main)\.(?:tsx?|jsx?|py)$", lower):
-            rank = 2
-        elif lower.endswith((".py", ".ts", ".tsx", ".js", ".jsx")):
-            rank = 3
-        else:
-            rank = 9
-        return (rank, size, lower)
-
-    candidates = [
-        entry for entry in visible_files
-        if entry[1] <= 60_000 and entry[0].lower().rsplit("/", 1)[-1] != "readme.md"
+    groups: list[tuple[str, list[str]]] = [
+        ("manifests", sorted(
+            (p for p in path_set if p.rsplit("/", 1)[-1].lower() in manifest_names),
+            key=lambda p: (p.count("/"), p.lower()),
+        )[:3]),
+        ("authentification et autorisations", [p for p in (
+            "backend/app/auth.py", "backend/app/permissions.py",
+        ) if p in path_set]),
+        ("agents", [p for p in (
+            "backend/app/agents/base.py", "backend/app/agents/factory.py",
+            "backend/app/agents/llm.py", "backend/app/agents/specialists.py",
+        ) if p in path_set]),
+        ("API et orchestration", [p for p in (
+            "backend/app/main.py", "backend/app/routes.py",
+            "backend/app/orchestrator/planner.py", "backend/app/orchestrator/graph.py",
+        ) if p in path_set]),
+        ("tests", [p for p in (
+            "backend/tests/conftest.py", "backend/tests/test_auth.py",
+            "backend/tests/test_permissions.py", "backend/tests/test_concurrency.py",
+            "backend/tests/test_connector_action_idempotency.py",
+        ) if p in path_set]),
+        ("migrations", migration_paths[:2]),
+        ("CI", workflow_paths[:2]),
+        ("frontend", [p for p in (
+            "frontend/package.json", "frontend/src/app/page.tsx",
+            "frontend/app/page.tsx", "frontend/src/app/layout.tsx", "frontend/app/layout.tsx",
+        ) if p in path_set][:2]),
     ]
-    selected = [entry for entry in sorted(candidates, key=priority) if priority(entry)[0] < 9][:4]
-    for path, _ in selected:
+
+    selected: list[str] = []
+    for _, candidates in groups:
+        for path in candidates:
+            if path not in selected and path_sizes.get(path, 0) <= 60_000:
+                selected.append(path)
+    # Query-matched source files can supplement the standard audit profile.
+    query_terms = {
+        word for word in re.findall(r"[a-z0-9_-]{4,}", query.casefold())
+        if word not in {"analyse", "analyser", "audit", "depot", "repository", "github"}
+    }
+    if query_terms:
+        extra = [
+            path for path, size in visible_files
+            if size <= 35_000 and path not in selected
+            and path.lower().endswith((".py", ".ts", ".tsx", ".js", ".jsx", ".sql", ".yml", ".yaml"))
+            and any(term in path.casefold() for term in query_terms)
+        ]
+        selected.extend(sorted(extra)[:2])
+    selected = selected[:16]
+
+    read_files: list[str] = []
+    failed_files: list[str] = []
+    remaining_budget = 11_000
+    for path in selected:
+        if remaining_budget <= 0:
+            break
         try:
             file_data = _github_api_get(token, f"{base}/contents/{quote(path, safe='/')}", {"ref": branch})
             if not isinstance(file_data, dict) or file_data.get("encoding") != "base64":
+                failed_files.append(f"{path} (format de contenu non pris en charge)")
                 continue
-            content = base64.b64decode(file_data.get("content") or "").decode("utf-8")
-            if content.strip():
-                sections.append(f"Fichier {path}:\n{content[:1500]}")
-        except (HTTPException, ValueError, UnicodeError):
-            continue
+            content = base64.b64decode(file_data.get("content") or "").decode("utf-8", errors="replace")
+            if not content.strip():
+                failed_files.append(f"{path} (vide)")
+                continue
+            allowance = min(1_000, remaining_budget)
+            excerpt = content[:allowance]
+            sections.append(f"FICHIER {path} — CONTENU LU ({min(len(content), allowance)} caractères):\n{excerpt}")
+            read_files.append(path)
+            remaining_budget -= len(excerpt)
+        except (HTTPException, ValueError, UnicodeError) as exc:
+            failed_files.append(f"{path} (HTTP {getattr(exc, 'status_code', 'lecture/encodage')})")
 
-    excerpt = "\n\n".join(sections)[:9_000]
+    sections.append(
+        f"PREUVES DE LECTURE: {len(read_files)} fichiers lus sur {len(selected)} sélectionnés. "
+        "Fichiers lus: " + (", ".join(read_files) if read_files else "aucun")
+    )
+    if failed_files:
+        sections.append("Fichiers sélectionnés mais non récupérés: " + "; ".join(failed_files))
+    sections.append(
+        "RÈGLE D'AUDIT: une absence ne peut être affirmée que si l'arborescence complète a été récupérée "
+        "sans troncature et que le chemin n'y figure pas. Une propriété technique (sécurité, CI, tests, "
+        "idempotence, observabilité) ne peut être déclarée présente ou absente qu'après lecture du code "
+        "ou de la configuration correspondante. Un nom de fichier ou un README ne suffit pas."
+    )
+
+    excerpt = "\n\n".join(sections)[:18_000]
     return {
         "id": full_name,
         "title": f"Analyse du dépôt GitHub {full_name}",
         "url": repository.get("html_url") or f"https://github.com/{full_name}",
         "excerpt": excerpt,
     }
-
 
 def _github_agent_search(token: str, query: str) -> list[dict[str, Any]]:
     """Resolve an explicit owner/repo or match a connected user's accessible repositories."""
@@ -996,7 +1136,7 @@ def _github_agent_search(token: str, query: str) -> list[dict[str, Any]]:
         repository = _github_api_get(token, f"/repos/{owner}/{name}")
         if not isinstance(repository, dict):
             return []
-        return [_github_agent_repository_context(token, repository)]
+        return [_github_agent_repository_context(token, repository, query)]
 
     repositories = _github_api_get(token, "/user/repos", {
         "sort": "updated",
@@ -1035,7 +1175,7 @@ def _github_agent_search(token: str, query: str) -> list[dict[str, Any]]:
             "url": "https://github.com",
             "excerpt": "Aucun dépôt accessible dans le compte GitHub connecté ne correspond au nom fourni. Vérifiez le nom du dépôt et les autorisations de l'application Harmonia.",
         }]
-    return [_github_agent_repository_context(token, item) for _, item in ranked[:2]]
+    return [_github_agent_repository_context(token, item, query) for _, item in ranked[:2]]
 
 
 def _provider_search(provider: str, token: str, query: str) -> list[dict]:
@@ -1438,7 +1578,7 @@ def search_available_sources(
                 token = decrypt_token(bytes(cred["access_token_ciphertext"]), associated_data=str(row["id"]).encode())
             found = _provider_search(provider, token, query)
             for item in found[:5]:
-                excerpt_limit = 9_000 if provider == "github" else 1_200
+                excerpt_limit = 18_000 if provider == "github" else 1_200
                 results.append({
                     "provider": provider,
                     "connection_scope": row["scope"],
