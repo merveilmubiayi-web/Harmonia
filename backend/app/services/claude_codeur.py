@@ -126,16 +126,89 @@ def _validate_repo_and_branch(owner: str, repo: str, branch: str) -> None:
         raise HTTPException(status_code=422, detail="Branche GitHub invalide.")
 
 
+def resolve_github_repository(
+    conn: Connection,
+    actor: AuthUser,
+    organization_id: UUID,
+    query: str,
+) -> tuple[str, str, str]:
+    token = connectors._github_workspace_token(
+        conn, actor, organization_id, require_workflow_scope=True
+    )
+    direct = re.search(r"(?:github\\.com/)?([A-Za-z0-9_.-]{1,39})/([A-Za-z0-9_.-]{1,100})", query or "")
+    repository = None
+    if direct:
+        owner, repo_name = direct.group(1), direct.group(2).rstrip(".,;:)")
+        connectors._validate_github_repo(owner, repo_name)
+        repository = connectors._github_api_get(token, f"/repos/{owner}/{repo_name}")
+    else:
+        repositories = connectors._github_api_get(token, "/user/repos", {
+            "sort": "updated",
+            "direction": "desc",
+            "per_page": 100,
+            "affiliation": "owner,collaborator,organization_member",
+        })
+        if not isinstance(repositories, list) or not repositories:
+            raise HTTPException(status_code=404, detail="Aucun dépôt GitHub accessible n'est connecté à Harmonia.")
+        stop_words = {
+            "modifie", "modifier", "corrige", "corriger", "developpe", "developper",
+            "depot", "repository", "repo", "github", "dans", "sur", "mon", "ma",
+            "le", "la", "les", "pour", "avec", "application", "site", "code",
+        }
+        query_tokens = {
+            word for word in re.findall(r"[a-z0-9_-]{3,}", (query or "").casefold())
+            if word not in stop_words
+        }
+        ranked = []
+        for item in repositories:
+            if not isinstance(item, dict) or not item.get("full_name"):
+                continue
+            full_name = str(item.get("full_name") or "").casefold()
+            repo_name = str(item.get("name") or "").casefold()
+            description = str(item.get("description") or "").casefold()
+            searchable = full_name + " " + repo_name + " " + description
+            score = sum(3 if word in repo_name else 2 if word in full_name else 1
+                        for word in query_tokens if word in searchable)
+            if score:
+                ranked.append((score, item))
+        ranked.sort(key=lambda item: (-item[0], str(item[1].get("full_name") or "")))
+        if ranked and (len(ranked) == 1 or ranked[0][0] > ranked[1][0]):
+            repository = ranked[0][1]
+        elif len(repositories) == 1:
+            repository = repositories[0]
+        else:
+            raise HTTPException(
+                status_code=409,
+                detail="Plusieurs dépôts GitHub sont accessibles. Précise le dépôt au format propriétaire/nom, par exemple organisation/projet.",
+            )
+    if not isinstance(repository, dict) or not repository.get("full_name"):
+        raise HTTPException(status_code=404, detail="Le dépôt GitHub demandé n'est pas accessible.")
+    if repository.get("archived"):
+        raise HTTPException(status_code=409, detail="Ce dépôt GitHub est archivé.")
+    permissions = repository.get("permissions") or {}
+    if permissions.get("push") is False:
+        raise HTTPException(status_code=403, detail="La connexion GitHub n'a pas le droit d'écriture sur ce dépôt.")
+    owner, separator, repo_name = str(repository["full_name"]).partition("/")
+    if not separator:
+        raise HTTPException(status_code=422, detail="Nom de dépôt GitHub invalide.")
+    _validate_repo_and_branch(owner, repo_name, str(repository.get("default_branch") or "main"))
+    return owner, repo_name, str(repository.get("default_branch") or "main")
+
+
 def start_run(
     conn: Connection,
     actor: AuthUser,
     organization_id: UUID,
     owner: str,
     repo: str,
-    base_branch: str,
+    base_branch: str | None,
     objective: str,
+    *,
+    mission_id: UUID | None = None,
+    task_id: UUID | None = None,
 ) -> dict:
-    _validate_repo_and_branch(owner, repo, base_branch)
+    if (bool(mission_id) != bool(task_id):
+        raise HTTPException(status_code=422, detail="La mission et la tâche doivent être fournies ensemble.")
     objective = (objective or "").strip()
     if len(objective) < 10 or len(objective) > 8000:
         raise HTTPException(status_code=422, detail="La mission Claude Codeur doit contenir entre 10 et 8 000 caractères.")
@@ -146,6 +219,10 @@ def start_run(
     repository = workspace_batches._github(token, "GET", f"/repos/{owner}/{repo}")
     if repository.get("archived"):
         raise HTTPException(status_code=409, detail="Ce dépôt GitHub est archivé.")
+    if (repository.get("permissions") or {}).get("push") is False:
+        raise HTTPException(status_code=403, detail="La connexion GitHub n'a pas le droit d'écriture sur ce dépôt.")
+    base_branch = base_branch or str(repository.get("default_branch") or "main")
+    _validate_repo_and_branch(owner, repo, base_branch)
     head = workspace_batches._github(
         token, "GET", f"/repos/{owner}/{repo}/git/ref/heads/{base_branch.replace('/', '%2F')}"
     )
@@ -159,11 +236,11 @@ def start_run(
     conn.execute(
         """insert into public.claude_codeur_runs
            (id,organization_id,created_by,repository_owner,repository_name,
-            base_branch,base_sha,work_branch,objective,nonce_hash)
-           values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            base_branch,base_sha,work_branch,objective,nonce_hash,mission_id,task_id)
+           values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
         (
             run_id, organization_id, actor.id, owner, repo, base_branch,
-            base_sha, work_branch, objective, _nonce_hash(nonce),
+            base_sha, work_branch, objective, _nonce_hash(nonce), mission_id, task_id,
         ),
     )
     conn.commit()
