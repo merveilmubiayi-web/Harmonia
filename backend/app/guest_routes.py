@@ -97,6 +97,8 @@ def public_guest_chat(payload: GuestChatRequest, request: Request, conn=Depends(
             (visitor_hash,),
         )
         row = cursor.fetchone()
+    # Commit the atomic quota reservation before waiting on the model; never hold a DB lock during an LLM call.
+    conn.commit()
     if not row:
         raise HTTPException(status_code=429, detail="Limite atteinte : maximum 5 messages par jour. Réessayez demain.")
     safe_history = [{"role": item.role, "content": item.content.strip()} for item in payload.history]
