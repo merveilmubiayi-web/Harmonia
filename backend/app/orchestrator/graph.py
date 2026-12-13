@@ -656,7 +656,7 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
             continue
         if task["agent_key"] == "code_auditor":
             coder_task = next(
-                (item for item in mission_db.list_tasks(ctx.conn, mission_id) if item["agent_key"] == "coder"),
+                (item for item in mission_db.list_tasks(ctx.conn, mission_id) if item["agent_key"] in {"coder", "claude_codeur"}),
                 None,
             )
             coder_output = (coder_task or {}).get("output") or {}
@@ -748,7 +748,7 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
                     "work_branch": run["work_branch"],
                     "external_status": "queued",
                 }
-                _set_task(ctx.conn, task["id"], "running", output=external_output)
+                _set_task(ctx, mission_id, task, "running", external_output)
                 _activity(
                     ctx, mission_id, task,
                     f"Claude Codeur travaille dans un runner isolé sur la branche {run['work_branch']}.",
@@ -758,7 +758,7 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
                 return {"external_wait": True}
             except Exception as exc:
                 error = classify_agent_error(exc)
-                _set_task(ctx.conn, task["id"], "failed", output=error)
+                _set_task(ctx, mission_id, task, "failed", error)
                 _activity(ctx, mission_id, task, f"{label} n'a pas pu démarrer : {error.get('message', 'Erreur inconnue')}", "task_failed")
                 ctx.conn.commit()
                 continue
@@ -853,7 +853,7 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
                 ]
                 output = output.model_copy(update={"opportunities": scored_opportunities})
             persisted_output = output.model_dump()
-            if task["agent_key"] == "coder" and code_bundle is not None:
+            if task["agent_key"] in {"coder", "claude_codeur"} and code_bundle is not None:
                 # Le bundle complet reste attaché à la tâche pour le contrôle de code
                 # et pour l'affichage des fichiers dans la carte de mission.
                 persisted_output["code_bundle"] = code_bundle
