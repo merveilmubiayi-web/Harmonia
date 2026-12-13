@@ -153,7 +153,7 @@ def list_drafts(conn: Connection, actor: AuthUser, org_id: UUID) -> list[dict]:
     rows = conn.execute(
         """select id,organization_id,created_by,repository_owner,repository_name,base_branch,
                   base_sha,objective,files,changes,tests,risks,validation_status,
-                  validation_run_id,validation_summary,committed_sha,created_at,updated_at
+                  validation_run_id,validation_summary,committed_sha,work_branch,pull_request_url,created_at,updated_at
            from public.workspace_code_drafts
            where organization_id=%s and created_by=%s
            order by updated_at desc limit 50""",
