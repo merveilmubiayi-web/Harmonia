@@ -77,7 +77,7 @@ export default function Home() {
   if (showAuth && !session) return <AuthScreen />;
   if (!session) return <PublicWorkspace initialToken={captchaToken} onSignIn={() => setShowAuth(true)} />;
 
-  if (resolvingOrg) return <SplashScreen onVerified={handleCaptchaVerified} />;
+  if (resolvingOrg) return <main className="harmonia-splash" role="status"><div className="harmonia-splash-content"><img src="/brand/harmonia-logo.webp" alt="Harmonia" className="harmonia-splash-logo" /><p className="harmonia-splash-caption">Ouverture de votre espace de travail…</p><div className="harmonia-loading-track"><span /></div></div></main>;
   if (orgError || !org) {
     return <main style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: 24 }}>
       <img src="/brand/harmonia-mark.webp" alt="Harmonia" width="76" height="66" />
