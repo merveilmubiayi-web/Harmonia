@@ -43,6 +43,10 @@ def build_recruitment_search_query(objective: str, profile: Mapping | None, task
         _safe_search_text(profile.get("job_preferences")),
     ]
     safe_objective = _safe_search_text(objective, 360)
+    display_name = _safe_search_text(profile.get("display_name"), 120)
+    if display_name:
+        safe_objective = re.sub(re.escape(display_name), " ", safe_objective, flags=re.IGNORECASE)
+        safe_objective = re.sub(r"\\s+", " ", safe_objective).strip()
     parts = ["offres emploi stage freelance", _safe_search_text(task_title, 120), safe_objective, *safe_profile]
     query = " ".join(part for part in parts if part)
     return re.sub(r"\s+", " ", query).strip()[:900]
