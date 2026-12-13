@@ -37,6 +37,9 @@ MAX_REPORT_FILES = 20
 MAX_REPORT_BYTES = 600_000
 MAX_PROXY_BODY_BYTES = 2_000_000
 MAX_PROXY_OUTPUT_TOKENS = 16_384
+MAX_PROXY_REQUESTS = 200
+MAX_PROXY_INPUT_BYTES = 30_000_000
+MAX_PROXY_TOTAL_OUTPUT_TOKENS = 100_000
 
 
 @lru_cache(maxsize=1)
@@ -391,6 +394,7 @@ def verify_proxy_token(token: str, expected_run_id: str | None = None) -> dict:
 
 async def proxy_anthropic_request(
     *,
+    conn: Connection,
     path: str,
     authorization: str | None,
     body: bytes,
@@ -401,7 +405,7 @@ async def proxy_anthropic_request(
     token = (authorization or "").removeprefix("Bearer ").strip()
     if not token:
         raise HTTPException(status_code=401, detail="Authentification Claude Codeur requise.")
-    _decode_token(token)
+    runtime = _decode_token(token)
     normalized_path = path.strip("/")
     if normalized_path not in {"v1/messages", "v1/messages/count_tokens", "v1/models"}:
         raise HTTPException(status_code=404, detail="Route Anthropic non autorisée.")
@@ -410,14 +414,36 @@ async def proxy_anthropic_request(
     settings = get_settings()
     if not settings.anthropic_api_key:
         raise HTTPException(status_code=503, detail="La clé Anthropic n'est pas configurée sur le serveur.")
+    output_tokens = 0
     if normalized_path == "v1/messages":
         try:
             request_data = json.loads(body or b"{}")
-            max_tokens = int(request_data.get("max_tokens", 0))
+            output_tokens = int(request_data.get("max_tokens", 0))
         except Exception:
             raise HTTPException(status_code=400, detail="Requête Anthropic invalide.") from None
-        if max_tokens < 1 or max_tokens > MAX_PROXY_OUTPUT_TOKENS:
+        if output_tokens < 1 or output_tokens > MAX_PROXY_OUTPUT_TOKENS:
             raise HTTPException(status_code=422, detail="Le budget de sortie de Claude Codeur dépasse la limite autorisée.")
+
+    consumed = conn.execute(
+        """update public.claude_codeur_runs
+           set proxy_requests=proxy_requests+1,
+               proxy_input_bytes=proxy_input_bytes+%s,
+               proxy_output_tokens=proxy_output_tokens+%s,
+               updated_at=now()
+           where id=%s and status='running' and expires_at > now()
+             and proxy_requests < %s
+             and proxy_input_bytes + %s <= %s
+             and proxy_output_tokens + %s <= %s
+           returning id""",
+        (
+            len(body), output_tokens, runtime["run_id"],
+            MAX_PROXY_REQUESTS, len(body), MAX_PROXY_INPUT_BYTES,
+            output_tokens, MAX_PROXY_TOTAL_OUTPUT_TOKENS,
+        ),
+    ).fetchone()
+    if consumed is None:
+        raise HTTPException(status_code=429, detail="Le budget ou la durée d'exécution de Claude Codeur est épuisé.")
+    conn.commit()
 
     forwarded = {
         "x-api-key": settings.anthropic_api_key,
