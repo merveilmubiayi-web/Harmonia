@@ -969,7 +969,7 @@ def _github_agent_repository_context(
     elif tree_data.get("truncated"):
         sections.append(
             "ATTENTION: GitHub a tronqué l'arborescence récursive. "
-            "Les absences ne peuvent pas être conclues à partir de cet inventaire partiel."
+            "Aucune conclusion d’absence de fichier n’est autorisée à partir de cet inventaire partiel; les absences ne peuvent pas être conclues."
         )
 
     top_level: dict[str, int] = {}
@@ -1036,7 +1036,7 @@ def _github_agent_repository_context(
         ("manifests", sorted(
             (p for p in path_set if p.rsplit("/", 1)[-1].lower() in manifest_names),
             key=lambda p: (p.count("/"), p.lower()),
-        )[:3]),
+        )[:2]),
         ("authentification et autorisations", [p for p in (
             "backend/app/auth.py", "backend/app/permissions.py",
         ) if p in path_set]),
@@ -1046,15 +1046,14 @@ def _github_agent_repository_context(
         ) if p in path_set]),
         ("API et orchestration", [p for p in (
             "backend/app/main.py", "backend/app/routes.py",
-            "backend/app/orchestrator/planner.py", "backend/app/orchestrator/graph.py",
+            "backend/app/orchestrator/planner.py",
         ) if p in path_set]),
         ("tests", [p for p in (
             "backend/tests/conftest.py", "backend/tests/test_auth.py",
-            "backend/tests/test_permissions.py", "backend/tests/test_concurrency.py",
             "backend/tests/test_connector_action_idempotency.py",
         ) if p in path_set]),
-        ("migrations", migration_paths[:2]),
-        ("CI", workflow_paths[:2]),
+        ("migrations", migration_paths[:1]),
+        ("CI", workflow_paths[:1]),
         ("frontend", [p for p in (
             "frontend/package.json", "frontend/src/app/page.tsx", "src/app/page.tsx", "app/page.tsx",
             "frontend/app/page.tsx", "frontend/src/app/layout.tsx", "frontend/app/layout.tsx",
@@ -1079,7 +1078,7 @@ def _github_agent_repository_context(
             and any(term in path.casefold() for term in query_terms)
         ]
         selected.extend(sorted(extra)[:2])
-    selected = selected[:16]
+    selected = selected[:17]
 
     read_files: list[str] = []
     failed_files: list[str] = []
@@ -1096,7 +1095,7 @@ def _github_agent_repository_context(
             if not content.strip():
                 failed_files.append(f"{path} (vide)")
                 continue
-            allowance = min(1_000, remaining_budget)
+            allowance = min(650, remaining_budget)
             excerpt = content[:allowance]
             sections.append(f"FICHIER {path} — CONTENU LU ({min(len(content), allowance)} caractères):\n{excerpt}")
             read_files.append(path)
