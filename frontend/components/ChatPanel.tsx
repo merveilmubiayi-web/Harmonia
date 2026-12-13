@@ -535,25 +535,55 @@ function draftSummary(task: Task | undefined): string | null {
 
 function AgentResult({ task }: { task: Task }) {
   const activity = Array.isArray(task.output?.activity) ? (task.output.activity as AgentActivity[]) : [];
-  if (activity.length === 0) return null;
+  const bundle = task.output?.code_bundle as {
+    project_name?: string;
+    summary?: string;
+    files?: Array<{ path: string; content: string }>;
+    commands?: string[];
+    tests?: string[];
+    risks?: string[];
+  } | undefined;
+  const files = Array.isArray(bundle?.files) ? bundle.files : [];
+  if (activity.length === 0 && files.length === 0) return null;
 
   return (
     <div style={{ marginTop: 10 }}>
-      <div aria-live="polite" aria-relevant="additions" style={{ borderLeft: "2px solid var(--accent-strong)", marginLeft: 3, paddingLeft: 11, display: "grid", gap: 9 }}>
-        <div style={{ fontSize: 11, fontWeight: 650, color: "var(--accent-strong)" }}>
-          Journal d’activité
-          {task.status === "running" && <span style={{ marginLeft: 7, color: "var(--text-muted)", fontWeight: 400 }}>• En cours</span>}
-        </div>
-        {activity.map((event, index) => (
-          <div key={event.created_at + "-" + index} style={{ display: "grid", gridTemplateColumns: "48px 1fr", gap: 8, alignItems: "start" }}>
-            <span style={{ fontSize: 10, color: "var(--text-faint)", fontVariantNumeric: "tabular-nums" }}>
-              {Number.isNaN(Date.parse(event.created_at)) ? "—" : new Date(event.created_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-            </span>
-            <span style={{ fontSize: 12, lineHeight: 1.45, color: "var(--text)" }}>{event.message}</span>
+      {activity.length > 0 && (
+        <div aria-live="polite" aria-relevant="additions" style={{ borderLeft: "2px solid var(--accent-strong)", marginLeft: 3, paddingLeft: 11, display: "grid", gap: 9 }}>
+          <div style={{ fontSize: 11, fontWeight: 650, color: "var(--accent-strong)" }}>
+            Journal d’activité
+            {task.status === "running" && <span style={{ marginLeft: 7, color: "var(--text-muted)", fontWeight: 400 }}>• En cours</span>}
           </div>
-        ))}
-        {task.status === "running" && <div style={{ fontSize: 11, color: "var(--text-muted)" }}>L’agent travaille actuellement…</div>}
-      </div>
+          {activity.map((event, index) => (
+            <div key={event.created_at + "-" + index} style={{ display: "grid", gridTemplateColumns: "48px 1fr", gap: 8, alignItems: "start" }}>
+              <span style={{ fontSize: 10, color: "var(--text-faint)", fontVariantNumeric: "tabular-nums" }}>
+                {Number.isNaN(Date.parse(event.created_at)) ? "—" : new Date(event.created_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+              </span>
+              <span style={{ fontSize: 12, lineHeight: 1.45, color: "var(--text)" }}>{event.message}</span>
+            </div>
+          ))}
+          {task.status === "running" && <div style={{ fontSize: 11, color: "var(--text-muted)" }}>L’agent travaille actuellement…</div>}
+        </div>
+      )}
+      {task.agent_key === "coder" && files.length > 0 && (
+        <div style={{ marginTop: 12, border: "1px solid var(--border)", borderRadius: 10, padding: 12, display: "grid", gap: 9 }}>
+          <div style={{ fontSize: 12, fontWeight: 650 }}>Brouillon du projet{bundle?.project_name ? ` — ${bundle.project_name}` : ""}</div>
+          {bundle?.summary && <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)" }}>{bundle.summary}</p>}
+          <div style={{ display: "grid", gap: 7 }}>
+            {files.map((file) => (
+              <details key={file.path} style={{ border: "1px solid var(--border-soft)", borderRadius: 7, padding: "7px 9px" }}>
+                <summary style={{ cursor: "pointer", fontSize: 11.5, fontWeight: 600 }}>{file.path}</summary>
+                <pre style={{ overflowX: "auto", maxHeight: 420, whiteSpace: "pre", fontSize: 11, lineHeight: 1.5, padding: 10, borderRadius: 6, background: "var(--surface-muted)", margin: "8px 0 0" }}>
+                  <code>{file.content}</code>
+                </pre>
+              </details>
+            ))}
+          </div>
+          <p style={{ margin: 0, fontSize: 10.5, color: "var(--text-faint)" }}>
+            Brouillon non exécuté et non publié. Les commandes et tests proposés restent à lancer.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

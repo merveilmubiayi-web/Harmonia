@@ -102,6 +102,17 @@ def _recover_terminal_message(conn, job: dict, status: str) -> None:
         )
 
 
+def _ensure_mission_execution_finished(result: dict) -> None:
+    """N'acquitte jamais un job si le graphe a laissé la mission active."""
+    status = (result.get("mission") or {}).get("status")
+    accepted = {"completed", "failed", "cancelled", "paused", "waiting_approval"}
+    if status not in accepted:
+        raise RuntimeError(
+            "Le worker a terminé son appel sans statut final de mission "
+            f"(statut reçu : {status or 'absent'}). Le job sera retenté au lieu d'être acquitté."
+        )
+
+
 def process_claimed_job(conn, job: dict, worker_id: str, llm=None) -> None:
     """Exécute le graphe et ne valide le job que si son bail est toujours détenu."""
     mission_state = conn.execute(
@@ -136,6 +147,10 @@ def process_claimed_job(conn, job: dict, worker_id: str, llm=None) -> None:
         mission_id=UUID(str(job["mission_id"])),
         llm=llm if llm is not None else _llm(job),
     )
+    # Ne pas marquer le job comme terminé si LangGraph laisse la mission running.
+    # Le worker réessaiera avec les tâches persistées ; après les tentatives bornées,
+    # fail_job place la mission en pause au lieu de la laisser active indéfiniment.
+    _ensure_mission_execution_finished(result)
     conversation_id = result["mission"].get("conversation_id")
     if conversation_id:
         conn.execute(

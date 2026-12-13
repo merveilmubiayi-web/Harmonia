@@ -30,6 +30,7 @@ from psycopg import Connection
 from psycopg.errors import UndefinedTable
 
 from app.agents.base import AgentOutput, LLMClient
+from app.agents.code_generation import generate_code_project
 from app.agents.specialists import AGENT_SPECS, run_agent
 from app.agents.factory import SpecialistAgentFactory
 from app.audit import record_event
@@ -612,6 +613,17 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
             return {"paused": True}
         if task["status"] in TERMINAL_STATUSES:
             continue
+        if task["agent_key"] == "code_auditor":
+            coder_task = next(
+                (item for item in mission_db.list_tasks(ctx.conn, mission_id) if item["agent_key"] == "coder"),
+                None,
+            )
+            coder_output = (coder_task or {}).get("output") or {}
+            if not coder_task or coder_task["status"] != "completed" or not isinstance(coder_output.get("code_bundle"), dict):
+                _activity(ctx, mission_id, task, "Contrôle de code ignoré : aucun brouillon de code exploitable n’a été produit.", "code_review_skipped")
+                _set_task(ctx, mission_id, task, "cancelled", {"message": "Aucun code généré à contrôler.", "category": "dependency_not_satisfied"})
+                ctx.conn.commit()
+                continue
         if task["status"] == "waiting_approval":
             if _still_waiting(ctx, mission_id, task):
                 return {"paused": True}
@@ -703,8 +715,32 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
             if _request_approval(ctx, mission_id, task, instruction, action, previous, original_objective, trusted_source_urls):
                 return {"paused": True}
             continue
+        code_bundle = None
         with traced_span("agent.execute", **{"mission.id": str(mission_id), "agent": task["agent_key"], "task.id": str(task["id"]), "operation": "agent"}):
-            output, error = _call_agent(ctx, task["agent_key"], instruction, previous, original_objective)
+            if task["agent_key"] == "coder":
+                try:
+                    _activity(ctx, mission_id, task, "Codeur construit l’arborescence et le contenu complet des fichiers du projet.", "code_generation_started")
+                    code_bundle = generate_code_project(
+                        ctx.llm,
+                        objective=original_objective or instruction,
+                        previous_results=previous,
+                    )
+                    output = AgentOutput(
+                        summary=code_bundle["summary"],
+                        findings=[
+                            f"{len(code_bundle['files'])} fichier(s) de code généré(s) dans un brouillon de projet.",
+                            *[f"Fichier prêt : {item['path']}" for item in code_bundle["files"]],
+                        ],
+                        risks=code_bundle.get("risks", []),
+                    )
+                    error = None
+                    _activity(ctx, mission_id, task, f"Codeur a généré {len(code_bundle['files'])} fichier(s). Aucun fichier n’a été exécuté ni publié.", "code_generation_completed")
+                except Exception as exc:
+                    output = None
+                    error = classify_agent_error(exc)
+                    logger.error("Échec de génération Codeur (category=%s, exception=%s)", error["category"], type(exc).__name__)
+            else:
+                output, error = _call_agent(ctx, task["agent_key"], instruction, previous, original_objective)
         if output is not None:
             output, rejected_sources = _restrict_agent_sources(output, trusted_source_urls)
             if rejected_sources:
@@ -732,6 +768,10 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
                 ]
                 output = output.model_copy(update={"opportunities": scored_opportunities})
             persisted_output = output.model_dump()
+            if task["agent_key"] == "coder" and code_bundle is not None:
+                # Le bundle complet reste attaché à la tâche pour le contrôle de code
+                # et pour l'affichage des fichiers dans la carte de mission.
+                persisted_output["code_bundle"] = code_bundle
             # Conserver les références sources brutes réellement consultées ; la synthèse
             # finale pourra les afficher même si le modèle oublie de les citer dans son texte.
             persisted_output["evidence_sources"] = [*web_sources, *connector_sources]
