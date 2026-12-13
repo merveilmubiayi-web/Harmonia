@@ -250,7 +250,7 @@ def _is_repository_analysis_request(message: str) -> bool:
 def _is_repository_change_request(message: str) -> bool:
     normalized = _normalize_intent_text(message)
     if re.search(
-        r"\\b(?:sans|ne pas|pas)\\b.{0,60}\\b(?:modifier|corriger|ajouter|supprimer|changer|écrire)\\b",
+        r"\b(?:sans|ne pas|pas)\b.{0,60}\b(?:modifier|corriger|ajouter|supprimer|changer|écrire)\b",
         normalized,
     ):
         return False
