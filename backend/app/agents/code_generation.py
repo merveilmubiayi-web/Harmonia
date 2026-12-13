@@ -31,7 +31,7 @@ class GeneratedCodeFile(BaseModel):
             or any(part.lower() in blocked or part.lower().startswith(".env") for part in parsed.parts)
             or any(part.lower() in {"node_modules", ".git", ".next", "dist", "build", "vendor"} for part in parsed.parts)
             or re.search(r"(?i)(^|/)(secrets?|credentials?)(/|$)", path)
-            or re.search(r"(?i)\\.(pem|key|p12|pfx)$", path)
+            or re.search(r"(?i)\.(pem|key|p12|pfx)$", path)
         ):
             raise ValueError("Chemin de fichier non autorisé.")
         if not re.fullmatch(r"[A-Za-z0-9_@.+/-]+", path):
