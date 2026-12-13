@@ -63,7 +63,7 @@ class OpenAIJSONClient:
             history = message.model_dump(exclude_none=True)
             # DeepSeek thinking mode requires reasoning_content on every subsequent turn.
             reasoning_content = getattr(message, "reasoning_content", None)
-            if reasoning_content:
+            if reasoning_content is not None:
                 history["reasoning_content"] = reasoning_content
             return history
 
