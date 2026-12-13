@@ -117,7 +117,8 @@ class OpenAIJSONClient:
                     if not isinstance(arguments, dict):
                         raise ValueError("Les arguments d'un outil MCP doivent être un objet JSON.")
                     result = await asyncio.wait_for(tool.ainvoke(arguments), timeout=30)
-                    content = json.dumps(result, ensure_ascii=False, default=str)[:16000]
+                    content_limit = 24000 if call.function.name.startswith("exa_") or call.function.name == "fetch_url" else 16000
+                    content = json.dumps(result, ensure_ascii=False, default=str)[:content_limit]
                     if call.function.name == "exa_search":
                         query_value = arguments.get("query")
                         if isinstance(query_value, str) and query_value.strip():
