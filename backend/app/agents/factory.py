@@ -188,14 +188,18 @@ class SpecialistAgentFactory:
             if isinstance(findings, str):
                 findings = [findings]
             confidence = str(payload.get("confidence") or "moyenne").casefold()
+            confidence = {"high": "haute", "medium": "moyenne", "low": "basse"}.get(confidence, confidence)
+            if confidence not in {"haute", "moyenne", "basse"}:
+                confidence = "moyenne"
             risks = []
-            if confidence in {"basse", "low"}:
+            if confidence == "basse":
                 risks.append("Niveau de confiance faible : les conclusions doivent être vérifiées.")
             payload = {
                 "summary": str(payload.get("summary") or ""),
                 "findings": [str(item) for item in findings if item is not None][:20],
                 "sources": source_urls[:max_sources],
                 "source_details": source_details[:max_sources],
+                "confidence": confidence,
                 "missing_data": [str(item) for item in limitations if item is not None][:20],
                 "risks": risks,
                 "opportunities": [],
