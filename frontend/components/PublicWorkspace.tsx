@@ -22,6 +22,7 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [token, setToken] = useState(initialToken);
+  const [needsChallenge, setNeedsChallenge] = useState(!initialToken);
   const [remaining, setRemaining] = useState(5);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -33,7 +34,7 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
   }
 
   useEffect(() => {
-    if (!SITE_KEY || !widgetRef.current) return;
+    if (!needsChallenge || !SITE_KEY || !widgetRef.current) return;
     let cancelled = false;
     const render = () => {
       if (cancelled || !window.turnstile || !widgetRef.current || widgetId.current) return;
