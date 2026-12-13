@@ -792,7 +792,30 @@ def receive_claude_codeur_report(
     conn=Depends(get_conn),
 ) -> dict:
     bearer = (authorization or "").removeprefix("Bearer ").strip()
-    return claude_codeur_service.report_run(conn, bearer, payload)
+    result = claude_codeur_service.report_run(conn, bearer, payload)
+    if result.get("mission_id"):
+        mission_id = UUID(result["mission_id"])
+        organization_id = UUID(result["organization_id"])
+        actor_id = UUID(result["actor_id"])
+        mission = conn.execute(
+            "select status from public.missions where id=%s and organization_id=%s",
+            (mission_id, organization_id),
+        ).fetchone()
+        if mission and mission["status"] == "running":
+            try:
+                resumed = conversation_service.resume_paused_mission(
+                    conn,
+                    AuthUser(id=actor_id, email=None),
+                    organization_id,
+                    mission_id,
+                    None,
+                )
+                result["mission_resumed"] = True
+                result["atlas_message"] = resumed.get("message")
+            except HTTPException as exc:
+                result["mission_resumed"] = False
+                result["resume_error"] = exc.detail
+    return result
 
 
 @router.api_route("/internal/claude-codeur/anthropic/{path:path}", methods=["GET", "POST"])
