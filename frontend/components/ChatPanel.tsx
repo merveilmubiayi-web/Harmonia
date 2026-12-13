@@ -36,6 +36,13 @@ const STATUS_LABELS: Record<MissionStatus, string> = {
   paused: "Interrompue — reprise possible",
 };
 
+const MISSION_STALE_AFTER_MS = 60 * 60 * 1000;
+
+function isStaleRunningMission(mission: Mission): boolean {
+  const updatedAt = Date.parse(mission.updated_at);
+  return mission.status === "running" && Number.isFinite(updatedAt) && Date.now() - updatedAt > MISSION_STALE_AFTER_MS;
+}
+
 const TASK_PROGRESS: Record<Task["status"], number> = {
   queued: 6,
   running: 50,
@@ -64,7 +71,8 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
   const [error, setError] = useState<string | null>(null);
   const [messagePendingDelete, setMessagePendingDelete] = useState<DisplayMessage | null>(null);
   const [deletingMessage, setDeletingMessage] = useState(false);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const shouldAutoScrollRef = useRef(true);
   const initialMessageHandled = useRef(false);
   const callbacksRef = useRef({ onApprovalsPending, onMissionChange });
 
@@ -209,7 +217,11 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
   }, [orgId, conversation.id]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    // Follow new content only while the reader is already at the bottom.
+    // This prevents Realtime/polling updates from pulling someone away from older messages.
+    const container = scrollContainerRef.current;
+    if (!container || !shouldAutoScrollRef.current) return;
+    container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
   }, [messages, sending, missionView]);
 
   async function handleSend(files: File[] = [], overrideContent?: string) {
@@ -302,7 +314,9 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
   }
 
   async function resumeCurrentMission() {
-    if (resumingMission || !missionView || missionView.mission.status !== "paused") return;
+    if (resumingMission || !missionView) return;
+    const canResume = missionView.mission.status === "paused" || isStaleRunningMission(missionView.mission);
+    if (!canResume) return;
     setResumingMission(true);
     setError(null);
     try {
@@ -380,8 +394,14 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
       <div
+        ref={scrollContainerRef}
         className="scrollbar-thin"
-        style={{ flex: 1, overflowY: "auto", padding: "20px", display: "flex", flexDirection: "column", gap: 14 }}
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          const distanceFromBottom = element.scrollHeight - element.scrollTop - element.clientHeight;
+          shouldAutoScrollRef.current = distanceFromBottom <= 120;
+        }}
+        style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehaviorY: "contain", padding: "20px", display: "flex", flexDirection: "column", gap: 14 }}
       >
         {messages === null ? (
           <p style={{ color: "var(--text-muted)" }}>Chargement de la conversation…</p>
@@ -412,7 +432,6 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
         {sending && missionView?.mission.status !== "cancelled" && (
           <p style={{ color: "var(--text-muted)", fontSize: 13.5 }}>ATLAS coordonne les agents…</p>
         )}
-        <div ref={bottomRef} />
       </div>
 
       {error && (
@@ -655,9 +674,9 @@ function MissionCard({
       <div style={{ fontWeight: 600, fontSize: 14.5, marginBottom: 2 }}>{view.mission.title}</div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 14 }}>
         <div style={{ fontSize: 12, color: "var(--accent-strong)" }}>
-          {STATUS_LABELS[view.mission.status]}
+          {isStaleRunningMission(view.mission) ? "Bloquée — récupération possible" : STATUS_LABELS[view.mission.status]}
         </div>
-        {["running", "queued", "waiting_approval"].includes(view.mission.status) && (
+        {["running", "queued", "waiting_approval"].includes(view.mission.status) && !isStaleRunningMission(view.mission) && (
           <button
             type="button"
             className="btn"
@@ -668,7 +687,7 @@ function MissionCard({
             {cancellingMission ? "Arrêt demandé…" : "■ Interrompre"}
           </button>
         )}
-        {view.mission.status === "paused" && (
+        {(view.mission.status === "paused" || isStaleRunningMission(view.mission)) && (
           <button
             type="button"
             className="btn btn-primary"
@@ -676,7 +695,7 @@ function MissionCard({
             disabled={resumingMission || stopping}
             style={{ fontSize: 12, padding: "7px 11px" }}
           >
-            {stopping ? "Arrêt en cours…" : resumingMission ? "Reprise…" : "▶ Reprendre"}
+            {stopping ? "Arrêt en cours…" : resumingMission ? "Récupération…" : isStaleRunningMission(view.mission) ? "↻ Récupérer" : "▶ Reprendre"}
           </button>
         )}
       </div>
