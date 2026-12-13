@@ -229,7 +229,8 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
         _activity(ctx, mission_id, task, "Recherche web indisponible : configure TAVILY_API_KEY ou EXA_API_KEY sur le backend.", "search_unavailable")
         return instruction + "\n\nAucun résultat de recherche web n'est disponible. Ne prétends pas avoir consulté Internet.", []
 
-    # Do not send the private profile context appended to instruction to an external search provider.
+    # For recruitment, send only scrubbed job criteria (role, skills, sector, location,
+    # preferences); never send profile names, contact details, summaries or full CV text.
     if task["agent_key"] == "recruiter":
         query = build_recruitment_search_query(search_query, ctx.profile_context, task.get("title", ""))
     else:
@@ -286,7 +287,7 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
         payload = response.json()
         raw_results = payload.get("results", [])
         results: list[dict] = []
-        for item in raw_results[:6]:
+        for item in raw_results[:result_limit]:
             url = item.get("url")
             if not isinstance(url, str) or not url.startswith(("https://", "http://")):
                 continue
