@@ -136,7 +136,7 @@ def resolve_github_repository(
         conn, actor, organization_id, require_workflow_scope=True
     )
     github_url = re.search(
-        r"https?://github\\.com/([A-Za-z0-9_.-]{1,39})/([A-Za-z0-9_.-]{1,100})",
+        r"https?://github\.com/([A-Za-z0-9_.-]{1,39})/([A-Za-z0-9_.-]{1,100})",
         query or "",
         re.IGNORECASE,
     )
@@ -155,7 +155,7 @@ def resolve_github_repository(
         if not isinstance(repositories, list) or not repositories:
             raise HTTPException(status_code=404, detail="Aucun dépôt GitHub accessible n'est connecté à Harmonia.")
         explicit_matches = []
-        for owner, repo_name in re.findall(r"\\b([A-Za-z0-9_.-]{1,39})/([A-Za-z0-9_.-]{1,100})\\b", query or ""):
+        for owner, repo_name in re.findall(r"\b([A-Za-z0-9_.-]{1,39})/([A-Za-z0-9_.-]{1,100})\\b", query or ""):
             full_name = f"{owner}/{repo_name}".casefold()
             match = next((item for item in repositories if str(item.get("full_name") or "").casefold() == full_name), None)
             if match:
