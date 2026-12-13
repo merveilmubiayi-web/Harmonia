@@ -339,7 +339,7 @@ def _persist_execution_failure(
             message = (
                 "La planification a été interrompue avant l'enregistrement des tâches. "
                 "Votre demande est conservée : écrivez « continue » pour reprendre cette même mission."
-                if task_count == 0 and mission["status"] in {"queued", "running"}
+                if task_count == 0
                 else "La mission a été interrompue. Les résultats déjà enregistrés sont conservés et la reprise reste possible."
             )
         elif current == "waiting_approval":
