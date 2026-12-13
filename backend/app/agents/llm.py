@@ -58,6 +58,15 @@ class OpenAIJSONClient:
         calls_used = 0
         distinct_search_queries: set[str] = set()
         tool_evidence: list[dict[str, Any]] = []
+
+        def assistant_history_message(message: Any) -> dict[str, Any]:
+            history = message.model_dump(exclude_none=True)
+            # DeepSeek thinking mode requires reasoning_content on every subsequent turn.
+            reasoning_content = getattr(message, "reasoning_content", None)
+            if reasoning_content:
+                history["reasoning_content"] = reasoning_content
+            return history
+
         for _ in range(max_tool_calls + 3):
             def request():
                 return self._client.chat.completions.create(
@@ -90,7 +99,7 @@ class OpenAIJSONClient:
                 if not isinstance(data, dict):
                     raise ValueError("Réponse JSON inattendue du modèle après exécution MCP.")
                 if len(distinct_search_queries) < min_distinct_search_queries:
-                    messages.append(message.model_dump(exclude_none=True))
+                    messages.append(assistant_history_message(message))
                     messages.append({
                         "role": "user",
                         "content": (
