@@ -87,6 +87,20 @@ def test_quota_fingerprint_ignores_spoofed_forwarding_headers_and_user_agent(mon
     assert guest_routes._client_ip(second) == "127.0.0.1"
 
 
+def test_ipv6_privacy_addresses_in_same_64_share_quota_fingerprint():
+    def request_for(ip):
+        return Request({
+            "type": "http", "method": "POST", "scheme": "https",
+            "path": "/api/public/chat", "query_string": b"", "headers": [],
+            "client": (ip, 443), "server": ("test", 443),
+        })
+    first = request_for("2001:db8:abcd:12::1")
+    rotated = request_for("2001:db8:abcd:12::beef")
+    other_subnet = request_for("2001:db8:abcd:13::1")
+    assert guest_routes._visitor_hash(first, "s" * 64) == guest_routes._visitor_hash(rotated, "s" * 64)
+    assert guest_routes._visitor_hash(first, "s" * 64) != guest_routes._visitor_hash(other_subnet, "s" * 64)
+
+
 def test_guest_chat_enforces_five_message_daily_quota(monkeypatch):
     conn = setup(monkeypatch, row=None)
     with pytest.raises(HTTPException) as error:
