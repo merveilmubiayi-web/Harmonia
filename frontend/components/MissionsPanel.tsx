@@ -11,27 +11,37 @@ export function MissionsPanel({ orgId, onMissionArchived }: { orgId: string; onM
   const [detail, setDetail] = useState<MissionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [archiving, setArchiving] = useState(false);
+  const [resuming, setResuming] = useState(false);
 
   useEffect(() => {
-    api
-      .listMissions(orgId)
-      .then(setMissions)
-      .catch((err) => setError(err instanceof ApiError ? err.message : "Chargement impossible."));
-  }, [orgId]);
-
-  useEffect(() => {
-    if (!selectedId) {
-      setDetail(null);
-      return;
-    }
     let active = true;
-    setDetail(null);
-    api
-      .getMission(orgId, selectedId)
-      .then((d) => active && setDetail(d))
-      .catch((err) => active && setError(err instanceof ApiError ? err.message : "Chargement impossible."));
+    let refreshing = false;
+    const refresh = async () => {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const items = await api.listMissions(orgId);
+        if (!active) return;
+        setMissions(items);
+        if (selectedId && items.some((mission) => mission.id === selectedId)) {
+          const current = await api.getMission(orgId, selectedId);
+          if (active) setDetail(current);
+        } else if (selectedId) {
+          setDetail(null);
+        }
+        if (active) setError(null);
+      } catch (err) {
+        if (active) setError(err instanceof ApiError ? err.message : "Chargement impossible.");
+      } finally {
+        refreshing = false;
+      }
+    };
+    if (selectedId) setDetail(null);
+    void refresh();
+    const poll = window.setInterval(() => void refresh(), 8000);
     return () => {
       active = false;
+      window.clearInterval(poll);
     };
   }, [orgId, selectedId]);
 
@@ -48,6 +58,28 @@ export function MissionsPanel({ orgId, onMissionArchived }: { orgId: string; onM
       setError(err instanceof ApiError ? err.message : "Archivage impossible.");
     } finally {
       setArchiving(false);
+    }
+  }
+
+  async function resumeSelected() {
+    if (!selectedId || !detail || resuming) return;
+    const recoverable = detail.mission.status === "paused" || isStaleRunningMission(detail.mission);
+    if (!recoverable) return;
+    setResuming(true);
+    setError(null);
+    try {
+      const result = await api.resumeMission(orgId, selectedId);
+      setDetail({ mission: result.mission, tasks: result.tasks, pending_approvals: result.pending_approvals });
+      setMissions(await api.listMissions(orgId));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Reprise impossible.");
+      try {
+        setDetail(await api.getMission(orgId, selectedId));
+      } catch {
+        // Conserver le dernier état affiché.
+      }
+    } finally {
+      setResuming(false);
     }
   }
 
@@ -69,7 +101,12 @@ export function MissionsPanel({ orgId, onMissionArchived }: { orgId: string; onM
             <div>
               <h2 style={{ fontSize: 19 }}>{detail.mission.title}</h2>
               <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                <StatusBadge status={detail.mission.status} />
+                <StatusBadge status={detail.mission.status} stale={isStaleRunningMission(detail.mission)} />
+                {(detail.mission.status === "paused" || isStaleRunningMission(detail.mission)) && (
+                  <button type="button" className="btn btn-primary" disabled={resuming} onClick={resumeSelected} style={{ fontSize: 12, padding: "5px 9px" }}>
+                    {resuming ? "Récupération…" : isStaleRunningMission(detail.mission) ? "↻ Récupérer la mission" : "▶ Reprendre"}
+                  </button>
+                )}
                 {TERMINAL_OR_PAUSED.has(detail.mission.status) && (
                   <button type="button" className="btn btn-ghost" disabled={archiving} onClick={archiveSelected} style={{ fontSize: 12, padding: "5px 9px" }}>
                     {archiving ? "Archivage…" : "Archiver cette mission"}
@@ -152,7 +189,7 @@ export function MissionsPanel({ orgId, onMissionArchived }: { orgId: string; onM
           {missions.map((m) => (
             <button key={m.id} onClick={() => setSelectedId(m.id)} className="card" style={{ textAlign: "left" }}>
               <div style={{ fontSize: 13.5, fontWeight: 500, marginBottom: 4 }}>{m.title}</div>
-              <StatusBadge status={m.status} />
+              <StatusBadge status={m.status} stale={isStaleRunningMission(m)} />
             </button>
           ))}
         </div>
@@ -173,7 +210,13 @@ const STATUS_LABELS: Record<MissionStatus, { label: string; color: string }> = {
   paused: { label: "Interrompue — reprise possible", color: "var(--accent-strong)" },
 };
 
-function StatusBadge({ status }: { status: MissionStatus }) {
+function isStaleRunningMission(mission: Mission): boolean {
+  const updatedAt = Date.parse(mission.updated_at);
+  return mission.status === "running" && Number.isFinite(updatedAt) && Date.now() - updatedAt > 5 * 60 * 1000;
+}
+
+function StatusBadge({ status, stale = false }: { status: MissionStatus; stale?: boolean }) {
   const info = STATUS_LABELS[status] || { label: status, color: "var(--text-muted)" };
-  return <span style={{ fontSize: 12, color: info.color, fontWeight: 500 }}>{info.label}</span>;
+  const label = stale ? "Bloquée — récupération possible" : info.label;
+  return <span style={{ fontSize: 12, color: stale ? "var(--danger)" : info.color, fontWeight: 500 }}>{label}</span>;
 }
