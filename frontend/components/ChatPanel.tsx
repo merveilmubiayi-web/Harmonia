@@ -666,7 +666,8 @@ function MissionCard({
                   t.status === "running" ? "Travaille…" :
                   t.status === "waiting_approval" ? "Validation requise" :
                   t.status === "completed" ? "Terminé" :
-                  t.status === "failed" ? "Échec" : "Annulé"}
+                  t.status === "failed" ? "Échec" :
+                  t.status === "paused" ? "Interrompu" : "Annulé"}
               </span>
             </div>
             <div className="progress-track">
