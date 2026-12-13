@@ -11,13 +11,13 @@ from psycopg import Connection
 from app.audit import record_event
 
 AGENT_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
-RESERVED_AGENT_KEYS = frozenset({"recruiter", "research", "business", "analyst", "support", "writer", "coder", "code_auditor", "legal_advisor", "security_auditor", "auditor"})
+RESERVED_AGENT_KEYS = frozenset({"recruiter", "research", "deepseek_reasoner", "business", "analyst", "support", "writer", "coder", "code_auditor", "legal_advisor", "security_auditor", "auditor"})
 MCP_SERVER_KEYS = frozenset({
     "stripe", "flutterwave", "paystack", "llamaparse",
     "tavily", "firecrawl", "apollo", "hunter", "hubspot", "resend",
     "serper", "fal", "linkedin", "ayrshare",
     "linear", "jira", "slack", "postgres_readonly", "e2b",
-    "google_drive", "gmail", "google_calendar", "github",
+    "google_drive", "gmail", "google_calendar", "github", "exa",
 })
 SENSITIVE_MCP_SERVERS = frozenset({"stripe", "flutterwave", "paystack", "resend", "gmail", "google_calendar", "hubspot", "linkedin", "ayrshare"})
 

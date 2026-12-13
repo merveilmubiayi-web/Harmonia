@@ -29,6 +29,7 @@ MCP_SERVER_CATALOG: dict[str, dict[str, str]] = {
     "llamaparse": {"category": "documents", "risk": "medium", "access": "organization"},
     "tavily": {"category": "research", "risk": "low", "access": "organization"},
     "firecrawl": {"category": "research", "risk": "medium", "access": "organization"},
+    "exa": {"category": "research", "risk": "low", "access": "deployment"},
     "apollo": {"category": "sales", "risk": "high", "access": "organization"},
     "hunter": {"category": "sales", "risk": "medium", "access": "organization"},
     "hubspot": {"category": "crm", "risk": "high", "access": "organization"},
@@ -77,6 +78,7 @@ def catalog_snapshot() -> list[dict[str, Any]]:
         tenant_oauth_bridge = key in MCP_OAUTH_CLIENT_FIELDS
         tenant_api_key_bridge = key in MCP_API_KEY_PROVIDERS
         tenant_bridge = tenant_oauth_bridge or tenant_api_key_bridge
+        deployment_ready = key == "exa" and bool(getattr(settings, "exa_api_key", None))
         remote_ready = key in remote_configured
         if remote_ready:
             readiness = "remote_endpoint_configured"
@@ -86,18 +88,21 @@ def catalog_snapshot() -> list[dict[str, Any]]:
             readiness = "oauth_application_setup_required"
         elif tenant_api_key_bridge:
             readiness = "tenant_api_key_ready"
+        elif deployment_ready:
+            readiness = "deployment_api_key_ready"
         else:
             readiness = "adapter_pending"
         available_tools = (
-            ["linkedin_profile"] if key == "linkedin"
+            ["exa_search", "fetch_url", "exa_find_similar"] if key == "exa"
+            else ["linkedin_profile"] if key == "linkedin"
             else ["ayrshare_profile"] if key == "ayrshare"
             else [f"{key}_search"] if tenant_bridge else []
         )
         items.append({
             "key": key,
             **MCP_SERVER_CATALOG[key],
-            "configured": remote_ready or oauth_configured or tenant_api_key_bridge,
-            "runtime_available": remote_ready or oauth_configured or tenant_api_key_bridge,
+            "configured": remote_ready or oauth_configured or tenant_api_key_bridge or deployment_ready,
+            "runtime_available": remote_ready or oauth_configured or tenant_api_key_bridge or deployment_ready,
             "tenant_oauth_bridge": tenant_oauth_bridge,
             "tenant_api_key_bridge": tenant_api_key_bridge,
             "tenant_connection_required": tenant_bridge,
@@ -174,15 +179,21 @@ async def open_mcp_tools(
     if not tool_allowlist:
         yield []
         return
-    if any(not any(name.startswith(f"{server}_") for server in declared_servers) for name in tool_allowlist):
+    if any(
+        not any(name.startswith(f"{server}_") for server in declared_servers)
+        and not ("exa" in declared_servers and name == "fetch_url")
+        for name in tool_allowlist
+    ):
         raise MCPConfigurationError("La liste d'outils contient un outil qui ne correspond pas aux serveurs autorisés.")
     requested = {
         server for server in declared_servers
         if any(name.startswith(f"{server}_") for name in tool_allowlist)
+        or (server == "exa" and "fetch_url" in tool_allowlist)
     }
     from app.agents.mcp_connectors import MCP_TENANT_PROVIDERS
+    deployment_requested = requested & {"exa"}
     local_requested = requested & set(MCP_TENANT_PROVIDERS) if connector_actor and organization_id else set()
-    remote_requested = requested - local_requested
+    remote_requested = requested - local_requested - deployment_requested
     catalog = configured_mcp_servers()
     missing = remote_requested - set(catalog)
     if missing:
@@ -204,6 +215,11 @@ async def open_mcp_tools(
             if server is not None:
                 adapter = await stack.enter_async_context(MCPAdapter(server))
                 discovered.extend(await adapter.list_tools())
+        if deployment_requested:
+            from app.agents.mcp_connectors import build_exa_mcp_server
+            exa_server = build_exa_mcp_server()
+            exa_adapter = await stack.enter_async_context(MCPAdapter(exa_server))
+            discovered.extend(await exa_adapter.list_tools())
         if remote_requested:
             config = {"mcpServers": {key: catalog[key] for key in sorted(remote_requested)}}
             adapter = await stack.enter_async_context(MCPAdapter(config))

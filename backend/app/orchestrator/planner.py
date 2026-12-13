@@ -19,6 +19,7 @@ Tu es ATLAS, orchestrateur d'une équipe de spécialistes. Sélectionne uniqueme
 Agents :
 - recruiter : recrutement spécialisé, analyse du profil et évaluation des offres d’emploi/stage/freelance
 - research : recherche Web généraliste et connecteurs autorisés
+- deepseek_reasoner : recherche approfondie multi-requêtes, lecture et recoupement des sources via Exa
 - business : stratégie commerciale, propositions et prospection
 - analyst : analyse de données, documents et rapports
 - support : rédaction de réponses clients
@@ -29,7 +30,7 @@ Agents :
 Actions : read, draft, send_outreach, publish, delete_data, payment, external_write.
 N'ajoute pas auditor : le contrôle général est ajouté automatiquement par le serveur.
 Pour toute demande de création, de développement ou d'audit d'un dépôt logiciel, sélectionne coder puis code_auditor ; ajoute security_auditor si authentification, données, API ou sécurité sont concernées.
-Pour une analyse d'entreprise ou de marque, sélectionne research puis analyst. N'utilise marketing que si la demande porte explicitement sur marketing, SEO, marque, positionnement, campagne ou communication.
+Pour une recherche explicitement approfondie, multi-angles ou demandant un recoupement poussé des sources, sélectionne deepseek_reasoner seul pour la recherche Web ; ne lui ajoute pas research en doublon. Pour une recherche Web ordinaire, conserve research.\nPour une analyse d'entreprise ou de marque, sélectionne research puis analyst. N'utilise marketing que si la demande porte explicitement sur marketing, SEO, marque, positionnement, campagne ou communication.
 Pour une demande de rédaction, de contenu, de lettre, de rapport ou de proposition, sélectionne writer.\nPour une demande juridique, sélectionne legal_advisor et research si des textes actuels sont nécessaires.
 Pour une demande de recherche d'emploi/freelance, sélectionne recruiter ; ajoute analyst pour une comparaison approfondie. Ne route jamais une recherche d'emploi vers coder.
 Réponds uniquement en JSON : {"tasks":[{"agent_key":"...","title":"...","instruction":"...","action":"read"}]}.
@@ -53,6 +54,7 @@ SENSITIVE_KEYWORDS: dict[str, str] = {
 
 KEYWORD_AGENTS: list[tuple[str, tuple[str, ...]]] = [
     ("recruiter", ("emploi", "job", "poste", "recrut", "offre", "candidature", "stage", "freelance", "opportunit", "carrière", "carriere")),
+    ("deepseek_reasoner", ("recherche approfondie", "recherche poussée", "deep research", "rapport documenté", "recoupement approfondi")),
     ("research", ("recherch", "veille", "concurren", "marché", "actualit", "source", "linkedin", "upwork", "fiverr")),
     ("analyst", ("analys", "rapport", "chiffre", "donnée", "kpi", "bilan", "statistique", "compar", "classement")),
     ("support", ("réclamation", "plainte", "ticket", "assistance", "support", "répondre au client")),
@@ -67,6 +69,7 @@ KEYWORD_AGENTS: list[tuple[str, tuple[str, ...]]] = [
 TASK_TITLES = {
     "recruiter": "Analyse du profil et recherche d’offres compatibles",
     "research": "Recherche et vérification des sources",
+    "deepseek_reasoner": "Recherche approfondie et recoupement des sources",
     "business": "Stratégie et brouillons commerciaux",
     "analyst": "Analyse et rapport",
     "support": "Rédaction de réponse client",
@@ -102,6 +105,8 @@ def keyword_plan(message: str) -> list[PlannedTask]:
     # avec Recherche, sauf si une autre tâche métier est explicitement nécessaire.
     if "recruiter" in selected and "research" in selected:
         selected.remove("research")
+    if "deepseek_reasoner" in selected and "research" in selected:
+        selected.remove("research")
     if "coder" in selected and "code_auditor" not in selected:
         selected.append("code_auditor")
     sensitive = _sensitive_action(message)
@@ -121,6 +126,8 @@ def _clean(tasks: list[PlannedTask], message: str, allowed_agent_keys: set[str] 
     cleaned = [t for t in tasks if t.agent_key in allowed and t.agent_key != "auditor"][:MAX_WORK_TASKS]
     if not cleaned:
         return []
+    if any(task.agent_key == "deepseek_reasoner" for task in cleaned):
+        cleaned = [task for task in cleaned if task.agent_key != "research"]
     if any(task.agent_key == "coder" for task in cleaned) and not any(task.agent_key == "code_auditor" for task in cleaned):
         reviewer = PlannedTask(agent_key="code_auditor", title=TASK_TITLES["code_auditor"], instruction="Effectue une revue indépendante du code produit ou fourni. Signale les défauts confirmés et les tests manquants.", action="read")
         if len(cleaned) < MAX_WORK_TASKS:

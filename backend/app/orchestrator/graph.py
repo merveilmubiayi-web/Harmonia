@@ -192,7 +192,31 @@ def _call_agent(
 ) -> tuple[AgentOutput | None, dict | None]:
     try:
         with traced_span("agent.run", **{"agent": agent_key, "operation": "agent"}):
-            if agent_key in AGENT_SPECS:
+            if agent_key == "deepseek_reasoner":
+                from app.agents.llm import get_deepseek_llm
+                spec = AGENT_SPECS[agent_key]
+                config = {
+                    "agent_key": agent_key,
+                    "name": spec.label,
+                    "system_prompt": spec.role_prompt,
+                    "allowed_mcp_servers": ["exa"],
+                    "requires_human_approval": False,
+                    "is_active": True,
+                    "execution_mode": "react",
+                    "config": {
+                        "allow_mcp_data_egress": True,
+                        "allowed_mcp_tools": ["exa_search", "fetch_url", "exa_find_similar"],
+                    },
+                }
+                output = SpecialistAgentFactory(get_deepseek_llm(get_settings())).run(
+                    config,
+                    instruction=instruction,
+                    previous_results=previous,
+                    original_request=original_request,
+                    connector_actor=getattr(ctx, "actor", None),
+                    organization_id=getattr(ctx, "organization_id", None),
+                )
+            elif agent_key in AGENT_SPECS:
                 output = run_agent(agent_key, instruction, previous, ctx.llm, original_request)
             else:
                 config = agent_registry_service.get_agent(ctx.conn, ctx.organization_id, agent_key, active_only=True)
@@ -701,11 +725,15 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
             instruction, web_sources = _exa_research(ctx, mission_id, task, instruction, original_objective)
         # Les connecteurs fournissent uniquement des éléments en lecture ; les jetons
         # restent dans le hub serveur et les contenus externes sont traités comme données.
-        with traced_span("connector.search_available_sources", **{"mission.id": str(mission_id), "task.id": str(task["id"]), "operation": "connector"}):
-            connector_sources = connector_service.search_available_sources(
-                ctx.conn, ctx.actor, ctx.organization_id, original_objective[:300],
-                agent_key=task["agent_key"],
-            )
+        if task["agent_key"] == "deepseek_reasoner":
+            # This specialist receives only Exa results; never forward tenant connector data.
+            connector_sources = []
+        else:
+            with traced_span("connector.search_available_sources", **{"mission.id": str(mission_id), "task.id": str(task["id"]), "operation": "connector"}):
+                connector_sources = connector_service.search_available_sources(
+                    ctx.conn, ctx.actor, ctx.organization_id, original_objective[:300],
+                    agent_key=task["agent_key"],
+                )
         trusted_source_urls = _trusted_source_urls(previous, web_sources, connector_sources)
         if connector_sources:
             _activity(
@@ -756,7 +784,7 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
                     logger.error("Échec de génération Codeur (category=%s, exception=%s)", error["category"], type(exc).__name__)
             else:
                 output, error = _call_agent(ctx, task["agent_key"], instruction, previous, original_objective)
-        if output is not None:
+        if output is not None and task["agent_key"] != "deepseek_reasoner":
             output, rejected_sources = _restrict_agent_sources(output, trusted_source_urls)
             if rejected_sources:
                 _activity(ctx, mission_id, task, f"{rejected_sources} citation(s) ou offre(s) avec URL non vérifiée ont été écartées du résultat.", "untrusted_sources_rejected")
@@ -789,7 +817,7 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
                 persisted_output["code_bundle"] = code_bundle
             # Conserver les références sources brutes réellement consultées ; la synthèse
             # finale pourra les afficher même si le modèle oublie de les citer dans son texte.
-            persisted_output["evidence_sources"] = [*web_sources, *connector_sources]
+            persisted_output["evidence_sources"] = [*web_sources, *connector_sources, *output.source_details]
             _set_task(ctx, mission_id, task, "completed", persisted_output)
             if task["agent_key"] in {"research", "recruiter"} and output.opportunities:
                 saved = opportunity_service.save_research_results(
