@@ -792,10 +792,11 @@ def receive_claude_codeur_report(
 @router.api_route("/internal/claude-codeur/anthropic/{path:path}", methods=["GET", "POST"])
 async def proxy_claude_codeur_anthropic(
     path: str, request: Request, authorization: str | None = Header(default=None),
+    conn=Depends(get_conn),
 ):
     body = await request.body()
     return await claude_codeur_service.proxy_anthropic_request(
-        path=path, authorization=authorization, body=body,
+        conn=conn, path=path, authorization=authorization, body=body,
         headers={key.lower(): value for key, value in request.headers.items()},
     )
 
