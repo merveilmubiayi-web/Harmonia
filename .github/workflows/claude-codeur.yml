@@ -359,14 +359,18 @@ jobs:
               changed = []
           files = []
           total = 0
+          overflow = len(changed) > 20
           for name in changed[:20]:
               path = Path(name)
               if not path.is_file():
                   continue
               content = path.read_text(encoding="utf-8", errors="replace")
-              total += len(content.encode("utf-8"))
-              if total > 600_000 or len(content.encode("utf-8")) > 200_000:
-                  raise SystemExit("Rapport de fichiers supérieur à la limite autorisée.")
+              size = len(content.encode("utf-8"))
+              total += size
+              if size > 200_000 or total > 600_000:
+                  overflow = True
+                  files = []
+                  break
               files.append({"path": name, "content": content, "summary": ""})
           try:
               output = json.loads(Path("/tmp/claude-codeur-output.json").read_text())
@@ -380,7 +384,10 @@ jobs:
               "Tests backend": os.getenv("BACKEND_OUTCOME") or "skipped",
           }
           tests = [f"{name}: {state}" for name, state in outcomes.items()]
-          success = all(value == "success" for value in outcomes.values()) and bool(os.getenv("PR_URL"))
+          success = all(value == "success" for value in outcomes.values()) and bool(os.getenv("PR_URL")) and not overflow
+          blockers = [] if success else ["Une étape de Claude Codeur, de validation ou de création de PR a échoué. Consultez le journal GitHub Actions."]
+          if overflow:
+              blockers.append("Les fichiers modifiés dépassent les limites de rapport autorisées; aucune fusion automatique n'est effectuée.")
           report = {
               "run_id": os.environ["RUN_ID"],
               "nonce": os.environ["RUN_NONCE"],
@@ -388,7 +395,7 @@ jobs:
               "summary": summary or ("Implémentation et tests terminés." if success else "Le runner Claude Codeur n'a pas terminé toutes les validations."),
               "files": files,
               "tests_run": tests,
-              "blockers": [] if success else ["Une étape de Claude Codeur, de validation ou de création de PR a échoué. Consultez le journal GitHub Actions."],
+              "blockers": blockers,
               "next_steps": ["Examiner la pull request et ses changements avant toute fusion."] if success else ["Consulter les journaux du workflow et corriger le blocage avant une nouvelle exécution."],
               "pull_request_url": os.getenv("PR_URL") or "",
           }
