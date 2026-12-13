@@ -250,11 +250,11 @@ def _is_repository_analysis_request(message: str) -> bool:
 def _is_repository_change_request(message: str) -> bool:
     normalized = _normalize_intent_text(message)
     has_repository = bool(re.search(
-        r"\\b(?:github|depot|repository|repo|codebase|branche|pull request)\\b",
+        r"\b(?:github|depot|repository|repo|codebase|branche|pull request)\\b",
         normalized,
-    )) or bool(re.search(r"\\b[a-z0-9_.-]+/[a-z0-9_.-]+\\b", normalized))
+    )) or bool(re.search(r"\b[a-z0-9_.-]+/[a-z0-9_.-]+\\b", normalized))
     has_write_intent = bool(re.search(
-        r"\\b(?:modifie|modifier|corrige|corriger|ajoute|ajouter|supprime|supprimer|"
+        r"\b(?:modifie|modifier|corrige|corriger|ajoute|ajouter|supprime|supprimer|"
         r"refactorise|refactoriser|implemente|implementer|change|changer|update|fix|"
         r"commit|pousse|pousser|ouvre|ouvrir)\\b",
         normalized,
