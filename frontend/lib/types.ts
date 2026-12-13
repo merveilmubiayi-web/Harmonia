@@ -518,6 +518,8 @@ export interface WorkspaceCodeDraft {
   validation_run_id?: number | null;
   validation_summary?: string | null;
   committed_sha?: string | null;
+  work_branch?: string | null;
+  pull_request_url?: string | null;
   created_at: string;
   updated_at: string;
 }
