@@ -1056,7 +1056,7 @@ def _github_agent_repository_context(
         ("migrations", migration_paths[:2]),
         ("CI", workflow_paths[:2]),
         ("frontend", [p for p in (
-            "frontend/package.json", "frontend/src/app/page.tsx",
+            "frontend/package.json", "frontend/src/app/page.tsx", "src/app/page.tsx", "app/page.tsx",
             "frontend/app/page.tsx", "frontend/src/app/layout.tsx", "frontend/app/layout.tsx",
         ) if p in path_set][:2]),
     ]
