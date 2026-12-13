@@ -138,3 +138,45 @@ def generate_code_project(
     if last_error is not None:
         raise last_error
     raise RuntimeError("La génération du projet n'a produit aucun résultat.")
+
+
+def render_code_deliverables(tasks: list[dict[str, Any]]) -> str:
+    """Render validated Codeur files directly in ATLAS's final chat message."""
+    sections: list[str] = []
+    total_bytes = 0
+    rendered_files = 0
+    language_by_suffix = {
+        ".html": "html", ".css": "css", ".js": "javascript", ".jsx": "jsx",
+        ".ts": "typescript", ".tsx": "tsx", ".py": "python", ".json": "json",
+        ".md": "markdown", ".sql": "sql", ".yml": "yaml", ".yaml": "yaml",
+        ".sh": "bash", ".xml": "xml", ".svg": "xml", ".toml": "toml",
+        ".php": "php", ".java": "java", ".go": "go", ".rs": "rust",
+    }
+    for task in tasks:
+        output = task.get("output") or {}
+        bundle = output.get("code_bundle") if isinstance(output, dict) else None
+        files = bundle.get("files") if isinstance(bundle, dict) else None
+        if not isinstance(files, list):
+            continue
+        project_name = str(bundle.get("project_name") or "Projet généré")[:120]
+        file_sections: list[str] = []
+        for item in files[:20]:
+            if not isinstance(item, dict):
+                continue
+            path, content = item.get("path"), item.get("content")
+            if not isinstance(path, str) or not isinstance(content, str) or not content:
+                continue
+            encoded_size = len(content.encode("utf-8"))
+            if rendered_files >= 20 or total_bytes + encoded_size > 600_000:
+                break
+            suffix = "." + path.rsplit(".", 1)[-1].lower() if "." in path else ""
+            language = language_by_suffix.get(suffix, "")
+            longest_ticks = max((len(match.group(0)) for match in re.finditer(r"`+", content)), default=2)
+            fence = "`" * max(3, longest_ticks + 1)
+            file_sections.append(f"### `{path}`\n\n{fence}{language}\n{content}\n{fence}")
+            total_bytes += encoded_size
+            rendered_files += 1
+        if file_sections:
+            summary = str(bundle.get("summary") or "")[:1000]
+            sections.append(f"## Fichiers du projet — {project_name}\n\n" + (summary + "\n\n" if summary else "") + "\n\n".join(file_sections))
+    return ("\n\n" + "\n\n".join(sections)) if sections else ""
