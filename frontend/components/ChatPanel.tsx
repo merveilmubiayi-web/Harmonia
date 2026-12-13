@@ -36,6 +36,13 @@ const STATUS_LABELS: Record<MissionStatus, string> = {
   paused: "Interrompue — reprise possible",
 };
 
+const MISSION_STALE_AFTER_MS = 5 * 60 * 1000;
+
+function isStaleRunningMission(mission: Mission): boolean {
+  const updatedAt = Date.parse(mission.updated_at);
+  return mission.status === "running" && Number.isFinite(updatedAt) && Date.now() - updatedAt > MISSION_STALE_AFTER_MS;
+}
+
 const TASK_PROGRESS: Record<Task["status"], number> = {
   queued: 6,
   running: 50,
@@ -307,7 +314,9 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
   }
 
   async function resumeCurrentMission() {
-    if (resumingMission || !missionView || missionView.mission.status !== "paused") return;
+    if (resumingMission || !missionView) return;
+    const canResume = missionView.mission.status === "paused" || isStaleRunningMission(missionView.mission);
+    if (!canResume) return;
     setResumingMission(true);
     setError(null);
     try {
@@ -665,9 +674,9 @@ function MissionCard({
       <div style={{ fontWeight: 600, fontSize: 14.5, marginBottom: 2 }}>{view.mission.title}</div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 14 }}>
         <div style={{ fontSize: 12, color: "var(--accent-strong)" }}>
-          {STATUS_LABELS[view.mission.status]}
+          {isStaleRunningMission(view.mission) ? "Bloquée — récupération possible" : STATUS_LABELS[view.mission.status]}
         </div>
-        {["running", "queued", "waiting_approval"].includes(view.mission.status) && (
+        {["running", "queued", "waiting_approval"].includes(view.mission.status) && !isStaleRunningMission(view.mission) && (
           <button
             type="button"
             className="btn"
@@ -678,7 +687,7 @@ function MissionCard({
             {cancellingMission ? "Arrêt demandé…" : "■ Interrompre"}
           </button>
         )}
-        {view.mission.status === "paused" && (
+        {(view.mission.status === "paused" || isStaleRunningMission(view.mission)) && (
           <button
             type="button"
             className="btn btn-primary"
@@ -686,7 +695,7 @@ function MissionCard({
             disabled={resumingMission || stopping}
             style={{ fontSize: 12, padding: "7px 11px" }}
           >
-            {stopping ? "Arrêt en cours…" : resumingMission ? "Reprise…" : "▶ Reprendre"}
+            {stopping ? "Arrêt en cours…" : resumingMission ? "Récupération…" : isStaleRunningMission(view.mission) ? "↻ Récupérer" : "▶ Reprendre"}
           </button>
         )}
       </div>
