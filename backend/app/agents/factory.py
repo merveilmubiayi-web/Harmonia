@@ -156,9 +156,11 @@ class SpecialistAgentFactory:
             evidence = payload.pop("_tool_evidence", [])
             verified: dict[str, dict[str, Any]] = {}
             for event in evidence if isinstance(evidence, list) else []:
-                if not isinstance(event, dict) or event.get("tool") not in {"exa_search", "exa_find_similar"}:
+                if not isinstance(event, dict) or event.get("tool") not in {"exa_search", "exa_find_similar", "fetch_url"}:
                     continue
                 result = event.get("result") or {}
+                if event.get("tool") == "fetch_url" and isinstance(result, dict) and isinstance(result.get("url"), str):
+                    verified[result["url"]] = {"title": result.get("title") or result["url"]}
                 for item in result.get("results", []) if isinstance(result, dict) else []:
                     if isinstance(item, dict) and isinstance(item.get("url"), str):
                         verified[item["url"]] = item
