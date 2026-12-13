@@ -210,15 +210,37 @@ def start_run(
     }
 
 
-def issue_runtime_session(conn: Connection, oidc_token: str, run_id: UUID, nonce: str) -> dict:
+def issue_runtime_session(
+    conn: Connection,
+    oidc_token: str,
+    run_id: UUID,
+    nonce: str,
+    *,
+    target_owner: str,
+    target_repo: str,
+    base_branch: str,
+    base_sha: str,
+    work_branch: str,
+    objective: str,
+) -> dict:
     claims = _verify_workflow_token(oidc_token)
     row = conn.execute(
-        """select id,organization_id,created_by,repository_owner,repository_name,work_branch,nonce_hash,status,expires_at
+        """select id,organization_id,created_by,repository_owner,repository_name,
+                  base_branch,base_sha,work_branch,objective,nonce_hash,status,expires_at
            from public.claude_codeur_runs where id=%s for update""",
         (run_id,),
     ).fetchone()
     if row is None or not hmac.compare_digest(row["nonce_hash"], _nonce_hash(nonce)):
         raise HTTPException(status_code=404, detail="Session Claude Codeur introuvable.")
+    if (
+        row["repository_owner"] != target_owner
+        or row["repository_name"] != target_repo
+        or row["base_branch"] != base_branch
+        or row["base_sha"] != base_sha
+        or row["work_branch"] != work_branch
+        or row["objective"] != objective
+    ):
+        raise HTTPException(status_code=403, detail="Les paramètres du runner ne correspondent pas à la mission enregistrée.")
     if row["status"] not in {"queued", "running"} or row["expires_at"] <= datetime.now(timezone.utc):
         raise HTTPException(status_code=410, detail="Cette mission Claude Codeur a expiré ou est déjà terminée.")
     github_run_id = int(claims["run_id"])
