@@ -196,7 +196,7 @@ def build_tenant_mcp_server(
 
 def build_exa_mcp_server() -> Any:
     """Build a deployment-owned Exa MCP server; tools are strictly read-only."""
-    from datetime import date
+    from datetime import date, timedelta
     from ipaddress import ip_address
     from urllib.parse import urlsplit
 
@@ -275,6 +275,7 @@ def build_exa_mcp_server() -> Any:
         include_domains: list[str] | None = None,
         exclude_domains: list[str] | None = None,
         start_published_date: str | None = None,
+        freshness_days: int | None = 90,
     ) -> str:
         if not query or len(query.strip()) < 4:
             raise ValueError("Search query is too short.")
@@ -299,6 +300,9 @@ def build_exa_mcp_server() -> Any:
         if start_published_date:
             date.fromisoformat(start_published_date[:10])
             payload["startPublishedDate"] = start_published_date
+        elif freshness_days is not None:
+            freshness = max(1, min(int(freshness_days), 3650))
+            payload["startPublishedDate"] = (date.today() - timedelta(days=freshness)).isoformat()
         return json.dumps(normalize_results(request("search", payload)), ensure_ascii=False)
 
     @server.tool(
