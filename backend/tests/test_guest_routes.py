@@ -71,6 +71,22 @@ def test_guest_chat_rejects_invalid_turnstile_before_quota_write(monkeypatch):
     assert conn.cursor_instance.query is None
 
 
+def test_quota_fingerprint_ignores_spoofed_forwarding_headers_and_user_agent(monkeypatch):
+    first = make_request()
+    second = Request({
+        "type": "http", "method": "POST", "scheme": "https",
+        "path": "/api/public/chat", "query_string": b"",
+        "headers": [
+            (b"user-agent", b"rotated-agent"),
+            (b"x-forwarded-for", b"198.51.100.99"),
+            (b"cf-connecting-ip", b"198.51.100.88"),
+        ],
+        "client": ("127.0.0.1", 9999), "server": ("test", 443),
+    })
+    assert guest_routes._visitor_hash(first, "s" * 64) == guest_routes._visitor_hash(second, "s" * 64)
+    assert guest_routes._client_ip(second) == "127.0.0.1"
+
+
 def test_guest_chat_enforces_five_message_daily_quota(monkeypatch):
     conn = setup(monkeypatch, row=None)
     with pytest.raises(HTTPException) as error:
