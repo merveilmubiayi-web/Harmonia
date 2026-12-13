@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import Depends
 from openai import APIConnectionError, OpenAI
 
-from app.agents.base import LLMClient
+from app.agents.base import LLMClient, LLMNotConfiguredError
 from app.reliability.retry import retry_transient
 from app.reliability.breakers import call_with_breaker
 from app.config import Settings, get_settings
