@@ -371,14 +371,32 @@ def _validate_report_files(files: Any) -> list[dict]:
     if not isinstance(files, list) or len(files) > MAX_REPORT_FILES:
         raise HTTPException(status_code=422, detail="Inventaire de fichiers Claude Codeur invalide.")
     normalized = []
+    seen_paths = set()
     total = 0
+    protected_names = {
+        "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
+        "pyproject.toml", "requirements.txt", "requirements.lock.txt",
+        "pipfile", "pipfile.lock", "uv.lock", "poetry.lock", ".npmrc", ".pypirc",
+    }
     for item in files:
         if not isinstance(item, dict):
             raise HTTPException(status_code=422, detail="Fichier de rapport invalide.")
         path = str(item.get("path") or "")
         connectors._validate_workspace_path(path)
-        if path.startswith(".github/workflows/"):
-            raise HTTPException(status_code=403, detail="Claude Codeur ne peut pas modifier les workflows CI/CD.")
+        normalized_path = path.replace("\\", "/").strip("/")
+        lower_path = normalized_path.casefold()
+        name = lower_path.rsplit("/", 1)[-1]
+        if (
+            lower_path.startswith(".github/workflows/")
+            or lower_path.startswith("supabase/migrations/")
+            or name in protected_names
+            or name.startswith(".env")
+            or name.endswith((".pem", ".key", ".p12", ".pfx", ".secret", ".token"))
+        ):
+            raise HTTPException(status_code=403, detail="Claude Codeur ne peut pas modifier les fichiers protégés.")
+        if normalized_path in seen_paths:
+            raise HTTPException(status_code=422, detail="Un fichier apparaît plusieurs fois dans le rapport.")
+        seen_paths.add(normalized_path)
         content = item.get("content")
         if not isinstance(content, str) or len(content.encode("utf-8")) > 200_000:
             raise HTTPException(status_code=413, detail="Un fichier généré dépasse la limite autorisée.")
