@@ -51,7 +51,7 @@ def test_exa_server_exposes_only_three_read_only_tools(monkeypatch):
     server = mcp_connectors.build_exa_mcp_server()
 
     assert server is fake
-    assert set(server.tools) == {"exa_search", "exa_fetch_url", "exa_find_similar"}
+    assert set(server.tools) == {"exa_search", "fetch_url", "exa_find_similar"}
     assert all(item["annotations"] == {"readOnlyHint": True, "destructiveHint": False} for item in server.tools.values())
 
 
@@ -113,11 +113,11 @@ def test_exa_fetch_rejects_private_and_non_http_urls_before_request(monkeypatch)
     server = mcp_connectors.build_exa_mcp_server()
 
     with pytest.raises(ValueError):
-        server.tools["exa_fetch_url"]["fn"]("http://127.0.0.1/admin")
+        server.tools["fetch_url"]["fn"]("http://127.0.0.1/admin")
     with pytest.raises(ValueError):
-        server.tools["exa_fetch_url"]["fn"]("file:///etc/passwd")
+        server.tools["fetch_url"]["fn"]("file:///etc/passwd")
     with pytest.raises(ValueError):
-        server.tools["exa_fetch_url"]["fn"]("https://user:password@example.org/private")
+        server.tools["fetch_url"]["fn"]("https://user:password@example.org/private")
 
 
 def test_exa_fetch_uses_contents_endpoint_and_bounds_page_text(monkeypatch):
@@ -140,7 +140,7 @@ def test_exa_fetch_uses_contents_endpoint_and_bounds_page_text(monkeypatch):
 
     monkeypatch.setattr(httpx, "post", fake_post)
     server = mcp_connectors.build_exa_mcp_server()
-    raw = server.tools["exa_fetch_url"]["fn"]("https://example.org/page", max_chars=90000)
+    raw = server.tools["fetch_url"]["fn"]("https://example.org/page", max_chars=90000)
     data = json.loads(raw)
 
     assert calls["url"] == "https://api.exa.ai/contents"
