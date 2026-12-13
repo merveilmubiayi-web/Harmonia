@@ -306,5 +306,5 @@ def test_github_repository_audit_marks_truncated_tree_as_incomplete(monkeypatch)
 
     assert "tree_truncated=True" in excerpt
     assert "GitHub a tronqué l'arborescence récursive" in excerpt
-    assert "aucune conclusion d'absence de fichier" in excerpt
+    assert "Aucune conclusion d’absence de fichier" in excerpt
     assert "Fichiers lus: aucun" in excerpt
