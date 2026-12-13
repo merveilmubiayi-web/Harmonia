@@ -125,6 +125,11 @@ class OpenAIJSONClient:
                     if include_tool_evidence and call.function.name.startswith("exa_"):
                         try:
                             parsed_result = json.loads(content)
+                            if isinstance(parsed_result, str):
+                                try:
+                                    parsed_result = json.loads(parsed_result)
+                                except (TypeError, ValueError):
+                                    pass
                         except (TypeError, ValueError):
                             parsed_result = {"raw": content[:4000]}
                         tool_evidence.append({"tool": call.function.name, "arguments": arguments, "result": parsed_result})
