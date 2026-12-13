@@ -118,7 +118,9 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
               <img src="/brand/harmonia-mark.webp" alt="" width="48" height="48" style={{ objectFit: "contain", marginBottom: 14 }} />
               <h1 style={{ fontSize: 25, margin: "0 0 10px" }}>Bonjour, je suis Atlas.</h1>
               <p style={{ color: "var(--text-muted)", lineHeight: 1.7 }}>Posez-moi vos questions et découvrez Harmonia. Les missions et les analyses de CV sont accessibles après connexion.</p>
-              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 9, marginTop: 18 }}>\n                <button type="button" className="btn" onClick={() => requireSignIn("La création de mission")}>＋ Créer une mission</button>\n                <button type="button" className="btn" onClick={() => requireSignIn("L’analyse de CV")}>Analyser un CV</button>
+              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 9, marginTop: 18 }}>
+                <button type="button" className="btn" onClick={() => requireSignIn("La création de mission")}>＋ Créer une mission</button>
+                <button type="button" className="btn" onClick={() => requireSignIn("L’analyse de CV")}>Analyser un CV</button>
               </div>
             </div>}
             {messages.map((item, index) => <div key={index} style={{ alignSelf: item.role === "user" ? "flex-end" : "stretch", maxWidth: item.role === "user" ? "86%" : "100%", padding: item.role === "user" ? "12px 15px" : "12px 0", borderRadius: 14, background: item.role === "user" ? "var(--bg-raised)" : "transparent", border: item.role === "user" ? "1px solid var(--border)" : "0", lineHeight: 1.7, whiteSpace: "pre-wrap" }}>
