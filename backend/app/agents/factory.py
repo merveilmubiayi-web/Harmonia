@@ -106,7 +106,7 @@ class SpecialistAgentFactory:
             if not isinstance(domains_deny, list):
                 domains_deny = []
             output_format = contract.get("output_format", "synthese_avec_sources")
-            if output_format not in {"synthese_avec_sources", "liste_brute", "rapport_structure"}:
+            if not isinstance(output_format, str) or output_format not in {"synthese_avec_sources", "liste_brute", "rapport_structure"}:
                 output_format = "synthese_avec_sources"
             user_payload = {
                 "task": str(contract.get("task") or state["instruction"])[:8000],
@@ -185,9 +185,13 @@ class SpecialistAgentFactory:
             limitations = payload.get("limitations", [])
             if isinstance(limitations, str):
                 limitations = [limitations]
+            elif not isinstance(limitations, list):
+                limitations = []
             findings = payload.get("key_findings", [])
             if isinstance(findings, str):
                 findings = [findings]
+            elif not isinstance(findings, list):
+                findings = []
             confidence = str(payload.get("confidence") or "moyenne").casefold()
             confidence = {"high": "haute", "medium": "moyenne", "low": "basse"}.get(confidence, confidence)
             if confidence not in {"haute", "moyenne", "basse"}:
