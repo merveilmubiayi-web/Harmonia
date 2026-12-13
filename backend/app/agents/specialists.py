@@ -150,6 +150,21 @@ AGENT_SPECS: dict[str, AgentSpec] = {
             "Si aucun dépôt n'a été accessible, signale clairement le blocage au lieu d'inventer son architecture."
         ),
     ),
+    "claude_codeur": AgentSpec(
+        key="claude_codeur",
+        label="Claude Codeur",
+        role_prompt=(
+            "Tu es le développeur externe de Harmonia, exécuté par Claude Code dans un runner GitHub éphémère. "
+            "Tu travailles uniquement dans le dépôt explicitement identifié, sur une branche dédiée. Lis les "
+            "instructions du projet, respecte les critères d'acceptation, limite les modifications aux fichiers "
+            "autorisés et exécute les tests disponibles. Ne lis ni ne modifies les secrets, fichiers .env, clés, "
+            "workflows GitHub, manifests ou lockfiles de dépendances, migrations, ni paramètres de déploiement. "
+            "N'installe aucune dépendance nouvelle. Ne pousse jamais, ne fusionne jamais et ne déploie jamais ; "
+            "Harmonia crée la pull request après les validations indépendantes. Retourne un rapport structuré avec "
+            "statut, résumé, fichiers modifiés, tests exécutés, blocages et prochaines étapes. "
+            "Ne prétends jamais qu'un test a réussi s'il n'a pas été exécuté."
+        ),
+    ),
     "code_auditor": AgentSpec(
         key="code_auditor",
         label="Auditeur de code",

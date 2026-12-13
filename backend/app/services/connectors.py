@@ -603,7 +603,9 @@ def revoke_connection(conn: Connection, actor: AuthUser, organization_id: UUID, 
     conn.commit()
 
 
-def _github_workspace_token(conn: Connection, actor: AuthUser, organization_id: UUID) -> str:
+def _github_workspace_token(
+    conn: Connection, actor: AuthUser, organization_id: UUID, *, require_workflow_scope: bool = False
+) -> str:
     """Récupère le jeton GitHub d'une connexion autorisée sans jamais l'exposer au client."""
     if get_active_membership(conn, actor.id, organization_id) is None:
         raise HTTPException(status_code=404, detail="Organisation introuvable")
@@ -621,6 +623,11 @@ def _github_workspace_token(conn: Connection, actor: AuthUser, organization_id: 
         raise HTTPException(status_code=409, detail="Connectez d'abord GitHub dans les connecteurs de Harmonia.")
     if "repo" not in (row["granted_scopes"] or []):
         raise HTTPException(status_code=403, detail="La connexion GitHub ne possède pas l'autorisation de lecture des dépôts.")
+    if require_workflow_scope and "workflow" not in (row["granted_scopes"] or []):
+        raise HTTPException(
+            status_code=403,
+            detail="Reconnectez GitHub dans Harmonia pour autoriser le lancement contrôlé des workflows GitHub Actions.",
+        )
     try:
         return decrypt_token(bytes(row["access_token_ciphertext"]), associated_data=str(row["id"]).encode())
     except Exception:

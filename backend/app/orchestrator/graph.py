@@ -40,6 +40,7 @@ from app.orchestrator.planner import build_plan
 from app.orchestrator.checkpoints import mission_checkpointer
 from app.permissions import Role, can_use_agent, requires_approval
 from app.services import missions as mission_db
+from app.services import claude_codeur as claude_codeur_service
 from app.services import connectors as connector_service
 from app.services import profiles as profile_service
 from app.services import memory as memory_service
@@ -98,6 +99,7 @@ class MissionState(TypedDict, total=False):
     objective: str
     resume: bool
     paused: bool
+    external_wait: bool
     planner_mode: str
     message: str
     final_status: str
@@ -654,7 +656,7 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
             continue
         if task["agent_key"] == "code_auditor":
             coder_task = next(
-                (item for item in mission_db.list_tasks(ctx.conn, mission_id) if item["agent_key"] == "coder"),
+                (item for item in mission_db.list_tasks(ctx.conn, mission_id) if item["agent_key"] in {"coder", "claude_codeur"}),
                 None,
             )
             coder_output = (coder_task or {}).get("output") or {}
@@ -667,7 +669,8 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
             if _still_waiting(ctx, mission_id, task):
                 return {"paused": True}
             continue
-        instruction = task["input"].get("instruction", "")
+        task_instruction = task["input"].get("instruction", "")
+        instruction = task_instruction
         original_objective = state.get("objective", "")
         # Le planificateur peut produire des consignes dans une autre langue.
         # On transmet donc la demande originale à chaque agent comme référence prioritaire.
@@ -720,6 +723,45 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
         else:
             opening = "Prend en charge la tâche et examine les éléments transmis."
         _activity(ctx, mission_id, task, f"{label} : {opening}", "agent_started")
+        if task["agent_key"] == "claude_codeur":
+            try:
+                repository_query = f"{original_objective}\n{task_instruction}"
+                owner, repo_name, base_branch = claude_codeur_service.resolve_github_repository(
+                    ctx.conn, ctx.actor, ctx.organization_id, repository_query
+                )
+                run_objective = f"{original_objective}\n\n{task_instruction}".strip()[:8000]
+                run = claude_codeur_service.start_run(
+                    ctx.conn,
+                    ctx.actor,
+                    ctx.organization_id,
+                    owner,
+                    repo_name,
+                    base_branch,
+                    run_objective,
+                    mission_id=UUID(mission_id),
+                    task_id=UUID(str(task["id"])),
+                )
+                external_output = {
+                    "summary": f"Claude Codeur a démarré sur {owner}/{repo_name}.",
+                    "external_run_id": run["run_id"],
+                    "repository": f"{owner}/{repo_name}",
+                    "work_branch": run["work_branch"],
+                    "external_status": "queued",
+                }
+                _set_task(ctx, mission_id, task, "running", external_output)
+                _activity(
+                    ctx, mission_id, task,
+                    f"Claude Codeur travaille dans un runner isolé sur la branche {run['work_branch']}.",
+                    "claude_codeur_started",
+                )
+                ctx.conn.commit()
+                return {"external_wait": True}
+            except Exception as exc:
+                error = classify_agent_error(exc)
+                _set_task(ctx, mission_id, task, "failed", error)
+                _activity(ctx, mission_id, task, f"{label} n'a pas pu démarrer : {error.get('message', 'Erreur inconnue')}", "task_failed")
+                ctx.conn.commit()
+                continue
         web_sources: list[dict] = []
         if task["agent_key"] in {"research", "recruiter"}:
             instruction, web_sources = _exa_research(ctx, mission_id, task, instruction, original_objective)
@@ -811,7 +853,7 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
                 ]
                 output = output.model_copy(update={"opportunities": scored_opportunities})
             persisted_output = output.model_dump()
-            if task["agent_key"] == "coder" and code_bundle is not None:
+            if task["agent_key"] in {"coder", "claude_codeur"} and code_bundle is not None:
                 # Le bundle complet reste attaché à la tâche pour le contrôle de code
                 # et pour l'affichage des fichiers dans la carte de mission.
                 persisted_output["code_bundle"] = code_bundle
@@ -998,6 +1040,23 @@ def _finish_node(ctx: MissionContext, state: MissionState) -> dict:
             f"Une action sensible attend votre validation humaine : {_draft_summary(waiting)}. "
             "Les tâches suivantes reprendront après votre décision."
         )
+    elif state.get("external_wait") or any(
+        task["status"] == "running"
+        and isinstance(task.get("output"), dict)
+        and task["output"].get("external_run_id")
+        for task in tasks
+    ):
+        status = "running"
+        external_task = next(
+            task for task in tasks
+            if isinstance(task.get("output"), dict) and task["output"].get("external_run_id")
+        )
+        repository = external_task["output"].get("repository", "le dépôt GitHub")
+        message = (
+            f"Claude Codeur travaille maintenant sur {repository} dans un environnement isolé. "
+            "Il modifie les fichiers, exécute les validations et préparera une pull request. "
+            "ATLAS reprendra automatiquement la mission dès réception du rapport."
+        )
     else:
         status = _final_status(tasks)
         message = _synthesize(ctx, state["objective"], tasks, status, mission_id=mission_id)
@@ -1036,10 +1095,16 @@ def _atlas_decision_node(ctx: MissionContext, state: MissionState) -> Command:
         ctx.conn, organization_id=ctx.organization_id, mission_id=mission_id
     ) == "paused"
     waiting_approval = any(task.get("status") == "waiting_approval" for task in tasks)
+    external_running = bool(state.get("external_wait")) or any(
+        task.get("status") == "running"
+        and isinstance(task.get("output"), dict)
+        and task["output"].get("external_run_id")
+        for task in tasks
+    )
     has_queued = any(task.get("status") == "queued" for task in tasks)
 
-    if paused or waiting_approval:
-        target, reason = "finish", "mission_paused_or_waiting_approval"
+    if paused or waiting_approval or external_running:
+        target, reason = "finish", "mission_paused_waiting_approval_or_external_agent"
     elif has_queued:
         target, reason = "execute", "queued_tasks_remain"
     else:
@@ -1229,6 +1294,21 @@ def resume_mission(
     mission = mission_db.lock_mission(conn, organization_id=organization_id, mission_id=mission_id)
     if mission["status"] not in {"waiting_approval", "paused", "running"}:
         raise HTTPException(status_code=409, detail="Cette mission n'est pas en pause et ne peut pas être reprise.")
+    if mission["status"] in {"running", "paused"}:
+        external = conn.execute(
+            """select r.status,r.expires_at
+               from public.tasks t
+               join public.claude_codeur_runs r
+                 on r.id=(t.output->>'external_run_id')::uuid
+               where t.mission_id=%s and t.status='running'
+               order by r.created_at desc limit 1""",
+            (mission_id,),
+        ).fetchone()
+        if external and external["status"] in {"queued", "running"} and external["expires_at"] > datetime.now(timezone.utc):
+            raise HTTPException(
+                status_code=409,
+                detail="Claude Codeur travaille encore dans son runner isolé. La mission reprendra automatiquement à la réception de son rapport ; attendez avant de la relancer.",
+            )
 
     lock_acquired = False
     if mission["status"] in {"paused", "running"}:
@@ -1280,6 +1360,7 @@ def resume_mission(
             "objective": mission["objective"],
             "resume": True,
             "paused": False,
+            "external_wait": False,
         })
         return _result(conn, organization_id, mission_id, final)
     except Exception:

@@ -4,7 +4,7 @@ import hmac
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile, Request
 from fastapi.responses import RedirectResponse
 
 from app.access import require_capability
@@ -52,6 +52,8 @@ from app.services import opportunities as opportunity_service
 from app.services import recruitment_watch as recruitment_watch_service
 from app.services import web_push as web_push_service
 from app.services import workspace as workspace_service
+from app.services import workspace_batches as workspace_batch_service
+from app.services import claude_codeur as claude_codeur_service
 from app.services import agent_registry as agent_registry_service
 
 router = APIRouter()
@@ -634,6 +636,197 @@ def workspace_suggest_github_file(
     connector_service._validate_workspace_path(payload.path)
     return workspace_service.suggest_file_update(
         llm, path=payload.path, objective=payload.objective, current_content=payload.current_content
+    )
+
+
+
+# ----- atelier Codeur multi-fichiers et runtime Claude isolé -----
+
+@router.get("/organizations/{organization_id}/workspace/github/repositories/{owner}/{repo}/branches/{branch}/head")
+def workspace_github_branch_head(
+    organization_id: UUID, owner: str, repo: str, branch: str,
+    user: AuthUser = Depends(get_current_user), conn=Depends(get_conn),
+) -> dict:
+    require_capability(conn, user, organization_id, Capability.MISSION_CREATE)
+    return workspace_batch_service.branch_head(conn, user, organization_id, owner, repo, branch)
+
+
+@router.post("/organizations/{organization_id}/workspace/github/repositories/{owner}/{repo}/propose-batch")
+def workspace_propose_github_batch(
+    organization_id: UUID, owner: str, repo: str, payload: dict,
+    user: AuthUser = Depends(get_current_user), conn=Depends(get_conn),
+    llm: LLMClient | None = Depends(get_llm),
+) -> dict:
+    require_capability(conn, user, organization_id, Capability.MISSION_CREATE)
+    connector_service._validate_github_repo(owner, repo)
+    return workspace_batch_service.propose_batch(
+        llm, objective=payload.get("objective", ""), files=payload.get("files", [])
+    )
+
+
+@router.post("/organizations/{organization_id}/workspace/github/repositories/{owner}/{repo}/drafts", status_code=201)
+def workspace_create_code_draft(
+    organization_id: UUID, owner: str, repo: str, payload: dict,
+    user: AuthUser = Depends(get_current_user), conn=Depends(get_conn),
+) -> dict:
+    require_capability(conn, user, organization_id, Capability.MISSION_CREATE)
+    connector_service._validate_github_repo(owner, repo)
+    return workspace_batch_service.save_draft(
+        conn, user, organization_id,
+        {**payload, "owner": owner, "repo": repo},
+    )
+
+
+@router.get("/organizations/{organization_id}/workspace/drafts")
+def workspace_list_code_drafts(
+    organization_id: UUID, user: AuthUser = Depends(get_current_user), conn=Depends(get_conn),
+) -> list[dict]:
+    require_capability(conn, user, organization_id, Capability.MISSION_CREATE)
+    return workspace_batch_service.list_drafts(conn, user, organization_id)
+
+
+@router.get("/organizations/{organization_id}/workspace/drafts/{draft_id}")
+def workspace_get_code_draft(
+    organization_id: UUID, draft_id: UUID,
+    user: AuthUser = Depends(get_current_user), conn=Depends(get_conn),
+) -> dict:
+    require_capability(conn, user, organization_id, Capability.MISSION_CREATE)
+    return workspace_batch_service.get_draft(conn, user, organization_id, draft_id)
+
+
+@router.delete("/organizations/{organization_id}/workspace/drafts/{draft_id}", status_code=204)
+def workspace_delete_code_draft(
+    organization_id: UUID, draft_id: UUID,
+    user: AuthUser = Depends(get_current_user), conn=Depends(get_conn),
+) -> None:
+    require_capability(conn, user, organization_id, Capability.MISSION_CREATE)
+    workspace_batch_service.delete_draft(conn, user, organization_id, draft_id)
+
+
+@router.post("/organizations/{organization_id}/workspace/drafts/{draft_id}/validate")
+def workspace_validate_code_draft(
+    organization_id: UUID, draft_id: UUID,
+    user: AuthUser = Depends(get_current_user), conn=Depends(get_conn),
+) -> dict:
+    require_capability(conn, user, organization_id, Capability.MISSION_CREATE)
+    return workspace_batch_service.dispatch_validation(conn, user, organization_id, draft_id)
+
+
+@router.get("/organizations/{organization_id}/workspace/drafts/{draft_id}/validation")
+def workspace_code_draft_validation(
+    organization_id: UUID, draft_id: UUID,
+    user: AuthUser = Depends(get_current_user), conn=Depends(get_conn),
+) -> dict:
+    require_capability(conn, user, organization_id, Capability.MISSION_READ)
+    return workspace_batch_service.validation_status(conn, user, organization_id, draft_id)
+
+
+@router.post("/organizations/{organization_id}/workspace/drafts/{draft_id}/commit")
+def workspace_commit_code_draft(
+    organization_id: UUID, draft_id: UUID, payload: dict,
+    user: AuthUser = Depends(get_current_user), conn=Depends(get_conn),
+) -> dict:
+    require_capability(conn, user, organization_id, Capability.APPROVAL_DECIDE)
+    return workspace_batch_service.commit_draft(
+        conn, user, organization_id, draft_id,
+        payload.get("confirm") is True, str(payload.get("commit_message") or ""),
+    )
+
+
+@router.post("/organizations/{organization_id}/workspace/github/repositories/{owner}/{repo}/claude-codeur", status_code=202)
+def workspace_start_claude_codeur(
+    organization_id: UUID, owner: str, repo: str, payload: dict,
+    user: AuthUser = Depends(get_current_user), conn=Depends(get_conn),
+) -> dict:
+    require_capability(conn, user, organization_id, Capability.MISSION_CREATE)
+    try:
+        mission_id = UUID(str(payload["mission_id"])) if payload.get("mission_id") else None
+        task_id = UUID(str(payload["task_id"])) if payload.get("task_id") else None
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Identifiant de mission ou de tâche invalide.") from None
+    return claude_codeur_service.start_run(
+        conn, user, organization_id, owner, repo,
+        str(payload.get("base_branch") or ""), str(payload.get("objective") or ""),
+        mission_id=mission_id, task_id=task_id,
+    )
+
+
+@router.get("/organizations/{organization_id}/workspace/claude-codeur/{run_id}")
+def workspace_get_claude_codeur_run(
+    organization_id: UUID, run_id: UUID,
+    user: AuthUser = Depends(get_current_user), conn=Depends(get_conn),
+) -> dict:
+    require_capability(conn, user, organization_id, Capability.MISSION_READ)
+    return claude_codeur_service.get_run(conn, user, organization_id, run_id)
+
+
+@router.post("/internal/claude-codeur/session")
+def issue_claude_codeur_runtime_session(
+    payload: dict,
+    authorization: str | None = Header(default=None),
+    conn=Depends(get_conn),
+) -> dict:
+    bearer = (authorization or "").removeprefix("Bearer ").strip()
+    try:
+        run_id = UUID(str(payload.get("run_id")))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Identifiant de mission invalide.") from None
+    return claude_codeur_service.issue_runtime_session(
+        conn,
+        bearer,
+        run_id,
+        str(payload.get("nonce") or ""),
+        target_owner=str(payload.get("target_owner") or ""),
+        target_repo=str(payload.get("target_repo") or ""),
+        base_branch=str(payload.get("base_branch") or ""),
+        base_sha=str(payload.get("base_sha") or ""),
+        work_branch=str(payload.get("work_branch") or ""),
+        objective=str(payload.get("objective") or ""),
+    )
+
+
+@router.post("/internal/claude-codeur/report")
+def receive_claude_codeur_report(
+    payload: dict,
+    authorization: str | None = Header(default=None),
+    conn=Depends(get_conn),
+) -> dict:
+    bearer = (authorization or "").removeprefix("Bearer ").strip()
+    result = claude_codeur_service.report_run(conn, bearer, payload)
+    if result.get("mission_id"):
+        mission_id = UUID(result["mission_id"])
+        organization_id = UUID(result["organization_id"])
+        actor_id = UUID(result["actor_id"])
+        mission = conn.execute(
+            "select status from public.missions where id=%s and organization_id=%s",
+            (mission_id, organization_id),
+        ).fetchone()
+        if mission and mission["status"] == "running":
+            try:
+                resumed = conversation_service.resume_paused_mission(
+                    conn,
+                    AuthUser(id=actor_id, email=None),
+                    organization_id,
+                    mission_id,
+                    None,
+                )
+                result["mission_resumed"] = True
+                result["atlas_message"] = resumed.get("message")
+            except HTTPException as exc:
+                result["mission_resumed"] = False
+                result["resume_error"] = exc.detail
+    return result
+
+
+@router.api_route("/internal/claude-codeur/anthropic/{path:path}", methods=["GET", "POST"])
+async def proxy_claude_codeur_anthropic(
+    path: str, request: Request, authorization: str | None = Header(default=None),
+    conn=Depends(get_conn),
+):
+    body = await request.body()
+    return await claude_codeur_service.proxy_anthropic_request(
+        conn=conn, path=path, authorization=authorization, body=body,
+        headers={key.lower(): value for key, value in request.headers.items()},
     )
 
 

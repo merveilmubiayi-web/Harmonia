@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { api, ApiError } from "@/lib/api";
 import type {
   GitHubBatchProposal, GitHubRepository, GitHubWorkspaceEntry, GitHubWorkspaceFile,
-  WorkspaceCodeDraft, WorkspaceCodeValidation,
+  WorkspaceCodeDraft, WorkspaceCodeValidation, ClaudeCodeurRun,
 } from "@/lib/types";
 
 type SelectedFile = { path: string; sha: string; content: string };
@@ -29,6 +29,8 @@ export function DevelopmentStudioBatch({ orgId, canCommit }: { orgId: string; ca
   const [busy, setBusy] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [claudeRun, setClaudeRun] = useState<ClaudeCodeurRun | null>(null);
+  const [claudeBusy, setClaudeBusy] = useState(false);
 
   const repository = useMemo(
     () => repositories.find((item) => item.full_name === repositoryName) || null,
@@ -58,6 +60,30 @@ export function DevelopmentStudioBatch({ orgId, canCommit }: { orgId: string; ca
     return () => { active = false; };
   }, [orgId, repository, path]);
 
+  useEffect(() => {
+    if (!claudeRun || !["queued", "running"].includes(claudeRun.status)) return;
+    let active = true;
+    let refreshing = false;
+    const refresh = async () => {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const latest = await api.getClaudeCodeurRun(orgId, claudeRun.id);
+        if (active) setClaudeRun(latest);
+      } catch (err) {
+        if (active) setError(err instanceof ApiError ? err.message : "Impossible de récupérer le résultat de Claude Codeur.");
+      } finally {
+        refreshing = false;
+      }
+    };
+    const interval = window.setInterval(() => void refresh(), 6000);
+    void refresh();
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [orgId, claudeRun?.id, claudeRun?.status]);
+
   async function toggleFile(entry: GitHubWorkspaceEntry) {
     if (!repository || entry.type !== "file") {
       if (entry.type === "dir") setPath(entry.path);
@@ -83,6 +109,25 @@ export function DevelopmentStudioBatch({ orgId, canCommit }: { orgId: string; ca
       setError(err instanceof ApiError ? err.message : "Impossible de charger le fichier sélectionné.");
     } finally {
       setBusy("");
+    }
+  }
+
+  async function startClaudeRun() {
+    if (!repository || objective.trim().length < 10 || claudeBusy) return;
+    setClaudeBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const started = await api.startClaudeCodeur(
+        orgId, repository.owner, repository.name, repository.default_branch, objective.trim(),
+      );
+      const run = await api.getClaudeCodeurRun(orgId, started.run_id);
+      setClaudeRun(run);
+      setNotice(started.message);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Impossible de lancer Claude Codeur.");
+    } finally {
+      setClaudeBusy(false);
     }
   }
 
@@ -244,10 +289,10 @@ export function DevelopmentStudioBatch({ orgId, canCommit }: { orgId: string; ca
     setError(null);
     try {
       const result = await api.commitWorkspaceDraft(orgId, draft.id, { confirm: true, commit_message: commitMessage });
-      setNotice(`Lot livré en un seul commit : ${result.commit_sha.slice(0, 12)}.`);
-      setDraft({ ...draft, committed_sha: result.commit_sha });
-      setDrafts((prev) => prev.map((item) => item.id === draft.id ? { ...item, committed_sha: result.commit_sha } : item));
-      if (result.commit_url) window.open(result.commit_url, "_blank", "noopener,noreferrer");
+      setNotice(`Pull request créée : ${result.pull_request_url}`);
+      setDraft({ ...draft, committed_sha: result.commit_sha, work_branch: result.branch, pull_request_url: result.pull_request_url });
+      setDrafts((prev) => prev.map((item) => item.id === draft.id ? { ...item, committed_sha: result.commit_sha, work_branch: result.branch, pull_request_url: result.pull_request_url } : item));
+      if (result.pull_request_url) window.open(result.pull_request_url, "_blank", "noopener,noreferrer");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "La livraison groupée a échoué.");
     } finally {
@@ -273,7 +318,7 @@ export function DevelopmentStudioBatch({ orgId, canCommit }: { orgId: string; ca
         <div style={{ fontSize: 11, letterSpacing: 1.2, color: "var(--accent-strong)", fontWeight: 700 }}>ATELIER DU CODEUR</div>
         <h2 style={{ fontSize: 20, margin: "5px 0" }}>Développement multi-fichiers</h2>
         <p style={{ fontSize: 13, color: "var(--text-muted)", margin: 0 }}>
-          Codeur prépare un lot cohérent, le teste dans un runner isolé, conserve le brouillon et livre tous les fichiers dans un seul commit après validation.
+          Codeur peut préparer un lot de fichiers ou lancer Claude Code sur le dépôt complet dans un runner temporaire. Les modifications validées sont livrées dans une pull request sur une branche dédiée ; aucune écriture directe sur main, aucune fusion ni aucun déploiement automatique.
         </p>
       </header>
       {error && <div className="error-banner">{error}</div>}
@@ -314,8 +359,33 @@ export function DevelopmentStudioBatch({ orgId, canCommit }: { orgId: string; ca
         </label>
         <button type="button" className="btn" disabled={!selectedFiles.length || objective.trim().length < 5 || !!busy}
           onClick={() => void propose()}>{busy === "proposal" ? "Codeur analyse les fichiers…" : "Générer la proposition multi-fichiers"}</button>
+        <button type="button" className="btn btn-primary" disabled={!repository || objective.trim().length < 10 || claudeBusy || !!busy}
+          onClick={() => void startClaudeRun()}>{claudeBusy ? "Lancement de Claude Codeur…" : "Lancer Claude Codeur sur le dépôt complet"}</button>
+        <span style={{ fontSize: 10.5, color: "var(--text-muted)" }}>Runner GitHub éphémère · branche dédiée · plafond de 5 USD par exécution · PR obligatoire pour livrer.</span>
       </div>
 
+      {claudeRun && (
+        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <strong style={{ fontSize: 13 }}>Claude Codeur · {claudeRun.repository_owner}/{claudeRun.repository_name}</strong>
+            <span style={{ fontSize: 11, fontWeight: 650, color: claudeRun.status === "success" ? "var(--success)" : claudeRun.status === "failure" ? "var(--danger)" : "var(--accent-strong)" }}>
+              {claudeRun.status === "queued" ? "En attente du runner" : claudeRun.status === "running" ? "Exécution en cours" : claudeRun.status === "success" ? "Tests réussis · PR créée" : "Échec"}
+            </span>
+          </div>
+          <div style={{ fontSize: 10.5, color: "var(--text-muted)" }}>Branche : {claudeRun.work_branch} · source {claudeRun.base_sha.slice(0, 10)}</div>
+          {claudeRun.summary && <p style={{ fontSize: 12, margin: 0, whiteSpace: "pre-wrap" }}>{claudeRun.summary}</p>}
+          {claudeRun.pull_request_url && <a href={claudeRun.pull_request_url} target="_blank" rel="noreferrer" style={{ fontSize: 12 }}>Ouvrir la pull request GitHub ↗</a>}
+          {!!claudeRun.tests_run.length && <div><strong style={{ fontSize: 11 }}>Validations</strong>{claudeRun.tests_run.map((item, index) => <div key={index} style={{ fontSize: 11, color: "var(--text-muted)" }}>{item}</div>)}</div>}
+          {!!claudeRun.blockers.length && <div style={{ color: "var(--danger)", fontSize: 11 }}>{claudeRun.blockers.map((item, index) => <div key={index}>{item}</div>)}</div>}
+          {!!claudeRun.report?.files?.length && <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <strong style={{ fontSize: 11 }}>Fichiers générés ({claudeRun.report.files.length})</strong>
+            {claudeRun.report.files.map((file) => <details key={file.path}>
+              <summary style={{ cursor: "pointer", fontSize: 11 }}>{file.path}</summary>
+              <pre className="scrollbar-thin" style={{ maxHeight: 320, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 10, padding: 10, background: "var(--bg-sunken)", borderRadius: 8 }}>{file.content}</pre>
+            </details>)}
+          </div>}
+        </div>
+      )}
       {proposal && (
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <strong style={{ fontSize: 13 }}>2. Examiner le lot proposé</strong>
@@ -354,7 +424,7 @@ export function DevelopmentStudioBatch({ orgId, canCommit }: { orgId: string; ca
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <strong style={{ fontSize: 13 }}>4. Tester et livrer le lot sauvegardé</strong>
           <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{draft.repository_owner}/{draft.repository_name} · {draft.base_branch} · {draft.files.length} fichiers · source {draft.base_sha.slice(0,12)}</div>
-          {draft.committed_sha && <div style={{ color: "var(--success)", fontSize: 12 }}>Déjà livré : {draft.committed_sha.slice(0,12)}</div>}
+          {draft.committed_sha && <div style={{ color: "var(--success)", fontSize: 12 }}>Pull request créée · commit {draft.committed_sha.slice(0,12)} {draft.work_branch ? `· ${draft.work_branch}` : ""} {draft.pull_request_url && <>· <a href={draft.pull_request_url} target="_blank" rel="noreferrer">Ouvrir la PR ↗</a></>}</div>}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button type="button" className="btn" disabled={!!busy || !!draft.committed_sha} onClick={() => void validateDraft()}>{busy === "validate" ? "Lancement…" : "Exécuter les tests isolés"}</button>
             <button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => void refreshValidation()}>{busy === "logs" ? "Récupération…" : "Récupérer le statut et les journaux"}</button>
@@ -369,13 +439,13 @@ export function DevelopmentStudioBatch({ orgId, canCommit }: { orgId: string; ca
               </button>
             )}
           </>}
-          <label style={{ fontSize: 11, color: "var(--text-muted)" }}>Message du commit unique
+          <label style={{ fontSize: 11, color: "var(--text-muted)" }}>Titre de la pull request
             <input value={commitMessage} onChange={(e) => setCommitMessage(e.target.value)} maxLength={120} style={control} />
           </label>
           <button type="button" className="btn" disabled={!canCommit || !!busy || validation?.status !== "success" || !!draft.committed_sha}
-            onClick={() => void commitDraft()}>{busy === "commit" ? "Livraison…" : "Confirmer la livraison groupée sur GitHub"}</button>
+            onClick={() => void commitDraft()}>{busy === "commit" ? "Création de la PR…" : "Créer la pull request sur GitHub"}</button>
           {!canCommit && <span style={{ fontSize: 11, color: "var(--text-muted)" }}>Un rôle OWNER, ADMIN ou APPROVER est requis pour livrer.</span>}
-          <span style={{ fontSize: 10, color: "var(--text-muted)" }}>La validation s'exécute sur un runner temporaire sans permission d'écriture. Le commit groupé n'est possible qu'après réussite des tests et confirmation explicite.</span>
+          <span style={{ fontSize: 10, color: "var(--text-muted)" }}>La validation s'exécute sur un runner temporaire sans permission d'écriture. Après réussite des tests et confirmation explicite, Harmonia crée une branche et une pull request ; la branche principale n'est jamais modifiée directement.</span>
         </div>
       )}
     </section>

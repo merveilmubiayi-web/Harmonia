@@ -8,6 +8,7 @@ on:
       - "backend/**"
       - "supabase/migrations/**"
       - ".github/workflows/validate-integration.yml"
+      - ".github/workflows/claude-codeur.yml"
   push:
     branches:
       - main
@@ -73,3 +74,5 @@ jobs:
       - name: Run backend tests
         working-directory: backend
         run: pytest -q
+      - name: Validate isolated Claude Codeur workflow
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 .github/workflows/claude-codeur.yml

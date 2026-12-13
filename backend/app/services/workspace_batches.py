@@ -5,7 +5,7 @@ import zipfile
 from io import BytesIO
 from urllib.parse import quote
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 from fastapi import HTTPException
@@ -124,8 +124,26 @@ def propose_batch(llm: LLMClient | None, *, objective: str, files: list[dict]) -
 
 def save_draft(conn: Connection, actor: AuthUser, org_id: UUID, payload: dict) -> dict:
     files = payload["files"]
-    if not files or len(files) > MAX_FILES:
+    if not isinstance(files, list) or not files or len(files) > MAX_FILES:
         raise HTTPException(status_code=422, detail="Un brouillon doit contenir de 1 à 20 fichiers.")
+    seen_paths = set()
+    total_bytes = 0
+    for item in files:
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=422, detail="Format de fichier de brouillon invalide.")
+        path = str(item.get("path") or "")
+        _validate_path(path)
+        if path in seen_paths:
+            raise HTTPException(status_code=422, detail="Un même fichier ne peut apparaître deux fois.")
+        seen_paths.add(path)
+        if not item.get("expected_sha"):
+            raise HTTPException(status_code=422, detail="Chaque fichier doit conserver son SHA source vérifié.")
+        content = item.get("content")
+        if not isinstance(content, str):
+            raise HTTPException(status_code=422, detail="Le contenu d'un fichier doit être du texte.")
+        total_bytes += len(content.encode("utf-8"))
+        if total_bytes > MAX_BUNDLE_BYTES:
+            raise HTTPException(status_code=413, detail="Le brouillon dépasse la limite de stockage.")
     encoded = json.dumps(files, ensure_ascii=False)
     if len(encoded.encode("utf-8")) > MAX_BUNDLE_BYTES + 20_000:
         raise HTTPException(status_code=413, detail="Le brouillon dépasse la limite de stockage.")
@@ -153,7 +171,7 @@ def list_drafts(conn: Connection, actor: AuthUser, org_id: UUID) -> list[dict]:
     rows = conn.execute(
         """select id,organization_id,created_by,repository_owner,repository_name,base_branch,
                   base_sha,objective,files,changes,tests,risks,validation_status,
-                  validation_run_id,validation_summary,committed_sha,created_at,updated_at
+                  validation_run_id,validation_summary,committed_sha,work_branch,pull_request_url,created_at,updated_at
            from public.workspace_code_drafts
            where organization_id=%s and created_by=%s
            order by updated_at desc limit 50""",
@@ -263,12 +281,12 @@ def commit_draft(conn: Connection, actor: AuthUser, org_id: UUID, draft_id: UUID
     if draft["validation_status"] != "success":
         raise HTTPException(status_code=409, detail="Les tests isolés doivent réussir avant la livraison.")
     if draft["committed_sha"]:
-        raise HTTPException(status_code=409, detail="Ce brouillon a déjà été livré.")
+        raise HTTPException(status_code=409, detail="Une pull request existe déjà pour ce brouillon.")
     if not message.strip() or len(message) > 120:
-        raise HTTPException(status_code=422, detail="Le message de commit doit contenir 1 à 120 caractères.")
+        raise HTTPException(status_code=422, detail="Le titre de la pull request doit contenir 1 à 120 caractères.")
     token = connectors._github_workspace_token(conn, actor, org_id)
-    owner, repo, branch = draft["repository_owner"], draft["repository_name"], draft["base_branch"]
-    head = _github(token, "GET", f"/repos/{owner}/{repo}/git/ref/heads/{branch}")["object"]["sha"]
+    owner, repo, base_branch = draft["repository_owner"], draft["repository_name"], draft["base_branch"]
+    head = _github(token, "GET", f"/repos/{owner}/{repo}/git/ref/heads/{quote(base_branch, safe='/')}")["object"]["sha"]
     if head != draft["base_sha"]:
         raise HTTPException(status_code=409, detail="La branche a avancé depuis la création du brouillon. Rechargez les fichiers et relancez les tests.")
     tree_entries = []
@@ -277,7 +295,7 @@ def commit_draft(conn: Connection, actor: AuthUser, org_id: UUID, draft_id: UUID
         if not file.get("expected_sha"):
             raise HTTPException(status_code=422, detail="Chaque fichier doit avoir un SHA source vérifié.")
         encoded_path = quote(file["path"], safe="/")
-        current = _github(token, "GET", f"/repos/{owner}/{repo}/contents/{encoded_path}?ref={branch}")
+        current = _github(token, "GET", f"/repos/{owner}/{repo}/contents/{encoded_path}?ref={quote(base_branch, safe='/')}")
         if current.get("sha") != file["expected_sha"]:
             raise HTTPException(status_code=409, detail=f"Le fichier {file['path']} a changé. Rechargez-le avant la livraison.")
         blob = _github(token, "POST", f"/repos/{owner}/{repo}/git/blobs", {
@@ -291,16 +309,42 @@ def commit_draft(conn: Connection, actor: AuthUser, org_id: UUID, draft_id: UUID
     commit = _github(token, "POST", f"/repos/{owner}/{repo}/git/commits", {
         "message": message.strip(), "tree": tree["sha"], "parents": [head]
     })
-    _github(token, "PATCH", f"/repos/{owner}/{repo}/git/refs/heads/{branch}", {"sha": commit["sha"], "force": False})
-    conn.execute("update public.workspace_code_drafts set committed_sha=%s,updated_at=now() where id=%s", (commit["sha"], draft_id))
+    work_branch = f"codeur/{str(draft_id).replace('-', '')[:10]}-{uuid4().hex[:6]}"
+    _github(token, "POST", f"/repos/{owner}/{repo}/git/refs", {
+        "ref": f"refs/heads/{work_branch}", "sha": commit["sha"]
+    })
+    pull = _github(token, "POST", f"/repos/{owner}/{repo}/pulls", {
+        "title": message.strip(),
+        "head": work_branch,
+        "base": base_branch,
+        "body": (
+            "Pull request préparée par l'atelier Codeur de Harmonia. "
+            "La validation isolée a réussi. Aucune fusion automatique n'a été effectuée."
+        ),
+    })
+    pull_url = pull.get("html_url")
+    if not pull_url:
+        raise HTTPException(status_code=502, detail="La branche a été créée, mais GitHub n'a pas confirmé la pull request.")
+    conn.execute(
+        """update public.workspace_code_drafts
+           set committed_sha=%s,work_branch=%s,pull_request_url=%s,updated_at=now()
+           where id=%s""",
+        (commit["sha"], work_branch, pull_url, draft_id),
+    )
     conn.commit()
-    record_event(conn, org_id, actor.id, "workspace.code_batch_committed", {
-        "draft_id": str(draft_id), "repository": f"{owner}/{repo}", "branch": branch,
+    record_event(conn, org_id, actor.id, "workspace.code_batch_pr_created", {
+        "draft_id": str(draft_id), "repository": f"{owner}/{repo}",
+        "base_branch": base_branch, "work_branch": work_branch,
         "commit_sha": commit["sha"], "file_count": len(draft["files"]),
+        "pull_request_url": pull_url,
     })
     conn.commit()
-    return {"draft_id": str(draft_id), "repository": f"{owner}/{repo}", "branch": branch,
-            "commit_sha": commit["sha"], "commit_url": commit.get("html_url"), "file_count": len(draft["files"])}
+    return {
+        "draft_id": str(draft_id), "repository": f"{owner}/{repo}",
+        "branch": work_branch, "base_branch": base_branch,
+        "commit_sha": commit["sha"], "commit_url": commit.get("html_url"),
+        "pull_request_url": pull_url, "file_count": len(draft["files"]),
+    }
 
 
 def branch_head(conn: Connection, actor: AuthUser, org_id: UUID, owner: str, repo: str, branch: str) -> dict:
