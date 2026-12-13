@@ -289,10 +289,10 @@ export function DevelopmentStudioBatch({ orgId, canCommit }: { orgId: string; ca
     setError(null);
     try {
       const result = await api.commitWorkspaceDraft(orgId, draft.id, { confirm: true, commit_message: commitMessage });
-      setNotice(`Lot livré en un seul commit : ${result.commit_sha.slice(0, 12)}.`);
-      setDraft({ ...draft, committed_sha: result.commit_sha });
-      setDrafts((prev) => prev.map((item) => item.id === draft.id ? { ...item, committed_sha: result.commit_sha } : item));
-      if (result.commit_url) window.open(result.commit_url, "_blank", "noopener,noreferrer");
+      setNotice(`Pull request créée : ${result.pull_request_url}`);
+      setDraft({ ...draft, committed_sha: result.commit_sha, work_branch: result.branch, pull_request_url: result.pull_request_url });
+      setDrafts((prev) => prev.map((item) => item.id === draft.id ? { ...item, committed_sha: result.commit_sha, work_branch: result.branch, pull_request_url: result.pull_request_url } : item));
+      if (result.pull_request_url) window.open(result.pull_request_url, "_blank", "noopener,noreferrer");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "La livraison groupée a échoué.");
     } finally {
@@ -318,7 +318,7 @@ export function DevelopmentStudioBatch({ orgId, canCommit }: { orgId: string; ca
         <div style={{ fontSize: 11, letterSpacing: 1.2, color: "var(--accent-strong)", fontWeight: 700 }}>ATELIER DU CODEUR</div>
         <h2 style={{ fontSize: 20, margin: "5px 0" }}>Développement multi-fichiers</h2>
         <p style={{ fontSize: 13, color: "var(--text-muted)", margin: 0 }}>
-          Codeur peut préparer un lot de fichiers ou lancer Claude Code sur le dépôt complet dans un runner temporaire. Claude travaille sur une branche dédiée, exécute les validations et ouvre une pull request ; aucune fusion ni aucun déploiement automatique.
+          Codeur peut préparer un lot de fichiers ou lancer Claude Code sur le dépôt complet dans un runner temporaire. Les modifications validées sont livrées dans une pull request sur une branche dédiée ; aucune écriture directe sur main, aucune fusion ni aucun déploiement automatique.
         </p>
       </header>
       {error && <div className="error-banner">{error}</div>}
@@ -424,7 +424,7 @@ export function DevelopmentStudioBatch({ orgId, canCommit }: { orgId: string; ca
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <strong style={{ fontSize: 13 }}>4. Tester et livrer le lot sauvegardé</strong>
           <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{draft.repository_owner}/{draft.repository_name} · {draft.base_branch} · {draft.files.length} fichiers · source {draft.base_sha.slice(0,12)}</div>
-          {draft.committed_sha && <div style={{ color: "var(--success)", fontSize: 12 }}>Déjà livré : {draft.committed_sha.slice(0,12)}</div>}
+          {draft.committed_sha && <div style={{ color: "var(--success)", fontSize: 12 }}>Pull request créée · commit {draft.committed_sha.slice(0,12)} {draft.work_branch ? `· ${draft.work_branch}` : ""} {draft.pull_request_url && <>· <a href={draft.pull_request_url} target="_blank" rel="noreferrer">Ouvrir la PR ↗</a></>}</div>}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button type="button" className="btn" disabled={!!busy || !!draft.committed_sha} onClick={() => void validateDraft()}>{busy === "validate" ? "Lancement…" : "Exécuter les tests isolés"}</button>
             <button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => void refreshValidation()}>{busy === "logs" ? "Récupération…" : "Récupérer le statut et les journaux"}</button>
@@ -439,13 +439,13 @@ export function DevelopmentStudioBatch({ orgId, canCommit }: { orgId: string; ca
               </button>
             )}
           </>}
-          <label style={{ fontSize: 11, color: "var(--text-muted)" }}>Message du commit unique
+          <label style={{ fontSize: 11, color: "var(--text-muted)" }}>Titre de la pull request
             <input value={commitMessage} onChange={(e) => setCommitMessage(e.target.value)} maxLength={120} style={control} />
           </label>
           <button type="button" className="btn" disabled={!canCommit || !!busy || validation?.status !== "success" || !!draft.committed_sha}
-            onClick={() => void commitDraft()}>{busy === "commit" ? "Livraison…" : "Confirmer la livraison groupée sur GitHub"}</button>
+            onClick={() => void commitDraft()}>{busy === "commit" ? "Création de la PR…" : "Créer la pull request sur GitHub"}</button>
           {!canCommit && <span style={{ fontSize: 11, color: "var(--text-muted)" }}>Un rôle OWNER, ADMIN ou APPROVER est requis pour livrer.</span>}
-          <span style={{ fontSize: 10, color: "var(--text-muted)" }}>La validation s'exécute sur un runner temporaire sans permission d'écriture. Le commit groupé n'est possible qu'après réussite des tests et confirmation explicite.</span>
+          <span style={{ fontSize: 10, color: "var(--text-muted)" }}>La validation s'exécute sur un runner temporaire sans permission d'écriture. Après réussite des tests et confirmation explicite, Harmonia crée une branche et une pull request ; la branche principale n'est jamais modifiée directement.</span>
         </div>
       )}
     </section>
