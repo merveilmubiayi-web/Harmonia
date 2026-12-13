@@ -266,7 +266,7 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
                     "includeDomains": search_domains,
                     "contents": {"text": {"maxCharacters": 2200}},
                 },
-                timeout=httpx.Timeout(20.0, connect=5.0),
+                timeout=httpx.Timeout(12.0, connect=3.0),
             )
         def request_with_status():
             response = retry_transient(
