@@ -193,6 +193,160 @@ def build_tenant_mcp_server(
     return server
 
 
+
+def build_exa_mcp_server() -> Any:
+    """Build a deployment-owned Exa MCP server; tools are strictly read-only."""
+    from datetime import date
+    from ipaddress import ip_address
+    from urllib.parse import urlsplit
+
+    import httpx
+    from fastmcp import FastMCP
+
+    api_key = get_settings().exa_api_key
+    if not api_key:
+        raise RuntimeError("EXA_API_KEY is not configured.")
+
+    server = FastMCP("harmonia-exa-research")
+
+    def request(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        response = httpx.post(
+            f"https://api.exa.ai/{path}",
+            headers={"x-api-key": api_key, "Content-Type": "application/json"},
+            json=payload,
+            timeout=httpx.Timeout(25.0, connect=5.0),
+        )
+        response.raise_for_status()
+        data = response.json()
+        if not isinstance(data, dict):
+            raise ValueError("Exa returned an unexpected response.")
+        return data
+
+    def safe_public_url(value: str) -> str:
+        parsed = urlsplit(value.strip())
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("Only public HTTP(S) URLs are accepted.")
+        if parsed.username or parsed.password or parsed.fragment:
+            raise ValueError("URLs containing credentials or fragments are not accepted.")
+        host = parsed.hostname.casefold()
+        if host in {"localhost", "localhost.localdomain"} or host.endswith((".local", ".internal")):
+            raise ValueError("Private hostnames are not accepted.")
+        try:
+            address = ip_address(host)
+        except ValueError:
+            address = None
+        if address is not None and not address.is_global:
+            raise ValueError("Private or reserved IP addresses are not accepted.")
+        return value.strip()[:2000]
+
+    def normalize_results(data: dict[str, Any]) -> dict[str, Any]:
+        normalized = []
+        for item in data.get("results", [])[:15]:
+            if not isinstance(item, dict) or not isinstance(item.get("url"), str):
+                continue
+            highlights = item.get("highlights")
+            snippet = (
+                " ".join(str(x) for x in highlights[:4])
+                if isinstance(highlights, list) and highlights
+                else str(item.get("text") or item.get("summary") or item.get("snippet") or "")
+            )
+            normalized.append({
+                "title": str(item.get("title") or item["url"])[:500],
+                "url": item["url"][:2000],
+                "snippet": snippet[:6000],
+                "publishedDate": item.get("publishedDate"),
+                "score": item.get("score"),
+            })
+        return {"results": normalized, "result_count": len(normalized)}
+
+    @server.tool(
+        name="exa_search",
+        description=(
+            "Recherche sémantique Web en lecture seule avec Exa. Utilise des requêtes naturelles précises, "
+            "plusieurs angles distincts, des filtres de domaine et de fraîcheur si nécessaires. "
+            "Retourne les titres, URL, extraits, dates et scores fournis par Exa."
+        ),
+        annotations={"readOnlyHint": True, "destructiveHint": False},
+    )
+    def exa_search(
+        query: str,
+        num_results: int = 10,
+        category: str | None = None,
+        include_domains: list[str] | None = None,
+        exclude_domains: list[str] | None = None,
+        start_published_date: str | None = None,
+    ) -> str:
+        if not query or len(query.strip()) < 4:
+            raise ValueError("Search query is too short.")
+        allowed_categories = {
+            "company", "research paper", "news", "pdf", "github", "tweet",
+            "personal site", "linkedin profile",
+        }
+        if category is not None and category not in allowed_categories:
+            raise ValueError("Unsupported Exa category.")
+        payload: dict[str, Any] = {
+            "query": query.strip()[:1200],
+            "type": "auto",
+            "numResults": max(1, min(int(num_results), 15)),
+            "contents": {"highlights": True, "text": {"maxCharacters": 3000}},
+        }
+        if category:
+            payload["category"] = category
+        if include_domains:
+            payload["includeDomains"] = [str(x).strip()[:200] for x in include_domains[:30] if str(x).strip()]
+        if exclude_domains:
+            payload["excludeDomains"] = [str(x).strip()[:200] for x in exclude_domains[:30] if str(x).strip()]
+        if start_published_date:
+            date.fromisoformat(start_published_date[:10])
+            payload["startPublishedDate"] = start_published_date
+        return json.dumps(normalize_results(request("search", payload)), ensure_ascii=False)
+
+    @server.tool(
+        name="exa_fetch_url",
+        description=(
+            "Extrait le contenu d'une URL publique HTTP(S) connue. Utilise cet outil après la recherche "
+            "pour vérifier le contexte d'une source. Signale explicitement si la page est illisible."
+        ),
+        annotations={"readOnlyHint": True, "destructiveHint": False},
+    )
+    def exa_fetch_url(url: str, max_chars: int = 8000) -> str:
+        safe_url = safe_public_url(url)
+        limit = max(500, min(int(max_chars), 12000))
+        data = request("contents", {"urls": [safe_url], "text": {"maxCharacters": limit}})
+        items = data.get("results", [])
+        if not items or not isinstance(items[0], dict):
+            return json.dumps({"url": safe_url, "readable": False, "reason": "No page content returned by Exa."})
+        item = items[0]
+        return json.dumps({
+            "url": safe_url,
+            "title": str(item.get("title") or "")[:500],
+            "text": str(item.get("text") or "")[:limit],
+            "highlights": item.get("highlights", [])[:8] if isinstance(item.get("highlights"), list) else [],
+            "publishedDate": item.get("publishedDate"),
+            "readable": bool(item.get("text") or item.get("highlights")),
+        }, ensure_ascii=False)
+
+    @server.tool(
+        name="exa_find_similar",
+        description=(
+            "Trouve des pages similaires à une URL publique connue via Exa Search, afin de recouper "
+            "une source ou de trouver des publications indépendantes."
+        ),
+        annotations={"readOnlyHint": True, "destructiveHint": False},
+    )
+    def exa_find_similar(url: str, num_results: int = 8) -> str:
+        safe_url = safe_public_url(url)
+        data = request("search", {
+            "query": f"pages similar to {safe_url}",
+            "type": "auto",
+            "numResults": max(1, min(int(num_results), 12)),
+            "contents": {"highlights": True},
+        })
+        return json.dumps(normalize_results(data), ensure_ascii=False)
+
+    return server
+
+
 def _provider_label(provider: str) -> str:
     return {
         "google_drive": "Google Drive",
