@@ -36,7 +36,7 @@ const STATUS_LABELS: Record<MissionStatus, string> = {
   paused: "Interrompue — reprise possible",
 };
 
-const MISSION_STALE_AFTER_MS = 5 * 60 * 1000;
+const MISSION_STALE_AFTER_MS = 60 * 60 * 1000;
 
 function isStaleRunningMission(mission: Mission): boolean {
   const updatedAt = Date.parse(mission.updated_at);
