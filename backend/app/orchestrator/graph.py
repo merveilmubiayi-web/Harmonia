@@ -725,11 +725,15 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
             instruction, web_sources = _exa_research(ctx, mission_id, task, instruction, original_objective)
         # Les connecteurs fournissent uniquement des éléments en lecture ; les jetons
         # restent dans le hub serveur et les contenus externes sont traités comme données.
-        with traced_span("connector.search_available_sources", **{"mission.id": str(mission_id), "task.id": str(task["id"]), "operation": "connector"}):
-            connector_sources = connector_service.search_available_sources(
-                ctx.conn, ctx.actor, ctx.organization_id, original_objective[:300],
-                agent_key=task["agent_key"],
-            )
+        if task["agent_key"] == "deepseek_reasoner":
+            # This specialist receives only Exa results; never forward tenant connector data.
+            connector_sources = []
+        else:
+            with traced_span("connector.search_available_sources", **{"mission.id": str(mission_id), "task.id": str(task["id"]), "operation": "connector"}):
+                connector_sources = connector_service.search_available_sources(
+                    ctx.conn, ctx.actor, ctx.organization_id, original_objective[:300],
+                    agent_key=task["agent_key"],
+                )
         trusted_source_urls = _trusted_source_urls(previous, web_sources, connector_sources)
         if connector_sources:
             _activity(
