@@ -1,0 +1,419 @@
+"""Secure GitHub Actions execution bridge for the external Claude Codeur agent."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import logging
+import re
+import time
+from functools import lru_cache
+from typing import Any
+from uuid import UUID, uuid4
+
+import httpx
+from fastapi import HTTPException
+from psycopg import Connection
+from psycopg.types.json import Jsonb
+
+from app.audit import record_event
+from app.auth import AuthUser
+from app.config import get_settings
+from app.services import connectors
+from app.services import workspace_batches
+
+logger = logging.getLogger(__name__)
+
+GITHUB_ACTIONS_ISSUER = "https://token.actions.githubusercontent.com"
+GITHUB_ACTIONS_AUDIENCE = "harmonia-claude-codeur"
+GITHUB_REPOSITORY = "merveilmubiayi-web/Harmonia"
+GITHUB_WORKFLOW_REF = (
+    "merveilmubiayi-web/Harmonia/.github/workflows/claude-codeur.yml@refs/heads/main"
+)
+MAX_REPORT_FILES = 20
+MAX_REPORT_BYTES = 600_000
+MAX_PROXY_BODY_BYTES = 2_000_000
+MAX_PROXY_OUTPUT_TOKENS = 16_384
+
+
+@lru_cache(maxsize=1)
+def _github_actions_jwks():
+    from jwt import PyJWKClient
+    return PyJWKClient(f"{GITHUB_ACTIONS_ISSUER}/.well-known/jwks")
+
+
+def _verify_workflow_token(token: str) -> dict:
+    try:
+        import jwt
+
+        signing_key = _github_actions_jwks().get_signing_key_from_jwt(token).key
+        claims = jwt.decode(
+            token,
+            signing_key,
+            algorithms=["RS256"],
+            audience=GITHUB_ACTIONS_AUDIENCE,
+            issuer=GITHUB_ACTIONS_ISSUER,
+            options={"require": ["exp", "iat", "nbf", "sub", "run_id", "repository"]},
+        )
+    except Exception as exc:
+        logger.warning("Claude Codeur OIDC authentication rejected (%s)", type(exc).__name__)
+        raise HTTPException(status_code=401, detail="Jeton GitHub Actions invalide ou expiré.") from None
+
+    if (
+        claims.get("repository") != GITHUB_REPOSITORY
+        or claims.get("ref") != "refs/heads/main"
+        or claims.get("workflow_ref") != GITHUB_WORKFLOW_REF
+        or claims.get("event_name") != "workflow_dispatch"
+    ):
+        raise HTTPException(status_code=403, detail="Ce workflow GitHub n'est pas autorisé.")
+    return claims
+
+
+def _nonce_hash(nonce: str) -> str:
+    return hashlib.sha256(nonce.encode("utf-8")).hexdigest()
+
+
+def _signing_key() -> bytes:
+    secret = get_settings().connector_encryption_key
+    if not secret:
+        raise HTTPException(status_code=503, detail="La clé serveur de signature Claude Codeur n'est pas configurée.")
+    return hashlib.sha256(("harmonia-claude-codeur-v1:" + secret).encode("utf-8")).digest()
+
+
+def _encode_token(payload: dict) -> str:
+    body = base64.urlsafe_b64encode(
+        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    ).decode("ascii").rstrip("=")
+    signature = hmac.new(_signing_key(), body.encode("ascii"), hashlib.sha256).digest()
+    sig = base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
+    return body + "." + sig
+
+
+def _decode_token(token: str) -> dict:
+    try:
+        body, signature = token.split(".", 1)
+        expected = hmac.new(_signing_key(), body.encode("ascii"), hashlib.sha256).digest()
+        supplied = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
+        if not hmac.compare_digest(expected, supplied):
+            raise ValueError("signature")
+        payload = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+        if (
+            payload.get("aud") != "harmonia-claude-codeur-proxy"
+            or int(payload.get("exp", 0)) <= int(time.time())
+            or payload.get("scope") != "anthropic:messages"
+        ):
+            raise ValueError("claims")
+        return payload
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=401, detail="Jeton de session Claude Codeur invalide ou expiré.") from None
+
+
+def _validate_repo_and_branch(owner: str, repo: str, branch: str) -> None:
+    connectors._validate_github_repo(owner, repo)
+    if (
+        not branch or len(branch) > 120 or branch.startswith("/")
+        or branch.endswith("/") or ".." in branch
+        or not re.fullmatch(r"[A-Za-z0-9._/-]+", branch)
+    ):
+        raise HTTPException(status_code=422, detail="Branche GitHub invalide.")
+
+
+def start_run(
+    conn: Connection,
+    actor: AuthUser,
+    organization_id: UUID,
+    owner: str,
+    repo: str,
+    base_branch: str,
+    objective: str,
+) -> dict:
+    _validate_repo_and_branch(owner, repo, base_branch)
+    objective = (objective or "").strip()
+    if len(objective) < 10 or len(objective) > 8000:
+        raise HTTPException(status_code=422, detail="La mission Claude Codeur doit contenir entre 10 et 8 000 caractères.")
+
+    token = connectors._github_workspace_token(
+        conn, actor, organization_id, require_workflow_scope=True
+    )
+    repository = workspace_batches._github(token, "GET", f"/repos/{owner}/{repo}")
+    if repository.get("archived"):
+        raise HTTPException(status_code=409, detail="Ce dépôt GitHub est archivé.")
+    head = workspace_batches._github(
+        token, "GET", f"/repos/{owner}/{repo}/git/ref/heads/{base_branch.replace('/', '%2F')}"
+    )
+    base_sha = (head.get("object") or {}).get("sha")
+    if not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha):
+        raise HTTPException(status_code=502, detail="Impossible de confirmer le commit source du dépôt.")
+
+    run_id = uuid4()
+    nonce = base64.urlsafe_b64encode(__import__("secrets").token_bytes(32)).decode("ascii").rstrip("=")
+    work_branch = f"claude-codeur/{run_id.hex[:12]}"
+    conn.execute(
+        """insert into public.claude_codeur_runs
+           (id,organization_id,created_by,repository_owner,repository_name,
+            base_branch,base_sha,work_branch,objective,nonce_hash)
+           values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        (
+            run_id, organization_id, actor.id, owner, repo, base_branch,
+            base_sha, work_branch, objective, _nonce_hash(nonce),
+        ),
+    )
+    conn.commit()
+
+    try:
+        workspace_batches._github(
+            token,
+            "POST",
+            f"/repos/{owner}/{repo}/actions/workflows/claude-codeur.yml/dispatches",
+            {
+                "ref": "main",
+                "inputs": {
+                    "run_id": str(run_id),
+                    "nonce": nonce,
+                    "base_branch": base_branch,
+                    "base_sha": base_sha,
+                    "work_branch": work_branch,
+                    "objective": objective,
+                },
+            },
+        )
+    except Exception:
+        conn.execute(
+            "update public.claude_codeur_runs set status='failure', summary=%s, updated_at=now() where id=%s",
+            ("GitHub n'a pas accepté le lancement du runner Claude Codeur.", run_id),
+        )
+        conn.commit()
+        raise
+
+    record_event(conn, organization_id, actor.id, "workspace.claude_codeur_dispatched", {
+        "run_id": str(run_id),
+        "repository": f"{owner}/{repo}",
+        "branch": work_branch,
+        "base_sha": base_sha,
+    })
+    conn.commit()
+    return {
+        "run_id": str(run_id),
+        "status": "queued",
+        "repository": f"{owner}/{repo}",
+        "base_branch": base_branch,
+        "work_branch": work_branch,
+        "base_sha": base_sha,
+        "message": "Claude Codeur a été lancé dans un runner GitHub temporaire. Aucune modification n'est écrite sur main.",
+    }
+
+
+def issue_runtime_session(conn: Connection, oidc_token: str, run_id: UUID, nonce: str) -> dict:
+    claims = _verify_workflow_token(oidc_token)
+    row = conn.execute(
+        """select id,repository_owner,repository_name,work_branch,nonce_hash,status,expires_at
+           from public.claude_codeur_runs where id=%s for update""",
+        (run_id,),
+    ).fetchone()
+    if row is None or not hmac.compare_digest(row["nonce_hash"], _nonce_hash(nonce)):
+        raise HTTPException(status_code=404, detail="Session Claude Codeur introuvable.")
+    if row["status"] not in {"queued", "running"} or row["expires_at"] <= __import__("datetime").datetime.now(__import__("datetime").timezone.utc):
+        raise HTTPException(status_code=410, detail="Cette mission Claude Codeur a expiré ou est déjà terminée.")
+    github_run_id = int(claims["run_id"])
+    conn.execute(
+        """update public.claude_codeur_runs
+           set status='running',github_run_id=%s,updated_at=now() where id=%s""",
+        (github_run_id, run_id),
+    )
+    conn.commit()
+    runtime_token = _encode_token({
+        "aud": "harmonia-claude-codeur-proxy",
+        "scope": "anthropic:messages",
+        "run_id": str(run_id),
+        "github_run_id": github_run_id,
+        "repository": f"{row['repository_owner']}/{row['repository_name']}",
+        "branch": row["work_branch"],
+        "exp": int(time.time()) + 45 * 60,
+    })
+    return {"token": runtime_token, "expires_in": 2700}
+
+
+def _validate_report_files(files: Any) -> list[dict]:
+    if not isinstance(files, list) or len(files) > MAX_REPORT_FILES:
+        raise HTTPException(status_code=422, detail="Inventaire de fichiers Claude Codeur invalide.")
+    normalized = []
+    total = 0
+    for item in files:
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=422, detail="Fichier de rapport invalide.")
+        path = str(item.get("path") or "")
+        connectors._validate_workspace_path(path)
+        if path.startswith(".github/workflows/"):
+            raise HTTPException(status_code=403, detail="Claude Codeur ne peut pas modifier les workflows CI/CD.")
+        content = item.get("content")
+        if not isinstance(content, str) or len(content.encode("utf-8")) > 200_000:
+            raise HTTPException(status_code=413, detail="Un fichier généré dépasse la limite autorisée.")
+        total += len(content.encode("utf-8"))
+        if total > MAX_REPORT_BYTES:
+            raise HTTPException(status_code=413, detail="Le rapport de code dépasse 600 Ko.")
+        normalized.append({
+            "path": path,
+            "content": content,
+            "summary": str(item.get("summary") or "")[:2000],
+        })
+    return normalized
+
+
+def report_run(conn: Connection, oidc_token: str, payload: dict) -> dict:
+    claims = _verify_workflow_token(oidc_token)
+    try:
+        run_id = UUID(str(payload.get("run_id")))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Identifiant de mission invalide.") from None
+    nonce = payload.get("nonce")
+    if not isinstance(nonce, str) or len(nonce) < 32:
+        raise HTTPException(status_code=422, detail="Nonce de mission invalide.")
+
+    row = conn.execute(
+        """select id,repository_owner,repository_name,nonce_hash,status
+           from public.claude_codeur_runs where id=%s for update""",
+        (run_id,),
+    ).fetchone()
+    if row is None or not hmac.compare_digest(row["nonce_hash"], _nonce_hash(nonce)):
+        raise HTTPException(status_code=404, detail="Mission Claude Codeur introuvable.")
+    if row["status"] not in {"queued", "running"}:
+        raise HTTPException(status_code=409, detail="Cette mission Claude Codeur a déjà été clôturée.")
+    if int(claims["run_id"]) <= 0:
+        raise HTTPException(status_code=403, detail="Exécution GitHub Actions non reconnue.")
+
+    status = payload.get("status")
+    if status not in {"success", "failure"}:
+        raise HTTPException(status_code=422, detail="Statut final Claude Codeur invalide.")
+    files = _validate_report_files(payload.get("files", []))
+    tests = payload.get("tests_run") if isinstance(payload.get("tests_run"), list) else []
+    blockers = payload.get("blockers") if isinstance(payload.get("blockers"), list) else []
+    next_steps = payload.get("next_steps") if isinstance(payload.get("next_steps"), list) else []
+    if len(tests) > 40 or len(blockers) > 20 or len(next_steps) > 20:
+        raise HTTPException(status_code=422, detail="Le rapport Claude Codeur contient trop d'éléments.")
+    summary = str(payload.get("summary") or "")[:4000]
+    pr_url = str(payload.get("pull_request_url") or "")[:1000] or None
+    if pr_url and not re.fullmatch(
+        rf"https://github\.com/{re.escape(row['repository_owner'])}/{re.escape(row['repository_name'])}/pull/[0-9]+",
+        pr_url,
+    ):
+        raise HTTPException(status_code=422, detail="Lien de pull request non autorisé.")
+    if status == "success" and not pr_url:
+        raise HTTPException(status_code=422, detail="Une exécution réussie doit fournir sa pull request.")
+    report = {
+        "summary": summary,
+        "files": files,
+        "tests_run": tests,
+        "blockers": blockers,
+        "next_steps": next_steps,
+    }
+    conn.execute(
+        """update public.claude_codeur_runs
+           set status=%s,pull_request_url=%s,summary=%s,files_changed=%s,
+               tests_run=%s,blockers=%s,next_steps=%s,report=%s,updated_at=now()
+           where id=%s""",
+        (
+            status, pr_url, summary, Jsonb([{"path": f["path"], "summary": f["summary"]} for f in files]),
+            Jsonb(tests), Jsonb(blockers), Jsonb(next_steps), Jsonb(report), run_id,
+        ),
+    )
+    conn.commit()
+    return {"run_id": str(run_id), "status": status, "pull_request_url": pr_url}
+
+
+def get_run(conn: Connection, actor: AuthUser, organization_id: UUID, run_id: UUID) -> dict:
+    row = conn.execute(
+        """select id,repository_owner,repository_name,base_branch,base_sha,work_branch,
+                  status,pull_request_url,summary,files_changed,tests_run,blockers,next_steps,
+                  report,created_at,updated_at
+           from public.claude_codeur_runs
+           where id=%s and organization_id=%s and created_by=%s""",
+        (run_id, organization_id, actor.id),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Mission Claude Codeur introuvable.")
+    return {**dict(row), "id": str(row["id"])}
+
+
+def verify_proxy_token(token: str, expected_run_id: str | None = None) -> dict:
+    payload = _decode_token(token)
+    if expected_run_id and payload.get("run_id") != expected_run_id:
+        raise HTTPException(status_code=403, detail="Jeton Claude Codeur limité à une autre mission.")
+    return payload
+
+
+async def proxy_anthropic_request(
+    *,
+    path: str,
+    authorization: str | None,
+    body: bytes,
+    headers: dict[str, str],
+):
+    from fastapi.responses import Response, StreamingResponse
+
+    token = (authorization or "").removeprefix("Bearer ").strip()
+    if not token:
+        raise HTTPException(status_code=401, detail="Authentification Claude Codeur requise.")
+    _decode_token(token)
+    normalized_path = path.strip("/")
+    if normalized_path not in {"v1/messages", "v1/messages/count_tokens", "v1/models"}:
+        raise HTTPException(status_code=404, detail="Route Anthropic non autorisée.")
+    if len(body) > MAX_PROXY_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="Requête Claude Codeur trop volumineuse.")
+    settings = get_settings()
+    if not settings.anthropic_api_key:
+        raise HTTPException(status_code=503, detail="La clé Anthropic n'est pas configurée sur le serveur.")
+    if normalized_path == "v1/messages":
+        try:
+            request_data = json.loads(body or b"{}")
+            max_tokens = int(request_data.get("max_tokens", 0))
+        except Exception:
+            raise HTTPException(status_code=400, detail="Requête Anthropic invalide.") from None
+        if max_tokens < 1 or max_tokens > MAX_PROXY_OUTPUT_TOKENS:
+            raise HTTPException(status_code=422, detail="Le budget de sortie de Claude Codeur dépasse la limite autorisée.")
+
+    forwarded = {
+        "x-api-key": settings.anthropic_api_key,
+        "anthropic-version": headers.get("anthropic-version", "2023-06-01"),
+        "content-type": "application/json",
+        "accept": headers.get("accept", "application/json"),
+    }
+    if headers.get("anthropic-beta"):
+        forwarded["anthropic-beta"] = headers["anthropic-beta"]
+    client = httpx.AsyncClient(timeout=httpx.Timeout(900.0, connect=15.0))
+    try:
+        upstream_request = client.build_request(
+            "POST" if normalized_path != "v1/models" else "GET",
+            f"https://api.anthropic.com/{normalized_path}",
+            content=body if normalized_path != "v1/models" else None,
+            headers=forwarded,
+        )
+        upstream = await client.send(upstream_request, stream=True)
+    except httpx.HTTPError:
+        await client.aclose()
+        raise HTTPException(status_code=502, detail="Le service Anthropic est momentanément inaccessible.") from None
+
+    response_headers = {}
+    for key in ("content-type", "cache-control", "request-id", "anthropic-organization-id"):
+        if key in upstream.headers:
+            response_headers[key] = upstream.headers[key]
+    if "text/event-stream" in upstream.headers.get("content-type", ""):
+        async def stream_body():
+            try:
+                async for chunk in upstream.aiter_raw():
+                    yield chunk
+            finally:
+                await upstream.aclose()
+                await client.aclose()
+        return StreamingResponse(
+            stream_body(), status_code=upstream.status_code,
+            headers=response_headers, media_type=None,
+        )
+
+    response_body = await upstream.aread()
+    status_code = upstream.status_code
+    await upstream.aclose()
+    await client.aclose()
+    return Response(content=response_body, status_code=status_code, headers=response_headers)
