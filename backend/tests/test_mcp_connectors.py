@@ -272,7 +272,7 @@ def test_github_repository_audit_reads_critical_files_and_reports_evidence(monke
         "SUPABASE_MIGRATION_SOURCE_MARKER",
     ):
         assert marker in excerpt
-    assert "README: échec de lecture (HTTP 403)" in excerpt
+    assert "README: échec de lecture (403)" in excerpt
     assert "FICHIERS lus" not in excerpt
     assert "Fichiers lus:" in excerpt
     assert "tree_truncated=False" in excerpt
