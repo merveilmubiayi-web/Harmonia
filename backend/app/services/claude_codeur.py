@@ -423,7 +423,7 @@ def report_run(conn: Connection, oidc_token: str, payload: dict) -> dict:
 
     row = conn.execute(
         """select id,organization_id,created_by,repository_owner,repository_name,objective,
-                  mission_id,task_id,nonce_hash,status,github_run_id
+                  mission_id,task_id,nonce_hash,status,github_run_id,expires_at
            from public.claude_codeur_runs where id=%s for update""",
         (run_id,),
     ).fetchone()
@@ -431,6 +431,8 @@ def report_run(conn: Connection, oidc_token: str, payload: dict) -> dict:
         raise HTTPException(status_code=404, detail="Mission Claude Codeur introuvable.")
     if row["status"] not in {"queued", "running"}:
         raise HTTPException(status_code=409, detail="Cette mission Claude Codeur a déjà été clôturée.")
+    if row["expires_at"] <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=410, detail="Le délai de cette exécution Claude Codeur est expiré.")
     if (
         int(claims["run_id"]) <= 0
         or (
