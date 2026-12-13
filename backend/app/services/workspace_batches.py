@@ -124,8 +124,26 @@ def propose_batch(llm: LLMClient | None, *, objective: str, files: list[dict]) -
 
 def save_draft(conn: Connection, actor: AuthUser, org_id: UUID, payload: dict) -> dict:
     files = payload["files"]
-    if not files or len(files) > MAX_FILES:
+    if not isinstance(files, list) or not files or len(files) > MAX_FILES:
         raise HTTPException(status_code=422, detail="Un brouillon doit contenir de 1 à 20 fichiers.")
+    seen_paths = set()
+    total_bytes = 0
+    for item in files:
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=422, detail="Format de fichier de brouillon invalide.")
+        path = str(item.get("path") or "")
+        _validate_path(path)
+        if path in seen_paths:
+            raise HTTPException(status_code=422, detail="Un même fichier ne peut apparaître deux fois.")
+        seen_paths.add(path)
+        if not item.get("expected_sha"):
+            raise HTTPException(status_code=422, detail="Chaque fichier doit conserver son SHA source vérifié.")
+        content = item.get("content")
+        if not isinstance(content, str):
+            raise HTTPException(status_code=422, detail="Le contenu d'un fichier doit être du texte.")
+        total_bytes += len(content.encode("utf-8"))
+        if total_bytes > MAX_BUNDLE_BYTES:
+            raise HTTPException(status_code=413, detail="Le brouillon dépasse la limite de stockage.")
     encoded = json.dumps(files, ensure_ascii=False)
     if len(encoded.encode("utf-8")) > MAX_BUNDLE_BYTES + 20_000:
         raise HTTPException(status_code=413, detail="Le brouillon dépasse la limite de stockage.")
