@@ -5,6 +5,7 @@ MISSION_QUEUE_ENABLED=true ; un processus séparé (python -m app.mission_worker
 les consomme. Les baux avec jeton de génération empêchent un ancien worker
 de valider un job repris par un autre processus.
 """
+import json
 from uuid import UUID
 
 from psycopg import Connection
@@ -86,7 +87,7 @@ def claim_next_job(conn: Connection, worker_id: str, lease_seconds: int = 300) -
                 output = coalesce(output, '{}'::jsonb) || %s::jsonb
             where mission_id = any(%s) and status in ('queued', 'running')
             """,
-            (__import__("json").dumps(failure), mission_ids),
+            (json.dumps(failure), mission_ids),
         )
         conn.execute(
             "update public.missions set status = 'failed' where id = any(%s) and status = 'running'",
@@ -200,7 +201,7 @@ def fail_job(
                 output = coalesce(output, '{}'::jsonb) || %s::jsonb
             where mission_id = %s and status in ('queued', 'running')
             """,
-            (__import__("json").dumps(failure), job["mission_id"]),
+            (json.dumps(failure), job["mission_id"]),
         )
         conn.execute(
             "update public.missions set status = 'failed' where id = %s and status = 'running'",
