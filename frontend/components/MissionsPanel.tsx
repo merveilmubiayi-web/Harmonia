@@ -212,7 +212,7 @@ const STATUS_LABELS: Record<MissionStatus, { label: string; color: string }> = {
 
 function isStaleRunningMission(mission: Mission): boolean {
   const updatedAt = Date.parse(mission.updated_at);
-  return mission.status === "running" && Number.isFinite(updatedAt) && Date.now() - updatedAt > 5 * 60 * 1000;
+  return mission.status === "running" && Number.isFinite(updatedAt) && Date.now() - updatedAt > 60 * 60 * 1000;
 }
 
 function StatusBadge({ status, stale = false }: { status: MissionStatus; stale?: boolean }) {
