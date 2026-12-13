@@ -947,7 +947,12 @@ def _github_agent_repository_context(
         if not isinstance(item, dict) or item.get("type") != "blob":
             continue
         path = str(item.get("path") or "")
-        if not path or _workspace_path_is_protected(path):
+        parts = [part.lower() for part in path.split("/")]
+        workflow_definition = (
+            len(parts) > 2 and parts[0] == ".github" and parts[1] == "workflows"
+            and path.lower().endswith((".yml", ".yaml"))
+        )
+        if not path or (_workspace_path_is_protected(path) and not workflow_definition):
             continue
         parts = [part.lower() for part in path.split("/")]
         if any(part in {"node_modules", ".next", "dist", "build", "vendor", "__pycache__", ".git"} for part in parts):
