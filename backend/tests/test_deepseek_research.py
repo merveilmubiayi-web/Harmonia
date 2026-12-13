@@ -90,7 +90,7 @@ def test_exa_search_sends_filters_and_returns_normalized_sources(monkeypatch):
 
     assert calls["url"] == "https://api.exa.ai/search"
     assert calls["headers"]["x-api-key"] == "test-exa-key"
-    assert calls["body"]["numResults"] == 15
+    assert calls["body"]["numResults"] == 10
     assert calls["body"]["includeDomains"] == ["example.org"]
     assert calls["body"]["startPublishedDate"] == "2026-01-01"
     assert data["results"][0]["url"] == "https://example.org/report"
@@ -145,7 +145,7 @@ def test_exa_fetch_uses_contents_endpoint_and_bounds_page_text(monkeypatch):
 
     assert calls["url"] == "https://api.exa.ai/contents"
     assert calls["body"]["urls"] == ["https://example.org/page"]
-    assert calls["body"]["text"]["maxCharacters"] == 12000
+    assert calls["body"]["text"]["maxCharacters"] == 8000
     assert data["readable"] is True
     assert data["text"] == "Verified page text"
 
