@@ -23,10 +23,10 @@ def _text_values(value: object) -> list[str]:
 
 def _safe_search_text(value: object, limit: int = 240) -> str:
     text = " ".join(_text_values(value))
-    text = re.sub(r"(?i)\\b[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}\\b", " ", text)
-    text = re.sub(r"https?://\\S+|www\\.\\S+", " ", text)
-    text = re.sub(r"(?<!\\w)(?:\\+?\\d[\\d .()/-]{7,}\\d)(?!\\w)", " ", text)
-    text = re.sub(r"\\s+", " ", text).strip(" ,;|")
+    text = re.sub(r"(?i)\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b", " ", text)
+    text = re.sub(r"https?://\S+|www\.\S+", " ", text)
+    text = re.sub(r"(?<!\w)(?:\+?\d[\d .()/-]{7,}\d)(?!\w)", " ", text)
+    text = re.sub(r"\s+", " ", text).strip(" ,;|")
     return text[:limit]
 
 
@@ -44,4 +44,4 @@ def build_recruitment_search_query(objective: str, profile: Mapping | None, task
     safe_objective = _safe_search_text(objective, 360)
     parts = ["offres emploi stage freelance", _safe_search_text(task_title, 120), safe_objective, *safe_profile]
     query = " ".join(part for part in parts if part)
-    return re.sub(r"\\s+", " ", query).strip()[:900]
+    return re.sub(r"\s+", " ", query).strip()[:900]
