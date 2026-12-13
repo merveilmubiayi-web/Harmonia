@@ -175,6 +175,8 @@ def start_run(
                 "inputs": {
                     "run_id": str(run_id),
                     "nonce": nonce,
+                    "target_owner": owner,
+                    "target_repo": repo,
                     "base_branch": base_branch,
                     "base_sha": base_sha,
                     "work_branch": work_branch,
@@ -211,7 +213,7 @@ def start_run(
 def issue_runtime_session(conn: Connection, oidc_token: str, run_id: UUID, nonce: str) -> dict:
     claims = _verify_workflow_token(oidc_token)
     row = conn.execute(
-        """select id,repository_owner,repository_name,work_branch,nonce_hash,status,expires_at
+        """select id,organization_id,created_by,repository_owner,repository_name,work_branch,nonce_hash,status,expires_at
            from public.claude_codeur_runs where id=%s for update""",
         (run_id,),
     ).fetchone()
@@ -225,6 +227,12 @@ def issue_runtime_session(conn: Connection, oidc_token: str, run_id: UUID, nonce
            set status='running',github_run_id=%s,updated_at=now() where id=%s""",
         (github_run_id, run_id),
     )
+    checkout_token = connectors._github_workspace_token(
+        conn,
+        AuthUser(id=row["created_by"], email=None),
+        row["organization_id"],
+        require_workflow_scope=True,
+    )
     conn.commit()
     runtime_token = _encode_token({
         "aud": "harmonia-claude-codeur-proxy",
@@ -235,7 +243,11 @@ def issue_runtime_session(conn: Connection, oidc_token: str, run_id: UUID, nonce
         "branch": row["work_branch"],
         "exp": int(time.time()) + 45 * 60,
     })
-    return {"token": runtime_token, "expires_in": 2700}
+    return {
+        "token": runtime_token,
+        "checkout_token": checkout_token,
+        "expires_in": 2700,
+    }
 
 
 def _validate_report_files(files: Any) -> list[dict]:
