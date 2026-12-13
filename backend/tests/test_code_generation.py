@@ -41,6 +41,8 @@ def test_codeur_generates_a_complete_multi_file_project_bundle():
     ".env",
     ".env.production",
     "src/.env.local",
+    ".env.example",
+    "certificates/signing.pem",
     "secrets/private.json",
     "keys/id_rsa",
     "node_modules/pkg/index.js",
@@ -69,7 +71,10 @@ def test_codeur_rejects_duplicate_paths_and_oversized_project():
         CodeProjectProposal(
             project_name="demo",
             summary="Projet",
-            files=[{"path": "large.txt", "content": "x" * 200_001}] * 4,
+            files=[
+                {"path": f"large-{index}.txt", "content": "x" * 160_001}
+                for index in range(4)
+            ],
         )
 
 
