@@ -23,6 +23,7 @@ def _text_values(value: object) -> list[str]:
 
 def _safe_search_text(value: object, limit: int = 240) -> str:
     text = " ".join(_text_values(value))
+    text = re.sub(r"(?i)\b(?:je m'appelle|mon nom est|my name is)\s+[^,.;\n]+", " ", text)
     text = re.sub(r"(?i)\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b", " ", text)
     text = re.sub(r"https?://\S+|www\.\S+", " ", text)
     text = re.sub(r"(?<!\w)(?:\+?\d[\d .()/-]{7,}\d)(?!\w)", " ", text)
