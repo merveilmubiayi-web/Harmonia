@@ -200,9 +200,10 @@ def test_deepseek_tool_loop_requires_two_distinct_successful_searches(monkeypatc
             })
 
     class FakeMessage:
-        def __init__(self, *, tool_calls=None, content=None):
+        def __init__(self, *, tool_calls=None, content=None, reasoning_content=None):
             self.tool_calls = tool_calls
             self.content = content
+            self.reasoning_content = reasoning_content
 
         def model_dump(self, exclude_none=True):
             if self.tool_calls:
@@ -229,13 +230,16 @@ def test_deepseek_tool_loop_requires_two_distinct_successful_searches(monkeypatc
         )
 
     messages = [
-        FakeMessage(tool_calls=[tool_call("official filings", "call-1")]),
-        FakeMessage(tool_calls=[tool_call("independent market analysis", "call-2")]),
-        FakeMessage(content='{"summary":"verified"}'),
+        FakeMessage(tool_calls=[tool_call("official filings", "call-1")], reasoning_content="reasoning-1"),
+        FakeMessage(tool_calls=[tool_call("independent market analysis", "call-2")], reasoning_content="reasoning-2"),
+        FakeMessage(content='{"summary":"verified"}', reasoning_content="reasoning-final"),
     ]
+
+    request_history = []
 
     class FakeCompletions:
         def create(self, **kwargs):
+            request_history.append(kwargs["messages"])
             return SimpleNamespace(choices=[SimpleNamespace(message=messages.pop(0))])
 
     fake_client = SimpleNamespace(
@@ -261,3 +265,8 @@ def test_deepseek_tool_loop_requires_two_distinct_successful_searches(monkeypatc
     assert result["summary"] == "verified"
     assert len(result["_tool_evidence"]) == 2
     assert all(isinstance(item["result"], dict) for item in result["_tool_evidence"])
+    assert any(
+        item.get("reasoning_content") == "reasoning-1"
+        for item in request_history[1]
+        if item.get("role") == "assistant"
+    )
