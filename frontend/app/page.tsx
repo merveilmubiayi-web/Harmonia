@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { useAuth } from "./providers";
 import { AuthScreen } from "@/components/AuthScreen";
 import { SplashScreen } from "@/components/SplashScreen";
