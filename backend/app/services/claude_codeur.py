@@ -249,7 +249,7 @@ def start_run(
         workspace_batches._github(
             token,
             "POST",
-            f"/repos/{owner}/{repo}/actions/workflows/claude-codeur.yml/dispatches",
+            f"/repos/{GITHUB_REPOSITORY}/actions/workflows/claude-codeur.yml/dispatches",
             {
                 "ref": "main",
                 "inputs": {
