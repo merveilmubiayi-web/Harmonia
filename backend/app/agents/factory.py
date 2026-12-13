@@ -72,7 +72,9 @@ class SpecialistAgentFactory:
                 "\"sources\":[{\"title\":\"...\",\"url\":\"URL Exa exacte\",\"used_for\":\"...\}],"
                 "\"confidence\":\"haute|moyenne|basse\",\"limitations\":[\"...\"]}. "
                 "Effectue au moins deux requêtes exa_search distinctes avant de conclure. "
-                "Les URL de sources doivent provenir des résultats exa_search ou exa_find_similar reçus."
+                "Les URL de sources doivent provenir des résultats exa_search ou exa_find_similar reçus. "
+                "Respecte strictement constraints.max_sources, freshness_days, domains_allow et domains_deny ; "
+                "transmets domains_allow à include_domains et domains_deny à exclude_domains dans chaque recherche."
             )
         user_payload = {
             "instruction": state["instruction"],
@@ -87,10 +89,22 @@ class SpecialistAgentFactory:
             if not isinstance(contract, dict):
                 contract = {}
             constraints = contract.get("constraints") if isinstance(contract.get("constraints"), dict) else {}
-            max_sources = max(1, min(int(constraints.get("max_sources", 15) or 15), 15))
+            try:
+                max_sources = max(1, min(int(constraints.get("max_sources", 15) or 15), 15))
+            except (TypeError, ValueError):
+                max_sources = 15
             freshness_days = constraints.get("freshness_days", 90)
             if freshness_days is not None:
-                freshness_days = max(1, min(int(freshness_days), 3650))
+                try:
+                    freshness_days = max(1, min(int(freshness_days), 3650))
+                except (TypeError, ValueError):
+                    freshness_days = 90
+            domains_allow = constraints.get("domains_allow", [])
+            domains_deny = constraints.get("domains_deny", [])
+            if not isinstance(domains_allow, list):
+                domains_allow = []
+            if not isinstance(domains_deny, list):
+                domains_deny = []
             output_format = contract.get("output_format", "synthese_avec_sources")
             if output_format not in {"synthese_avec_sources", "liste_brute", "rapport_structure"}:
                 output_format = "synthese_avec_sources"
@@ -100,8 +114,8 @@ class SpecialistAgentFactory:
                     "language": str(constraints.get("language") or "fr")[:20],
                     "max_sources": max_sources,
                     "freshness_days": freshness_days,
-                    "domains_allow": [str(x)[:200] for x in constraints.get("domains_allow", [])[:30]],
-                    "domains_deny": [str(x)[:200] for x in constraints.get("domains_deny", [])[:30]],
+                    "domains_allow": [str(x)[:200] for x in domains_allow[:30]],
+                    "domains_deny": [str(x)[:200] for x in domains_deny[:30]],
                 },
                 "output_format": output_format,
                 "demande_originale": state["original_request"],
@@ -180,8 +194,8 @@ class SpecialistAgentFactory:
             payload = {
                 "summary": str(payload.get("summary") or ""),
                 "findings": [str(item) for item in findings if item is not None][:20],
-                "sources": source_urls[:15],
-                "source_details": source_details[:15],
+                "sources": source_urls[:max_sources],
+                "source_details": source_details[:max_sources],
                 "missing_data": [str(item) for item in limitations if item is not None][:20],
                 "risks": risks,
                 "opportunities": [],
