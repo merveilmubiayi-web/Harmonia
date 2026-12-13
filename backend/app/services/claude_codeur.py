@@ -135,10 +135,14 @@ def resolve_github_repository(
     token = connectors._github_workspace_token(
         conn, actor, organization_id, require_workflow_scope=True
     )
-    direct = re.search(r"(?:github\.com/)?([A-Za-z0-9_.-]{1,39})/([A-Za-z0-9_.-]{1,100})", query or "")
+    github_url = re.search(
+        r"https?://github\\.com/([A-Za-z0-9_.-]{1,39})/([A-Za-z0-9_.-]{1,100})",
+        query or "",
+        re.IGNORECASE,
+    )
     repository = None
-    if direct:
-        owner, repo_name = direct.group(1), direct.group(2).rstrip(".,;:)")
+    if github_url:
+        owner, repo_name = github_url.group(1), github_url.group(2).removesuffix(".git")
         connectors._validate_github_repo(owner, repo_name)
         repository = connectors._github_api_get(token, f"/repos/{owner}/{repo_name}")
     else:
@@ -150,37 +154,48 @@ def resolve_github_repository(
         })
         if not isinstance(repositories, list) or not repositories:
             raise HTTPException(status_code=404, detail="Aucun dépôt GitHub accessible n'est connecté à Harmonia.")
-        stop_words = {
-            "modifie", "modifier", "corrige", "corriger", "developpe", "developper",
-            "depot", "repository", "repo", "github", "dans", "sur", "mon", "ma",
-            "le", "la", "les", "pour", "avec", "application", "site", "code",
-        }
-        query_tokens = {
-            word for word in re.findall(r"[a-z0-9_-]{3,}", (query or "").casefold())
-            if word not in stop_words
-        }
-        ranked = []
-        for item in repositories:
-            if not isinstance(item, dict) or not item.get("full_name"):
-                continue
-            full_name = str(item.get("full_name") or "").casefold()
-            repo_name = str(item.get("name") or "").casefold()
-            description = str(item.get("description") or "").casefold()
-            searchable = full_name + " " + repo_name + " " + description
-            score = sum(3 if word in repo_name else 2 if word in full_name else 1
-                        for word in query_tokens if word in searchable)
-            if score:
-                ranked.append((score, item))
-        ranked.sort(key=lambda item: (-item[0], str(item[1].get("full_name") or "")))
-        if ranked and (len(ranked) == 1 or ranked[0][0] > ranked[1][0]):
-            repository = ranked[0][1]
-        elif len(repositories) == 1:
-            repository = repositories[0]
+        explicit_matches = []
+        for owner, repo_name in re.findall(r"\\b([A-Za-z0-9_.-]{1,39})/([A-Za-z0-9_.-]{1,100})\\b", query or ""):
+            full_name = f"{owner}/{repo_name}".casefold()
+            match = next((item for item in repositories if str(item.get("full_name") or "").casefold() == full_name), None)
+            if match:
+                explicit_matches.append(match)
+        if explicit_matches:
+            repository = explicit_matches[0]
         else:
-            raise HTTPException(
-                status_code=409,
-                detail="Plusieurs dépôts GitHub sont accessibles. Précise le dépôt au format propriétaire/nom, par exemple organisation/projet.",
-            )
+            stop_words = {
+                "modifie", "modifier", "corrige", "corriger", "developpe", "developper",
+                "depot", "repository", "repo", "github", "dans", "sur", "mon", "ma",
+                "le", "la", "les", "pour", "avec", "application", "site", "code",
+            }
+            query_tokens = {
+                word for word in re.findall(r"[a-z0-9_-]{3,}", (query or "").casefold())
+                if word not in stop_words
+            }
+            ranked = []
+            for item in repositories:
+                if not isinstance(item, dict) or not item.get("full_name"):
+                    continue
+                full_name = str(item.get("full_name") or "").casefold()
+                repo_name = str(item.get("name") or "").casefold()
+                description = str(item.get("description") or "").casefold()
+                searchable = full_name + " " + repo_name + " " + description
+                score = sum(
+                    3 if word in repo_name else 2 if word in full_name else 1
+                    for word in query_tokens if word in searchable
+                )
+                if score:
+                    ranked.append((score, item))
+            ranked.sort(key=lambda item: (-item[0], str(item[1].get("full_name") or "")))
+            if ranked and (len(ranked) == 1 or ranked[0][0] > ranked[1][0]):
+                repository = ranked[0][1]
+            elif len(repositories) == 1:
+                repository = repositories[0]
+            else:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Plusieurs dépôts GitHub sont accessibles. Précise le dépôt au format propriétaire/nom, par exemple organisation/projet.",
+                )
     if not isinstance(repository, dict) or not repository.get("full_name"):
         raise HTTPException(status_code=404, detail="Le dépôt GitHub demandé n'est pas accessible.")
     if repository.get("archived"):
