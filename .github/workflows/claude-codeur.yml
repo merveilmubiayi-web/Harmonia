@@ -302,6 +302,21 @@ jobs:
                 ;;
             esac
           done < /tmp/claude-codeur-changes.txt
+          python - <<'PY'
+          from pathlib import Path
+          total = 0
+          for line in Path("/tmp/claude-codeur-changes.txt").read_text().splitlines():
+              _, path = line.split("\t", 1)
+              file = Path(path)
+              if not file.is_file():
+                  raise SystemExit(f"Fichier supprimé ou non régulier: {path}")
+              size = file.stat().st_size
+              if size > 200_000:
+                  raise SystemExit(f"Fichier trop volumineux: {path}")
+              total += size
+              if total > 600_000:
+                  raise SystemExit("Limite totale de 600 Ko dépassée.")
+          PY
 
       - name: Build frontend
         id: frontend-test
