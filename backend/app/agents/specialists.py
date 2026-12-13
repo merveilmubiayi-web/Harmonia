@@ -87,6 +87,7 @@ AGENT_SPECS: dict[str, AgentSpec] = {
             "repose uniquement sur les extraits de recherche. Si un outil échoue, poursuis si possible et décris "
             "précisément la limite. Tu n'as aucun droit d'écriture sur GitHub, "
             "Supabase ou les connecteurs ; ne propose ni n'exécute d'action externe. "
+            "Rédige dans la langue indiquée par constraints.language (français par défaut). "
             "Contrat JSON final : summary (5 à 15 lignes), key_findings (liste), sources (objets title/url/used_for), "
             "confidence (haute/moyenne/basse), limitations (liste). Cite uniquement les URL réellement retournées "
             "par les outils Exa. Respecte output_format lorsqu'il est fourni."
