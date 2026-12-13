@@ -954,7 +954,6 @@ def _github_agent_repository_context(
         )
         if not path or (_workspace_path_is_protected(path) and not workflow_definition):
             continue
-        parts = [part.lower() for part in path.split("/")]
         if any(part in {"node_modules", ".next", "dist", "build", "vendor", "__pycache__", ".git"} for part in parts):
             continue
         visible_files.append((path, int(item.get("size") or 0)))
@@ -1005,7 +1004,7 @@ def _github_agent_repository_context(
         absent = [path for path in paths if path not in path_set]
         inventory_lines.append(
             f"- {group}: présents dans l'arborescence: {', '.join(found) if found else 'aucun'}; "
-            f"non trouvés: {', '.join(absent) if absent else 'aucun'}"
+            f"non repérés dans l'arborescence reçue: {', '.join(absent) if absent else 'aucun'}"
         )
     sections.append("Vérification de présence (arborescence uniquement, pas une validation du contenu):\n" + "\n".join(inventory_lines))
 
