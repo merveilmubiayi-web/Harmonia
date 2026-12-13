@@ -11,6 +11,14 @@ on:
         description: One-time backend-issued nonce
         required: true
         type: string
+      target_owner:
+        description: GitHub repository owner
+        required: true
+        type: string
+      target_repo:
+        description: GitHub repository name
+        required: true
+        type: string
       base_branch:
         description: Source branch to inspect
         required: true
@@ -29,8 +37,7 @@ on:
         type: string
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
   id-token: write
 
 concurrency:
@@ -60,6 +67,8 @@ jobs:
       HARMONIA_API_URL: https://harmonia-api-r502.onrender.com
       RUN_ID: ${{ inputs.run_id }}
       RUN_NONCE: ${{ inputs.nonce }}
+      TARGET_OWNER: ${{ inputs.target_owner }}
+      TARGET_REPO: ${{ inputs.target_repo }}
       BASE_BRANCH: ${{ inputs.base_branch }}
       BASE_SHA: ${{ inputs.base_sha }}
       WORK_BRANCH: ${{ inputs.work_branch }}
@@ -70,19 +79,6 @@ jobs:
       - name: Mask one-time nonce
         shell: bash
         run: echo "::add-mask::$RUN_NONCE"
-
-      - name: Checkout exact source commit without persisted credentials
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: ${{ inputs.base_sha }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Create isolated work branch
-        shell: bash
-        run: |
-          set -euo pipefail
-          git switch --create "$WORK_BRANCH"
 
       - name: Request GitHub OIDC token for Harmonia
         id: oidc
@@ -106,7 +102,28 @@ jobs:
             -H "Content-Type: application/json" \
             --data "$(jq -n --arg run_id "$RUN_ID" --arg nonce "$RUN_NONCE" '{run_id:$run_id,nonce:$nonce}')")"
           runtime_token="$(jq -er '.token' <<< "$response")"
+          checkout_token="$(jq -er '.checkout_token' <<< "$response")"
           echo "::add-mask::$runtime_token"
+          echo "::add-mask::$checkout_token"
+          cat > /tmp/harmonia-git-askpass.sh <<'ASKPASS'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\\n' "x-access-token" ;;
+            *Password*) printf '%s\\n' "$CHECKOUT_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          ASKPASS
+          chmod 700 /tmp/harmonia-git-askpass.sh
+          export CHECKOUT_TOKEN="$checkout_token"
+          export GIT_ASKPASS=/tmp/harmonia-git-askpass.sh
+          export GIT_TERMINAL_PROMPT=0
+          git init .
+          git remote add origin "https://github.com/$TARGET_OWNER/$TARGET_REPO.git"
+          git fetch --no-tags origin "$BASE_SHA"
+          git checkout --detach FETCH_HEAD
+          git switch --create "$WORK_BRANCH"
+          rm -f /tmp/harmonia-git-askpass.sh
+          unset CHECKOUT_TOKEN GIT_ASKPASS GIT_TERMINAL_PROMPT checkout_token
           echo "runtime_token=$runtime_token" >> "$GITHUB_OUTPUT"
 
       - name: Install pinned Claude Code CLI
@@ -251,12 +268,39 @@ jobs:
         working-directory: backend
         run: pytest -q
 
+      - name: Request fresh OIDC token for the GitHub delivery step
+        id: pr-oidc
+        if: success()
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea
+        with:
+          script: |
+            const token = await core.getIDToken("harmonia-claude-codeur");
+            core.setSecret(token);
+            core.setOutput("token", token);
+
+      - name: Obtain GitHub delivery credential after Claude has finished
+        id: pr-checkout
+        if: success()
+        shell: bash
+        env:
+          GITHUB_OIDC_TOKEN: ${{ steps.pr-oidc.outputs.token }}
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent --show-error --max-time 90 \
+            -X POST "$HARMONIA_API_URL/api/v1/internal/claude-codeur/session" \
+            -H "Authorization: Bearer $GITHUB_OIDC_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data "$(jq -n --arg run_id "$RUN_ID" --arg nonce "$RUN_NONCE" '{run_id:$run_id,nonce:$nonce}')")"
+          checkout_token="$(jq -er '.checkout_token' <<< "$response")"
+          echo "::add-mask::$checkout_token"
+          echo "checkout_token=$checkout_token" >> "$GITHUB_OUTPUT"
+
       - name: Create pull request from the isolated branch
         id: create-pr
         if: success()
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.pr-checkout.outputs.checkout_token }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
