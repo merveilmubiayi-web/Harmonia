@@ -766,7 +766,16 @@ def issue_claude_codeur_runtime_session(
     except (TypeError, ValueError):
         raise HTTPException(status_code=422, detail="Identifiant de mission invalide.") from None
     return claude_codeur_service.issue_runtime_session(
-        conn, bearer, run_id, str(payload.get("nonce") or "")
+        conn,
+        bearer,
+        run_id,
+        str(payload.get("nonce") or ""),
+        target_owner=str(payload.get("target_owner") or ""),
+        target_repo=str(payload.get("target_repo") or ""),
+        base_branch=str(payload.get("base_branch") or ""),
+        base_sha=str(payload.get("base_sha") or ""),
+        work_branch=str(payload.get("work_branch") or ""),
+        objective=str(payload.get("objective") or ""),
     )
 
 
