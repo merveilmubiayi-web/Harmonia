@@ -28,6 +28,10 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
   const widgetRef = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string | null>(null);
 
+  function requireSignIn(feature: string) {
+    setError(`${feature} est réservé aux utilisateurs connectés. Connectez-vous pour continuer.`);
+  }
+
   useEffect(() => {
     if (!SITE_KEY || !widgetRef.current) return;
     let cancelled = false;
@@ -103,7 +107,7 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
             {messages.length === 0 && <div style={{ margin: "auto", textAlign: "center", maxWidth: 560 }}>
               <img src="/brand/harmonia-mark.webp" alt="" width="48" height="48" style={{ objectFit: "contain", marginBottom: 14 }} />
               <h1 style={{ fontSize: 25, margin: "0 0 10px" }}>Bonjour, je suis Atlas.</h1>
-              <p style={{ color: "var(--text-muted)", lineHeight: 1.7 }}>Posez-moi vos questions et découvrez Harmonia. Pour lancer une mission ou analyser un CV, connectez-vous à votre espace.</p>
+              <p style={{ color: "var(--text-muted)", lineHeight: 1.7 }}>Posez-moi vos questions et découvrez Harmonia. Les missions et les analyses de CV sont accessibles après connexion.</p>\n              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 9, marginTop: 18 }}>\n                <button type="button" className="btn" onClick={() => requireSignIn("La création de mission")}>＋ Créer une mission</button>\n                <button type="button" className="btn" onClick={() => requireSignIn("L’analyse de CV")}>Analyser un CV</button>\n              </div>
             </div>}
             {messages.map((item, index) => <div key={index} style={{ alignSelf: item.role === "user" ? "flex-end" : "stretch", maxWidth: item.role === "user" ? "86%" : "100%", padding: item.role === "user" ? "12px 15px" : "12px 0", borderRadius: 14, background: item.role === "user" ? "var(--bg-raised)" : "transparent", border: item.role === "user" ? "1px solid var(--border)" : "0", lineHeight: 1.7, whiteSpace: "pre-wrap" }}>
               {item.role === "assistant" && <div className="brand-wordmark" style={{ color: "var(--accent-strong)", fontSize: 10, marginBottom: 7 }}>ATLAS</div>}
