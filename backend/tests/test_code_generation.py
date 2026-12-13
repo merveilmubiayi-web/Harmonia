@@ -30,7 +30,7 @@ def test_codeur_generates_a_complete_multi_file_project_bundle():
     result = generate_code_project(llm, objective="Crée un site vitrine")
 
     assert [item["path"] for item in result["files"]] == ["index.html", "styles.css"]
-    assert "contenu COMPLET" in llm.calls[0][0]
+    assert "CONTENU COMPLET" in llm.calls[0][0]
     assert "Crée un site vitrine" in llm.calls[0][1]
     assert "Aucun test navigateur exécuté." in result["risks"]
 
