@@ -354,7 +354,7 @@ def build_plan(
                 agent_key="claude_codeur",
                 title=TASK_TITLES["claude_codeur"],
                 instruction=message,
-                action="external_write",
+                action="draft",
             ),
             PlannedTask(
                 agent_key="code_auditor",
