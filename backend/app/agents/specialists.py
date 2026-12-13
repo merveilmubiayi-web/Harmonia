@@ -207,7 +207,7 @@ def run_agent(
         ]
         repair_system = (
             system
-            + "\\n\\n[CORRECTION OBLIGATOIRE — TENTATIVE UNIQUE]\\n"
+            + "\n\n[CORRECTION OBLIGATOIRE — TENTATIVE UNIQUE]\n"
             + "La réponse précédente ne respecte pas le schéma AgentOutput. "
             + "Renvoie un objet JSON complet avec summary (texte), findings, sources, "
             + "missing_data, risks, opportunities, visuals et actions (tableaux). "
