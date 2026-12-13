@@ -5,7 +5,7 @@ from app.services.recruitment_search import build_recruitment_search_query
 
 def test_recruitment_query_uses_relevant_profile_fields_without_contact_details():
     query = build_recruitment_search_query(
-        "Je cherche un emploi qui correspond à mon profil",
+        "Je m'appelle Merveil Tshibasu, je cherche un emploi qui correspond à mon profil",
         {
             "display_name": "Merveil Tshibasu",
             "phone": "+243 812 345 678",
