@@ -6,7 +6,6 @@ import hmac
 import json
 import logging
 import os
-import time
 import urllib.parse
 import urllib.request
 from typing import Literal
@@ -56,7 +55,7 @@ def _verify_turnstile(token: str, remote_ip: str | None, secret: str, expected_h
 
 def _visitor_hash(request: Request, secret: str) -> str:
     forwarded = request.headers.get("x-forwarded-for", "")
-    ip = forwarded.split(",")[-1].strip() if forwarded else (request.client.host if request.client else "unknown")
+    ip = (request.headers.get("cf-connecting-ip") or forwarded.split(",")[0].strip() or (request.client.host if request.client else "unknown"))
     agent = request.headers.get("user-agent", "")[:300]
     return hmac.new(secret.encode(), f"{ip}|{agent}".encode(), hashlib.sha256).hexdigest()
 
@@ -77,7 +76,7 @@ def public_guest_chat(payload: GuestChatRequest, request: Request, conn=Depends(
     if llm is None:
         raise HTTPException(status_code=503, detail="Le service IA est temporairement indisponible.")
     forwarded = request.headers.get("x-forwarded-for", "")
-    remote_ip = forwarded.split(",")[-1].strip() if forwarded else (request.client.host if request.client else None)
+    remote_ip = request.headers.get("cf-connecting-ip") or (forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else None))
     if not _verify_turnstile(payload.turnstile_token, remote_ip, turnstile_secret, expected_host):
         raise HTTPException(status_code=403, detail="Vérification anti-robot invalide. Recommencez.")
     visitor_hash = _visitor_hash(request, fingerprint_secret)
