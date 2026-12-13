@@ -69,7 +69,7 @@ class SpecialistAgentFactory:
             system += (
                 "\n\nCONTRAT DE SORTIE PRIORITAIRE — JSON UNIQUEMENT : "
                 "{\"summary\":\"5 à 15 lignes\",\"key_findings\":[\"...\"],"
-                "\"sources\":[{\"title\":\"...\",\"url\":\"URL Exa exacte\",\"used_for\":\"...\}],"
+                "\"sources\":[{\"title\":\"...\",\"url\":\"URL Exa exacte\",\"used_for\":\"...\"}],"
                 "\"confidence\":\"haute|moyenne|basse\",\"limitations\":[\"...\"]}. "
                 "Effectue au moins deux requêtes exa_search distinctes avant de conclure. "
                 "Les URL de sources doivent provenir des résultats exa_search ou exa_find_similar reçus. "
