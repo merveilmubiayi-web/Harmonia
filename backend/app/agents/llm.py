@@ -132,7 +132,7 @@ class OpenAIJSONClient:
                         query_value = arguments.get("query")
                         if isinstance(query_value, str) and query_value.strip():
                             distinct_search_queries.add(" ".join(query_value.casefold().split()))
-                    if include_tool_evidence and call.function.name.startswith("exa_"):
+                    if include_tool_evidence and (call.function.name.startswith("exa_") or call.function.name == "fetch_url"):
                         try:
                             parsed_result = json.loads(content)
                             if isinstance(parsed_result, str):
