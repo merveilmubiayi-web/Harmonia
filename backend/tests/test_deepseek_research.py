@@ -173,7 +173,7 @@ def test_deepseek_reasoner_is_available_and_routed_for_deep_research():
         llm=None,
     )
 
-    assert any(task.agent_key == "deepseek_reasoner" for task in tasks)
+    assert [task.agent_key for task in tasks] == ["deepseek_reasoner"]
     assert mode == "mots-cles"
     assert can_use_agent(Role.MEMBER, "deepseek_reasoner")
 
