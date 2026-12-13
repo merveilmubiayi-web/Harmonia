@@ -1294,6 +1294,21 @@ def resume_mission(
     mission = mission_db.lock_mission(conn, organization_id=organization_id, mission_id=mission_id)
     if mission["status"] not in {"waiting_approval", "paused", "running"}:
         raise HTTPException(status_code=409, detail="Cette mission n'est pas en pause et ne peut pas être reprise.")
+    if mission["status"] == "running":
+        external = conn.execute(
+            """select r.status,r.expires_at
+               from public.tasks t
+               join public.claude_codeur_runs r
+                 on r.id=(t.output->>'external_run_id')::uuid
+               where t.mission_id=%s and t.status='running'
+               order by r.created_at desc limit 1""",
+            (mission_id,),
+        ).fetchone()
+        if external and external["status"] in {"queued", "running"} and external["expires_at"] > datetime.now(timezone.utc):
+            raise HTTPException(
+                status_code=409,
+                detail="Claude Codeur travaille encore dans son runner isolé. La mission reprendra automatiquement à la réception de son rapport.",
+            )
 
     lock_acquired = False
     if mission["status"] in {"paused", "running"}:
@@ -1345,6 +1360,7 @@ def resume_mission(
             "objective": mission["objective"],
             "resume": True,
             "paused": False,
+            "external_wait": False,
         })
         return _result(conn, organization_id, mission_id, final)
     except Exception:
