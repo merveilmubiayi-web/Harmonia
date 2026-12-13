@@ -64,7 +64,7 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
       if (widgetId.current && window.turnstile) window.turnstile.remove(widgetId.current);
       widgetId.current = null;
     };
-  }, []);
+  }, [needsChallenge]);
 
   async function send(event: FormEvent) {
     event.preventDefault();
@@ -94,6 +94,7 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
       setBusy(false);
       setToken("");
       if (widgetId.current && window.turnstile) window.turnstile.reset(widgetId.current);
+      setNeedsChallenge(true);
     }
   }
 
