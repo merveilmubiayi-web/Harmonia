@@ -47,6 +47,7 @@ from app.services import opportunities as opportunity_service
 from app.services import management_insights
 from app.services import agent_registry as agent_registry_service
 from app.services.marketplaces import search_domains_for_query
+from app.services.recruitment_search import build_recruitment_search_query
 from app.reliability.retry import retry_transient
 from app.reliability.breakers import call_with_breaker
 from app.reliability.errors import classify_agent_error
@@ -228,9 +229,14 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
         _activity(ctx, mission_id, task, "Recherche web indisponible : configure TAVILY_API_KEY ou EXA_API_KEY sur le backend.", "search_unavailable")
         return instruction + "\n\nAucun résultat de recherche web n'est disponible. Ne prétends pas avoir consulté Internet.", []
 
-    # Do not send the private profile context appended to instruction to an external search provider.
-    query = " ".join((task.get("title", "") + " " + search_query).split())[:1000]
+    # For recruitment, send only scrubbed job criteria (role, skills, sector, location,
+    # preferences); never send profile names, contact details, summaries or full CV text.
+    if task["agent_key"] == "recruiter":
+        query = build_recruitment_search_query(search_query, ctx.profile_context, task.get("title", ""))
+    else:
+        query = " ".join((task.get("title", "") + " " + search_query).split())[:1000]
     search_domains = search_domains_for_query(query)
+    result_limit = 10 if task["agent_key"] == "recruiter" else 6
     _activity(ctx, mission_id, task, f"{label} prépare une requête de recherche web.", "search_preparing")
     _activity(ctx, mission_id, task, f"{provider} lance la recherche sur le Web.", "search_started")
     try:
@@ -242,13 +248,13 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
                     "query": query,
                     "topic": "general",
                     "search_depth": "basic",
-                    "max_results": 6,
+                    "max_results": result_limit,
                     "include_answer": False,
                     "include_raw_content": False,
-                    "include_images": True,
+                    "include_images": task["agent_key"] != "recruiter",
                     "include_domains": search_domains,
                 },
-                timeout=httpx.Timeout(20.0, connect=5.0),
+                timeout=httpx.Timeout(12.0, connect=3.0),
             )
         else:
             request = lambda: httpx.post(
@@ -257,18 +263,18 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
                 json={
                     "query": query,
                     "type": "auto",
-                    "numResults": 6,
+                    "numResults": result_limit,
                     "includeDomains": search_domains,
-                    "contents": {"text": {"maxCharacters": 2500}},
+                    "contents": {"text": {"maxCharacters": 2200}},
                 },
-                timeout=httpx.Timeout(20.0, connect=5.0),
+                timeout=httpx.Timeout(12.0, connect=3.0),
             )
         def request_with_status():
             response = retry_transient(
                 request,
                 retry_exceptions=(httpx.NetworkError, httpx.TimeoutException, ConnectionError, TimeoutError),
-                max_attempts=3,
-                initial_interval=0.5,
+                max_attempts=2,
+                initial_interval=0.25,
                 backoff=2.0,
             )
             response.raise_for_status()
@@ -281,7 +287,7 @@ def _exa_research(ctx: MissionContext, mission_id: UUID, task: dict, instruction
         payload = response.json()
         raw_results = payload.get("results", [])
         results: list[dict] = []
-        for item in raw_results[:6]:
+        for item in raw_results[:result_limit]:
             url = item.get("url")
             if not isinstance(url, str) or not url.startswith(("https://", "http://")):
                 continue
@@ -402,10 +408,19 @@ def _trusted_source_urls(*payloads: Any) -> set[str]:
 
 
 def _restrict_agent_sources(output: AgentOutput, trusted_urls: set[str]) -> tuple[AgentOutput, int]:
-    """Écarte toute citation que les résultats Web/connecteurs n'ont pas réellement fournie."""
+    """Écarte citations et offres dont l'URL n'a pas été réellement fournie aux agents."""
     accepted = [source for source in output.sources if source in trusted_urls]
-    rejected = len(output.sources) - len(accepted)
-    return output.model_copy(update={"sources": accepted}), rejected
+    verified_opportunities = [
+        item for item in output.opportunities
+        if isinstance(item, dict) and item.get("url") in trusted_urls
+    ]
+    rejected = (len(output.sources) - len(accepted)) + (
+        len(output.opportunities) - len(verified_opportunities)
+    )
+    return output.model_copy(update={
+        "sources": accepted,
+        "opportunities": verified_opportunities,
+    }), rejected
 
 def _verified_source_records(*payloads: Any) -> list[dict[str, str]]:
     """Retourne les références structurées réellement fournies aux agents, sans doublons."""
@@ -744,7 +759,7 @@ def _execute_node(ctx: MissionContext, state: MissionState) -> dict:
         if output is not None:
             output, rejected_sources = _restrict_agent_sources(output, trusted_source_urls)
             if rejected_sources:
-                _activity(ctx, mission_id, task, f"{rejected_sources} source(s) non vérifiable(s) ont été écartée(s) du résultat.", "untrusted_sources_rejected")
+                _activity(ctx, mission_id, task, f"{rejected_sources} citation(s) ou offre(s) avec URL non vérifiée ont été écartées du résultat.", "untrusted_sources_rejected")
             if task["agent_key"] in {"research", "recruiter"}:
                 output = output.model_copy(update={"visuals": _trusted_visual_candidates(instruction)})
         # L'appel IA en cours n'est pas interruptible par le client HTTP synchrone ;
