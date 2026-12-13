@@ -100,7 +100,16 @@ jobs:
             -X POST "$HARMONIA_API_URL/api/v1/internal/claude-codeur/session" \
             -H "Authorization: Bearer $GITHUB_OIDC_TOKEN" \
             -H "Content-Type: application/json" \
-            --data "$(jq -n --arg run_id "$RUN_ID" --arg nonce "$RUN_NONCE" '{run_id:$run_id,nonce:$nonce}')")"
+            --data "$(jq -n \
+              --arg run_id "$RUN_ID" \
+              --arg nonce "$RUN_NONCE" \
+              --arg target_owner "$TARGET_OWNER" \
+              --arg target_repo "$TARGET_REPO" \
+              --arg base_branch "$BASE_BRANCH" \
+              --arg base_sha "$BASE_SHA" \
+              --arg work_branch "$WORK_BRANCH" \
+              --arg objective "$TASK_OBJECTIVE" \
+              '{run_id:$run_id,nonce:$nonce,target_owner:$target_owner,target_repo:$target_repo,base_branch:$base_branch,base_sha:$base_sha,work_branch:$work_branch,objective:$objective}')")"
           runtime_token="$(jq -er '.token' <<< "$response")"
           checkout_token="$(jq -er '.checkout_token' <<< "$response")"
           echo "::add-mask::$runtime_token"
