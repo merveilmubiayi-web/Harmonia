@@ -141,6 +141,7 @@ class SpecialistAgentFactory:
                             system=system,
                             user=user,
                             tools=tools,
+                            max_tool_calls=18,
                             min_distinct_search_queries=2,
                             include_tool_evidence=True,
                         )
