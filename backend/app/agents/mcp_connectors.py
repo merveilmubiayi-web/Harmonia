@@ -306,14 +306,14 @@ def build_exa_mcp_server() -> Any:
         return json.dumps(normalize_results(request("search", payload)), ensure_ascii=False)
 
     @server.tool(
-        name="exa_fetch_url",
+        name="fetch_url",
         description=(
             "Extrait le contenu d'une URL publique HTTP(S) connue. Utilise cet outil après la recherche "
             "pour vérifier le contexte d'une source. Signale explicitement si la page est illisible."
         ),
         annotations={"readOnlyHint": True, "destructiveHint": False},
     )
-    def exa_fetch_url(url: str, max_chars: int = 8000) -> str:
+    def fetch_url(url: str, max_chars: int = 8000) -> str:
         safe_url = safe_public_url(url)
         limit = max(500, min(int(max_chars), 12000))
         data = request("contents", {"urls": [safe_url], "text": {"maxCharacters": limit}})
