@@ -5,6 +5,7 @@ MISSION_QUEUE_ENABLED=true ; un processus séparé (python -m app.mission_worker
 les consomme. Les baux avec jeton de génération empêchent un ancien worker
 de valider un job repris par un autre processus.
 """
+import json
 from uuid import UUID
 
 from psycopg import Connection
@@ -72,9 +73,25 @@ def claim_next_job(conn: Connection, worker_id: str, lease_seconds: int = 300) -
         """
     ).fetchall()
     if exhausted:
+        mission_ids = [row["mission_id"] for row in exhausted]
+        failure = {
+            "error": "mission_worker_exhausted",
+            "category": "worker_exhausted",
+            "retryable": False,
+            "message": "Le traitement a échoué après plusieurs tentatives du worker. Les tâches non terminées ont été clôturées.",
+        }
         conn.execute(
-            "update public.missions set status = 'paused' where id = any(%s) and status = 'running'",
-            ([row["mission_id"] for row in exhausted],),
+            """
+            update public.tasks
+            set status = 'failed',
+                output = coalesce(output, '{}'::jsonb) || %s::jsonb
+            where mission_id = any(%s) and status in ('queued', 'running')
+            """,
+            (json.dumps(failure), mission_ids),
+        )
+        conn.execute(
+            "update public.missions set status = 'failed' where id = any(%s) and status = 'running'",
+            (mission_ids,),
         )
         conn.commit()
     return conn.execute(
@@ -171,8 +188,23 @@ def fail_job(
         (retry_delay_seconds, error, job["id"], worker_id, job["lease_generation"]),
     ).fetchone()
     if row and row["status"] == "failed":
+        failure = {
+            "error": "mission_worker_exhausted",
+            "category": "worker_exhausted",
+            "retryable": False,
+            "message": "Le traitement a échoué après plusieurs tentatives du worker. Les tâches non terminées ont été clôturées.",
+        }
         conn.execute(
-            "update public.missions set status = 'paused' where id = %s and status = 'running'",
+            """
+            update public.tasks
+            set status = 'failed',
+                output = coalesce(output, '{}'::jsonb) || %s::jsonb
+            where mission_id = %s and status in ('queued', 'running')
+            """,
+            (json.dumps(failure), job["mission_id"]),
+        )
+        conn.execute(
+            "update public.missions set status = 'failed' where id = %s and status = 'running'",
             (job["mission_id"],),
         )
     conn.commit()

@@ -1152,6 +1152,21 @@ def start_mission(
             "paused": False,
         })
         return _result(conn, organization_id, mission_id, final)
+    except Exception:
+        conn.rollback()
+        mission_db.fail_active_execution(
+            conn,
+            mission_id=mission_id,
+            category="mission_execution_error",
+            message="Une erreur interne a interrompu l'exécution. Les tâches non terminées ont été clôturées en échec.",
+        )
+        record_event(
+            conn, organization_id, actor.id, "mission.execution_failed",
+            {"mission_id": str(mission_id), "phase": "start"},
+        )
+        conn.commit()
+        logger.exception("Échec inattendu de la mission %s pendant son démarrage.", mission_id)
+        raise
     finally:
         _release_execution_lock(conn, mission_id)
 
@@ -1221,6 +1236,21 @@ def resume_mission(
             "paused": False,
         })
         return _result(conn, organization_id, mission_id, final)
+    except Exception:
+        conn.rollback()
+        mission_db.fail_active_execution(
+            conn,
+            mission_id=mission_id,
+            category="mission_execution_error",
+            message="La reprise a échoué. Les tâches non terminées ont été clôturées en échec.",
+        )
+        record_event(
+            conn, organization_id, actor.id, "mission.execution_failed",
+            {"mission_id": str(mission_id), "phase": "resume"},
+        )
+        conn.commit()
+        logger.exception("Échec inattendu de la mission %s pendant sa reprise.", mission_id)
+        raise
     finally:
         if lock_acquired:
             _release_execution_lock(conn, mission_id)

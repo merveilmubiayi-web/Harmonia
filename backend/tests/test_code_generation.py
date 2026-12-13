@@ -78,6 +78,32 @@ def test_codeur_rejects_duplicate_paths_and_oversized_project():
         )
 
 
+def test_codeur_retries_once_when_model_returns_invalid_project_schema():
+    valid = {
+        "project_name": "site-demo",
+        "summary": "Site vitrine prêt à ouvrir dans un navigateur.",
+        "files": [
+            {"path": "index.html", "content": "<main>Bonjour</main>"},
+            {"path": "styles.css", "content": "main { max-width: 70rem; }"},
+        ],
+    }
+
+    class RepairableLLM:
+        def __init__(self):
+            self.calls = []
+
+        def complete_json(self, *, system, user):
+            self.calls.append(system)
+            return {"project_name": "site-demo", "summary": "Projet sans fichiers"} if len(self.calls) == 1 else valid
+
+    llm = RepairableLLM()
+    result = generate_code_project(llm, objective="Crée un site")
+
+    assert len(llm.calls) == 2
+    assert "CORRECTION OBLIGATOIRE" in llm.calls[1]
+    assert len(result["files"]) == 2
+
+
 def test_codeur_fails_closed_when_model_is_not_configured():
     with pytest.raises(RuntimeError, match="Aucun modèle IA"):
         generate_code_project(None, objective="Crée une application")
