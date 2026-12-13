@@ -36,33 +36,21 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
-  id-token: write
+permissions: {}
 
 concurrency:
   group: claude-codeur-${{ inputs.run_id }}
   cancel-in-progress: false
 
 jobs:
-  code:
-    name: Claude Codeur
+  prepare:
+    name: Prepare isolated repository checkout
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: harmonia_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d harmonia_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    timeout-minutes: 12
+    permissions:
+      id-token: write
+    outputs:
+      runtime_token: ${{ steps.session.outputs.runtime_token }}
     env:
       HARMONIA_API_URL: https://harmonia-api-r502.onrender.com
       RUN_ID: ${{ inputs.run_id }}
@@ -73,8 +61,6 @@ jobs:
       BASE_SHA: ${{ inputs.base_sha }}
       WORK_BRANCH: ${{ inputs.work_branch }}
       TASK_OBJECTIVE: ${{ inputs.objective }}
-      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/harmonia_test
-
     steps:
       - name: Mask one-time nonce
         shell: bash
@@ -89,8 +75,8 @@ jobs:
             core.setSecret(token);
             core.setOutput("token", token);
 
-      - name: Exchange OIDC token for a short-lived Claude proxy session
-        id: claude-session
+      - name: Exchange OIDC token and clone the selected repository
+        id: session
         shell: bash
         env:
           GITHUB_OIDC_TOKEN: ${{ steps.oidc.outputs.token }}
@@ -134,6 +120,87 @@ jobs:
           rm -f /tmp/harmonia-git-askpass.sh
           unset CHECKOUT_TOKEN GIT_ASKPASS GIT_TERMINAL_PROMPT checkout_token
           echo "runtime_token=$runtime_token" >> "$GITHUB_OUTPUT"
+          tar -czf /tmp/claude-source.tar.gz -C "$GITHUB_WORKSPACE" .
+
+      - name: Upload source checkout to the isolated Claude job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: claude-source
+          path: /tmp/claude-source.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  claude:
+    name: Run Claude Code and validate changes
+    needs: prepare
+    if: needs.prepare.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: harmonia_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d harmonia_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      RUN_ID: ${{ inputs.run_id }}
+      BASE_SHA: ${{ inputs.base_sha }}
+      WORK_BRANCH: ${{ inputs.work_branch }}
+      TASK_OBJECTIVE: ${{ inputs.objective }}
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/harmonia_test
+
+    steps:
+      - name: Download source checkout
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: claude-source
+          path: /tmp/claude-source
+
+      - name: Restore target repository without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -xzf /tmp/claude-source/claude-source.tar.gz -C "$GITHUB_WORKSPACE"
+          test -d .git
+          git remote -v
+
+      - name: Set up Node.js
+        id: node
+        continue-on-error: true
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set up Python
+        id: python
+        continue-on-error: true
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.lock.txt
+
+      - name: Restore locked project dependencies
+        id: dependencies
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --prefix frontend
+          python -m pip install -r backend/requirements.lock.txt
+          pip check
 
       - name: Install pinned Claude Code CLI
         shell: bash
@@ -143,11 +210,12 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/claude" --version
 
-      - name: Run Claude Codeur in the isolated checkout
+      - name: Run Claude Codeur without GitHub credentials or OIDC access
         id: claude
+        continue-on-error: true
         shell: bash
         env:
-          ANTHROPIC_AUTH_TOKEN: ${{ steps.claude-session.outputs.runtime_token }}
+          ANTHROPIC_AUTH_TOKEN: ${{ needs.prepare.outputs.runtime_token }}
           ANTHROPIC_BASE_URL: https://harmonia-api-r502.onrender.com/api/v1/internal/claude-codeur/anthropic
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
           DISABLE_TELEMETRY: "1"
@@ -168,7 +236,8 @@ jobs:
           - Work only in this checked-out repository and only on the dedicated branch already created for this run.
           - You may read the repository, create or edit source/test/documentation files, and run only the explicitly permitted commands.
           - Never read, print, copy, or modify secrets, credentials, .env files, private keys, GitHub Actions workflows, or deployment credentials.
-          - Do not modify dependency manifests or lockfiles, install new packages, change infrastructure, alter production databases, push, commit, merge, deploy, or open a pull request.
+          - Do not change dependencies or dependency manifests/lockfiles. You may restore only the dependencies already pinned in existing lockfiles to execute tests.
+          - Do not change infrastructure, alter production databases, push, commit, merge, deploy, or open a pull request.
           - Do not touch Recruteur or Recherche/Chercheur unless the objective explicitly requires it.
           - Preserve existing features and backward compatibility. Do not remove tests or weaken security checks.
           - If the task requires a protected file, an unapproved dependency, a paid service, or an architecture decision, stop and report the blocker instead of bypassing the restriction.
@@ -179,6 +248,9 @@ jobs:
           claude -p "$(cat /tmp/claude-codeur-task.txt)" \
             --output-format json \
             --permission-mode acceptEdits \
+            --setting-sources user \
+            --strict-mcp-config \
+            --no-session-persistence \
             --tools "Read,Write,Edit,Glob,Grep,Bash" \
             --allowedTools \
               "Bash(git status *)" \
@@ -197,6 +269,7 @@ jobs:
 
       - name: Reject protected paths and malformed diffs
         id: diff-check
+        continue-on-error: true
         if: always() && steps.claude.outcome == 'success'
         shell: bash
         run: |
@@ -225,31 +298,10 @@ jobs:
             esac
           done < /tmp/claude-codeur-changes.txt
 
-      - name: Set up Node.js for project validation
-        if: success()
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Set up Python for project validation
-        if: success()
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: backend/requirements.lock.txt
-
-      - name: Install locked frontend dependencies
-        id: frontend-install
-        if: success()
-        working-directory: frontend
-        run: npm ci
-
       - name: Build frontend
         id: frontend-test
-        if: success()
+        continue-on-error: true
+        shell: bash
         working-directory: frontend
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
@@ -257,29 +309,129 @@ jobs:
           NEXT_PUBLIC_API_URL: https://example.invalid
         run: npm run build
 
-      - name: Install locked backend dependencies
-        id: backend-install
-        if: success()
-        working-directory: backend
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.lock.txt
-          pip check
-
       - name: Compile backend
         id: backend-compile
-        if: success()
+        continue-on-error: true
         run: python -m compileall -q backend/app
 
       - name: Run backend tests
         id: backend-test
-        if: success()
+        continue-on-error: true
         working-directory: backend
         run: pytest -q
 
-      - name: Request fresh OIDC token for the GitHub delivery step
+      - name: Package modified worktree and test outcomes
+        id: package
+        if: always()
+        shell: bash
+        env:
+          NODE_OUTCOME: ${{ steps.node.outcome }}
+          PYTHON_OUTCOME: ${{ steps.python.outcome }}
+          DEPENDENCIES_OUTCOME: ${{ steps.dependencies.outcome }}
+          CLAUDE_OUTCOME: ${{ steps.claude.outcome }}
+          DIFF_OUTCOME: ${{ steps.diff-check.outcome }}
+          FRONTEND_OUTCOME: ${{ steps.frontend-test.outcome }}
+          BACKEND_COMPILE_OUTCOME: ${{ steps.backend-compile.outcome }}
+          BACKEND_TEST_OUTCOME: ${{ steps.backend-test.outcome }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/claude-delivery
+          tar -czf /tmp/claude-delivery/worktree.tar.gz -C "$GITHUB_WORKSPACE" .
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          names = {
+              "Node setup": os.getenv("NODE_OUTCOME") or "skipped",
+              "Python setup": os.getenv("PYTHON_OUTCOME") or "skipped",
+              "Locked dependencies": os.getenv("DEPENDENCIES_OUTCOME") or "skipped",
+              "Claude Code": os.getenv("CLAUDE_OUTCOME") or "skipped",
+              "Diff safety": os.getenv("DIFF_OUTCOME") or "skipped",
+              "Frontend build": os.getenv("FRONTEND_OUTCOME") or "skipped",
+              "Backend compile": os.getenv("BACKEND_COMPILE_OUTCOME") or "skipped",
+              "Backend tests": os.getenv("BACKEND_TEST_OUTCOME") or "skipped",
+          }
+          Path("/tmp/claude-delivery/test-outcomes.json").write_text(json.dumps(names))
+          output = Path("/tmp/claude-codeur-output.json")
+          if output.exists():
+              Path("/tmp/claude-delivery/claude-output.json").write_bytes(output.read_bytes())
+          PY
+          tar -czf /tmp/claude-delivery.tar.gz -C /tmp/claude-delivery .
+
+      - name: Upload modified worktree for delivery
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: claude-delivery
+          path: /tmp/claude-delivery.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Fail the job if any independent validation failed
+        if: always()
+        shell: bash
+        env:
+          NODE_OUTCOME: ${{ steps.node.outcome }}
+          PYTHON_OUTCOME: ${{ steps.python.outcome }}
+          DEPENDENCIES_OUTCOME: ${{ steps.dependencies.outcome }}
+          CLAUDE_OUTCOME: ${{ steps.claude.outcome }}
+          DIFF_OUTCOME: ${{ steps.diff-check.outcome }}
+          FRONTEND_OUTCOME: ${{ steps.frontend-test.outcome }}
+          BACKEND_COMPILE_OUTCOME: ${{ steps.backend-compile.outcome }}
+          BACKEND_TEST_OUTCOME: ${{ steps.backend-test.outcome }}
+        run: |
+          set -euo pipefail
+          for result in "$NODE_OUTCOME" "$PYTHON_OUTCOME" "$DEPENDENCIES_OUTCOME" "$CLAUDE_OUTCOME" "$DIFF_OUTCOME" "$FRONTEND_OUTCOME" "$BACKEND_COMPILE_OUTCOME" "$BACKEND_TEST_OUTCOME"; do
+            if [ "$result" != "success" ]; then
+              echo "Validation failed: $result" >&2
+              exit 1
+            fi
+          done
+
+  deliver:
+    name: Create PR and report to Atlas
+    needs: [prepare, claude]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      id-token: write
+    env:
+      HARMONIA_API_URL: https://harmonia-api-r502.onrender.com
+      RUN_ID: ${{ inputs.run_id }}
+      RUN_NONCE: ${{ inputs.nonce }}
+      TARGET_OWNER: ${{ inputs.target_owner }}
+      TARGET_REPO: ${{ inputs.target_repo }}
+      BASE_BRANCH: ${{ inputs.base_branch }}
+      BASE_SHA: ${{ inputs.base_sha }}
+      WORK_BRANCH: ${{ inputs.work_branch }}
+      TASK_OBJECTIVE: ${{ inputs.objective }}
+
+    steps:
+      - name: Mask one-time nonce
+        shell: bash
+        run: echo "::add-mask::$RUN_NONCE"
+
+      - name: Download modified worktree
+        if: always() && needs.prepare.result == 'success' && needs.claude.result != 'skipped'
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: claude-delivery
+          path: /tmp/claude-delivery
+
+      - name: Restore modified worktree
+        if: always() && hashFiles('/tmp/claude-delivery/claude-delivery.tar.gz') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE"
+          tar -xzf /tmp/claude-delivery/claude-delivery.tar.gz -C /tmp/claude-delivery
+          tar -xzf /tmp/claude-delivery/worktree.tar.gz -C "$GITHUB_WORKSPACE"
+
+      - name: Request OIDC token for PR delivery
         id: pr-oidc
-        if: success()
+        if: needs.claude.result == 'success'
         uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea
         with:
           script: |
@@ -288,8 +440,8 @@ jobs:
             core.setOutput("token", token);
 
       - name: Obtain GitHub delivery credential after Claude has finished
-        id: pr-checkout
-        if: success()
+        id: pr-session
+        if: needs.claude.result == 'success'
         shell: bash
         env:
           GITHUB_OIDC_TOKEN: ${{ steps.pr-oidc.outputs.token }}
@@ -315,14 +467,14 @@ jobs:
 
       - name: Create pull request from the isolated branch
         id: create-pr
-        if: success()
+        if: needs.claude.result == 'success'
         shell: bash
         env:
-          GH_TOKEN: ${{ steps.pr-checkout.outputs.checkout_token }}
+          GH_TOKEN: ${{ steps.pr-session.outputs.checkout_token }}
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cd "$GITHUB_WORKSPACE"
+          git status --short
           git add -A
           git commit -m "feat(codeur): implement requested repository changes"
           gh auth setup-git
@@ -339,10 +491,8 @@ jobs:
         if: always()
         shell: bash
         env:
-          CLAUDE_OUTCOME: ${{ steps.claude.outcome }}
-          DIFF_OUTCOME: ${{ steps.diff-check.outcome }}
-          FRONTEND_OUTCOME: ${{ steps.frontend-test.outcome }}
-          BACKEND_OUTCOME: ${{ steps.backend-test.outcome }}
+          CLAUDE_JOB_RESULT: ${{ needs.claude.result }}
+          PREPARE_JOB_RESULT: ${{ needs.prepare.result }}
           PR_URL: ${{ steps.create-pr.outputs.url }}
         run: |
           set -euo pipefail
@@ -351,17 +501,20 @@ jobs:
           from pathlib import Path
 
           base = os.environ["BASE_SHA"]
-          try:
-              changed = subprocess.check_output(
-                  ["git", "diff", "--name-only", base], text=True
-              ).splitlines()
-          except Exception:
-              changed = []
+          root = Path(os.environ["GITHUB_WORKSPACE"])
+          changed = []
+          if (root / ".git").exists():
+              for args in (["git", "diff", "--name-only", base, "HEAD"], ["git", "diff", "--name-only", base]):
+                  try:
+                      changed.extend(subprocess.check_output(args, cwd=root, text=True).splitlines())
+                  except Exception:
+                      pass
+          changed = list(dict.fromkeys(changed))
           files = []
           total = 0
           overflow = len(changed) > 20
           for name in changed[:20]:
-              path = Path(name)
+              path = root / name
               if not path.is_file():
                   continue
               content = path.read_text(encoding="utf-8", errors="replace")
@@ -372,31 +525,38 @@ jobs:
                   files = []
                   break
               files.append({"path": name, "content": content, "summary": ""})
+          summary = ""
+          output = Path("/tmp/claude-delivery/claude-output.json")
+          if output.exists():
+              try:
+                  summary = str(json.loads(output.read_text()).get("result") or "")[:4000]
+              except Exception:
+                  pass
           try:
-              output = json.loads(Path("/tmp/claude-codeur-output.json").read_text())
-              summary = str(output.get("result") or "")[:4000]
+              outcomes = json.loads(Path("/tmp/claude-delivery/test-outcomes.json").read_text())
           except Exception:
-              summary = ""
-          outcomes = {
-              "Claude Code": os.getenv("CLAUDE_OUTCOME") or "skipped",
-              "Contrôle du diff": os.getenv("DIFF_OUTCOME") or "skipped",
-              "Build frontend": os.getenv("FRONTEND_OUTCOME") or "skipped",
-              "Tests backend": os.getenv("BACKEND_OUTCOME") or "skipped",
-          }
+              outcomes = {}
           tests = [f"{name}: {state}" for name, state in outcomes.items()]
-          success = all(value == "success" for value in outcomes.values()) and bool(os.getenv("PR_URL")) and not overflow
-          blockers = [] if success else ["Une étape de Claude Codeur, de validation ou de création de PR a échoué. Consultez le journal GitHub Actions."]
+          success = (
+              os.getenv("CLAUDE_JOB_RESULT") == "success"
+              and os.getenv("PREPARE_JOB_RESULT") == "success"
+              and bool(os.getenv("PR_URL"))
+              and bool(outcomes)
+              and all(value == "success" for value in outcomes.values())
+              and not overflow
+          )
+          blockers = [] if success else ["Une étape du runner, des tests ou de la création de PR a échoué. Consultez les journaux GitHub Actions."]
           if overflow:
-              blockers.append("Les fichiers modifiés dépassent les limites de rapport autorisées; aucune fusion automatique n'est effectuée.")
+              blockers.append("Les fichiers modifiés dépassent les limites de rapport autorisées; aucune pull request n'a été livrée.")
           report = {
               "run_id": os.environ["RUN_ID"],
               "nonce": os.environ["RUN_NONCE"],
               "status": "success" if success else "failure",
-              "summary": summary or ("Implémentation et tests terminés." if success else "Le runner Claude Codeur n'a pas terminé toutes les validations."),
+              "summary": summary or ("Implémentation et tests terminés." if success else "Claude Codeur n'a pas terminé toutes les validations."),
               "files": files,
               "tests_run": tests,
               "blockers": blockers,
-              "next_steps": ["Examiner la pull request et ses changements avant toute fusion."] if success else ["Consulter les journaux du workflow et corriger le blocage avant une nouvelle exécution."],
+              "next_steps": ["Examiner la pull request avant toute fusion."] if success else ["Consulter les journaux GitHub Actions, corriger le blocage et relancer la mission."],
               "pull_request_url": os.getenv("PR_URL") or "",
           }
           Path("/tmp/claude-codeur-report.json").write_text(json.dumps(report, ensure_ascii=False))
