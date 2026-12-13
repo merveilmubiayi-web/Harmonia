@@ -176,3 +176,88 @@ def test_deepseek_reasoner_is_available_and_routed_for_deep_research():
     assert any(task.agent_key == "deepseek_reasoner" for task in tasks)
     assert mode == "mots-cles"
     assert can_use_agent(Role.MEMBER, "deepseek_reasoner")
+
+
+def test_deepseek_tool_loop_requires_two_distinct_successful_searches(monkeypatch):
+    import asyncio
+    from pydantic import BaseModel
+    from app.agents import llm as llm_module
+
+    class SearchArgs(BaseModel):
+        query: str
+
+    class FakeTool:
+        name = "exa_search"
+        description = "Read-only Exa search"
+        args_schema = SearchArgs
+
+        async def ainvoke(self, arguments):
+            return json.dumps({
+                "results": [{
+                    "title": "Source",
+                    "url": "https://example.org/" + arguments["query"].replace(" ", "-"),
+                }]
+            })
+
+    class FakeMessage:
+        def __init__(self, *, tool_calls=None, content=None):
+            self.tool_calls = tool_calls
+            self.content = content
+
+        def model_dump(self, exclude_none=True):
+            if self.tool_calls:
+                return {
+                    "role": "assistant",
+                    "tool_calls": [{
+                        "id": call.id,
+                        "type": "function",
+                        "function": {
+                            "name": call.function.name,
+                            "arguments": call.function.arguments,
+                        },
+                    } for call in self.tool_calls],
+                }
+            return {"role": "assistant", "content": self.content}
+
+    def tool_call(query, call_id):
+        return SimpleNamespace(
+            id=call_id,
+            function=SimpleNamespace(
+                name="exa_search",
+                arguments=json.dumps({"query": query}),
+            ),
+        )
+
+    messages = [
+        FakeMessage(tool_calls=[tool_call("official filings", "call-1")]),
+        FakeMessage(tool_calls=[tool_call("independent market analysis", "call-2")]),
+        FakeMessage(content='{"summary":"verified"}'),
+    ]
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            return SimpleNamespace(choices=[SimpleNamespace(message=messages.pop(0))])
+
+    fake_client = SimpleNamespace(
+        chat=SimpleNamespace(completions=FakeCompletions())
+    )
+    monkeypatch.setattr(llm_module, "call_with_breaker", lambda name, fn: fn())
+    monkeypatch.setattr(llm_module, "retry_transient", lambda fn, **kwargs: fn())
+
+    client = llm_module.OpenAIJSONClient.__new__(llm_module.OpenAIJSONClient)
+    client._client = fake_client
+    client._model = "deepseek-flash"
+    client._extra_body = {"reasoning_effort": "high"}
+    client._reasoning_effort = None
+
+    result = asyncio.run(client.acomplete_json_with_tools(
+        system="Research only",
+        user="Compare sources",
+        tools=[FakeTool()],
+        min_distinct_search_queries=2,
+        include_tool_evidence=True,
+    ))
+
+    assert result["summary"] == "verified"
+    assert len(result["_tool_evidence"]) == 2
+    assert all(isinstance(item["result"], dict) for item in result["_tool_evidence"])
