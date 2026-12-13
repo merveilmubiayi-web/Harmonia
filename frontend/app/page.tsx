@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useAuth } from "./providers";
 import { AuthScreen } from "@/components/AuthScreen";
 import { SplashScreen } from "@/components/SplashScreen";
@@ -22,12 +23,7 @@ export default function Home() {
     const status = params.get("connector_status");
     const provider = params.get("provider");
     if (status === "connected") {
-      const names: Record<string, string> = {
-        github: "GitHub",
-        google_drive: "Google Drive",
-        google: "Google",
-        linkedin: "LinkedIn",
-      };
+      const names: Record<string, string> = { github: "GitHub", google_drive: "Google Drive", google: "Google", linkedin: "LinkedIn" };
       setConnectorNotice(`${names[provider || ""] || "Votre service"} est maintenant relié à Harmonia. Atlas pourra utiliser les accès que vous avez autorisés.`);
       window.history.replaceState({}, "", window.location.pathname);
     } else if (status === "error") {
@@ -39,16 +35,8 @@ export default function Home() {
   useEffect(() => {
     let active = true;
     if (loading) return;
-    if (!session) {
-      setOrg(null);
-      setOrgError(null);
-      setResolvingOrg(false);
-      return;
-    }
-
-    setResolvingOrg(true);
-    setOrgError(null);
-
+    if (!session) { setOrg(null); setOrgError(null); setResolvingOrg(false); return; }
+    setResolvingOrg(true); setOrgError(null);
     async function resolveOrganization() {
       try {
         const organizations = await api.listOrganizations();
@@ -56,52 +44,29 @@ export default function Home() {
         const savedOrgId = window.sessionStorage.getItem(ACTIVE_ORG_KEY);
         const selected = organizations.find((item) => item.id === savedOrgId) || organizations[0];
         if (selected) {
-          window.sessionStorage.setItem(ACTIVE_ORG_KEY, selected.id);
-          setOrg(selected);
-          return;
+          window.sessionStorage.setItem(ACTIVE_ORG_KEY, selected.id); setOrg(selected); return;
         }
         const created = await api.createOrganization("Mon espace");
         if (!active) return;
         const personalWorkspace = { ...created, role: created.role || "owner" } as Organization;
-        window.sessionStorage.setItem(ACTIVE_ORG_KEY, personalWorkspace.id);
-        setOrg(personalWorkspace);
+        window.sessionStorage.setItem(ACTIVE_ORG_KEY, personalWorkspace.id); setOrg(personalWorkspace);
       } catch (error) {
         if (!active) return;
         setOrgError(error instanceof ApiError ? error.message : "Impossible d’ouvrir votre espace Harmonia.");
-      } finally {
-        if (active) setResolvingOrg(false);
-      }
+      } finally { if (active) setResolvingOrg(false); }
     }
-
     void resolveOrganization();
     return () => { active = false; };
   }, [session, loading]);
 
-  if (loading || resolvingOrg) return <SplashScreen />;
-  if (!session) return <AuthScreen />;
-
+  if (loading || (session && resolvingOrg)) return <SplashScreen />;
+  if (!session) return <><AuthScreen /><div style={{ position: "fixed", bottom: 18, left: 0, right: 0, textAlign: "center", zIndex: 5 }}><Link href="/public-chat" style={{ color: "#e6c47c", fontSize: 13 }}>Découvrir Harmonia sans créer de compte →</Link></div></>;
   if (orgError || !org) {
-    return (
-      <main style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: 24 }}>
-        <img src="/brand/harmonia-mark.webp" alt="Harmonia" width="76" height="66" />
-        <p role="alert" style={{ color: "var(--text-muted)", textAlign: "center" }}>
-          {orgError || "Votre espace n’a pas pu être chargé."}
-        </p>
-        <button className="btn btn-primary" onClick={() => window.location.reload()}>Réessayer</button>
-      </main>
-    );
+    return <main style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: 24 }}>
+      <img src="/brand/harmonia-mark.webp" alt="Harmonia" width="76" height="66" />
+      <p role="alert" style={{ color: "var(--text-muted)", textAlign: "center" }}>{orgError || "Votre espace n’a pas pu être chargé."}</p>
+      <button className="btn btn-primary" onClick={() => window.location.reload()}>Réessayer</button>
+    </main>;
   }
-
-  return (
-    <>
-      {connectorNotice && (
-        <div className="connector-toast" role="status">
-          <span className="connector-toast-mark">✓</span>
-          <span>{connectorNotice}</span>
-          <button type="button" onClick={() => setConnectorNotice(null)} aria-label="Fermer">×</button>
-        </div>
-      )}
-      <AppShell org={org} />
-    </>
-  );
+  return <>{connectorNotice && <div className="connector-toast" role="status"><span className="connector-toast-mark">✓</span><span>{connectorNotice}</span><button type="button" onClick={() => setConnectorNotice(null)} aria-label="Fermer">×</button></div>}<AppShell org={org} /></>;
 }
