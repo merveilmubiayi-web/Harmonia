@@ -106,6 +106,7 @@ class AgentOutput(BaseModel):
     findings: list[str] = Field(default_factory=list)
     sources: list[str] = Field(default_factory=list)
     source_details: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
+    confidence: str = "moyenne"
     missing_data: list[str] = Field(default_factory=list)
     risks: list[str] = Field(default_factory=list)
     opportunities: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
@@ -118,6 +119,7 @@ class AgentOutput(BaseModel):
             findings=self.findings[:20],
             sources=self.sources[:20],
             source_details=self.source_details[:20],
+            confidence=self.confidence[:20],
             missing_data=self.missing_data[:20],
             risks=self.risks[:20],
             opportunities=self.opportunities[:20],
