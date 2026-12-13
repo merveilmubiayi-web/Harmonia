@@ -113,8 +113,14 @@ def test_commit_draft_creates_one_atomic_commit_for_all_files(monkeypatch):
         if method == "POST" and path.endswith("/git/commits"):
             assert payload["parents"] == ["base123"]
             return {"sha": "commit-new", "html_url": "https://github.com/owner/repo/commit/commit-new"}
-        if method == "PATCH" and path.endswith("/git/refs/heads/main"):
+        if method == "POST" and path.endswith("/git/refs"):
+            assert payload["ref"].startswith("refs/heads/codeur/")
+            assert payload["sha"] == "commit-new"
             return {}
+        if method == "POST" and path.endswith("/pulls"):
+            assert payload["base"] == "main"
+            assert payload["head"].startswith("codeur/")
+            return {"html_url": "https://github.com/owner/repo/pull/42"}
         raise AssertionError(f"Unexpected GitHub call: {method} {path}")
 
     monkeypatch.setattr(workspace_batches, "_github", fake_github)
@@ -122,7 +128,11 @@ def test_commit_draft_creates_one_atomic_commit_for_all_files(monkeypatch):
 
     assert result["commit_sha"] == "commit-new"
     assert result["file_count"] == 2
-    assert len([call for call in calls if call[0] == "PATCH"]) == 1
+    assert result["branch"].startswith("codeur/")
+    assert result["pull_request_url"] == "https://github.com/owner/repo/pull/42"
+    assert len([call for call in calls if call[0] == "PATCH"]) == 0
+    assert len([call for call in calls if call[0] == "POST" and call[1].endswith("/git/refs")]) == 1
+    assert len([call for call in calls if call[0] == "POST" and call[1].endswith("/pulls")]) == 1
     assert conn.commits == 2
 
 
