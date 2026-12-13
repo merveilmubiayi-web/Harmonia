@@ -55,6 +55,35 @@ def set_mission_status(conn: Connection, *, mission_id: UUID, status: str) -> No
     conn.execute("update public.missions set status = %s where id = %s", (status, mission_id))
 
 
+def fail_active_execution(
+    conn: Connection, *, mission_id: UUID, category: str, message: str
+) -> None:
+    """Clôture une exécution interrompue par une exception inattendue sans écraser une pause utilisateur."""
+    failure = Jsonb({
+        "error": "mission_execution_failed",
+        "category": category,
+        "retryable": False,
+        "message": message,
+    })
+    conn.execute(
+        """
+        update public.tasks
+        set status = 'failed',
+            output = coalesce(output, '{}'::jsonb) || %s
+        where mission_id = %s and status in ('queued', 'running')
+          and exists (
+              select 1 from public.missions
+              where id = %s and status = 'running'
+          )
+        """,
+        (failure, mission_id, mission_id),
+    )
+    conn.execute(
+        "update public.missions set status = 'failed' where id = %s and status = 'running'",
+        (mission_id,),
+    )
+
+
 def finalize_mission_status(conn: Connection, *, mission_id: UUID, status: str) -> str:
     """Finalise atomiquement sans écraser une interruption arrivée pendant la synthèse."""
     row = conn.execute(
