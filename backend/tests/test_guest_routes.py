@@ -25,6 +25,7 @@ class FakeConnection:
     def __init__(self, row):
         self.cursor_instance = FakeCursor(row)
     def cursor(self): return self.cursor_instance
+    def commit(self): pass
 
 
 def make_request():
