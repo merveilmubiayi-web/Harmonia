@@ -278,7 +278,7 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
       // La mission peut être créée côté serveur avant que le POST du message soit terminé.
       const latest = missionView?.mission || (await api.listMissions(orgId)).find((item) => item.conversation_id === conversation.id);
       if (!latest?.id) throw new ApiError(409, "La mission est encore en cours d'initialisation. Réessayez dans un instant.");
-      if (latest.status !== "running" && latest.status !== "queued") {
+      if (!["running", "queued", "waiting_approval"].includes(latest.status)) {
         throw new ApiError(409, "Cette mission ne peut plus être interrompue.");
       }
       await api.cancelMission(orgId, latest.id);
@@ -587,7 +587,7 @@ function MissionCard({
         <div style={{ fontSize: 12, color: "var(--accent-strong)" }}>
           {STATUS_LABELS[view.mission.status]}
         </div>
-        {view.mission.status === "running" && (
+        {["queued", "running", "waiting_approval"].includes(view.mission.status) && (
           <button
             type="button"
             className="btn"
