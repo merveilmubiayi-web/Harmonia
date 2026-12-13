@@ -23,13 +23,14 @@ Agents :
 - business : stratégie commerciale, propositions et prospection
 - analyst : analyse de données, documents et rapports
 - support : rédaction de réponses clients
-- coder : conception et production de code, correctifs et tests (sur le contexte réellement fourni)
+- coder : conception et production de code sans modification directe d'un dépôt GitHub
+- claude_codeur : modifications réelles d'un dépôt GitHub dans un runner isolé, tests et pull request
 - code_auditor : revue de code et qualité logicielle
 - legal_advisor : information juridique générale et analyse de documents avec juridiction explicite
 - security_auditor : audit défensif de sécurité et remédiations
 Actions : read, draft, send_outreach, publish, delete_data, payment, external_write.
 N'ajoute pas auditor : le contrôle général est ajouté automatiquement par le serveur.
-Pour toute demande de création, de développement ou d'audit d'un dépôt logiciel, sélectionne coder puis code_auditor ; ajoute security_auditor si authentification, données, API ou sécurité sont concernées.
+Pour toute demande de modification explicite d'un dépôt GitHub (dépôt/repo nommé, URL GitHub ou propriétaire/nom), sélectionne claude_codeur puis code_auditor ; ajoute security_auditor si authentification, données, API ou sécurité sont concernées. Pour créer du code, un site ou une application sans dépôt GitHub explicitement ciblé, sélectionne coder puis code_auditor.
 Pour une recherche explicitement approfondie, multi-angles ou demandant un recoupement poussé des sources, sélectionne deepseek_reasoner seul pour la recherche Web ; ne lui ajoute pas research en doublon. Pour une recherche Web ordinaire, conserve research.\nPour une analyse d'entreprise ou de marque, sélectionne research puis analyst. N'utilise marketing que si la demande porte explicitement sur marketing, SEO, marque, positionnement, campagne ou communication.
 Pour une demande de rédaction, de contenu, de lettre, de rapport ou de proposition, sélectionne writer.\nPour une demande juridique, sélectionne legal_advisor et research si des textes actuels sont nécessaires.
 Pour une demande de recherche d'emploi/freelance, sélectionne recruiter ; ajoute analyst pour une comparaison approfondie. Ne route jamais une recherche d'emploi vers coder.
@@ -75,6 +76,7 @@ TASK_TITLES = {
     "support": "Rédaction de réponse client",
     "writer": "Rédaction et mise en forme du contenu",
     "coder": "Conception et développement",
+    "claude_codeur": "Modification du dépôt GitHub et tests isolés",
     "code_auditor": "Revue et audit du code",
     "legal_advisor": "Analyse juridique",
     "security_auditor": "Audit défensif de sécurité",
@@ -128,7 +130,7 @@ def _clean(tasks: list[PlannedTask], message: str, allowed_agent_keys: set[str] 
         return []
     if any(task.agent_key == "deepseek_reasoner" for task in cleaned):
         cleaned = [task for task in cleaned if task.agent_key != "research"]
-    if any(task.agent_key == "coder" for task in cleaned) and not any(task.agent_key == "code_auditor" for task in cleaned):
+    if any(task.agent_key in {"coder", "claude_codeur"} for task in cleaned) and not any(task.agent_key == "code_auditor" for task in cleaned):
         reviewer = PlannedTask(agent_key="code_auditor", title=TASK_TITLES["code_auditor"], instruction="Effectue une revue indépendante du code produit ou fourni. Signale les défauts confirmés et les tests manquants.", action="read")
         if len(cleaned) < MAX_WORK_TASKS:
             cleaned.append(reviewer)
@@ -245,6 +247,21 @@ def _is_repository_analysis_request(message: str) -> bool:
     return has_repository and has_review_intent
 
 
+def _is_repository_change_request(message: str) -> bool:
+    normalized = _normalize_intent_text(message)
+    has_repository = bool(re.search(
+        r"\\b(?:github|depot|repository|repo|codebase|branche|pull request)\\b",
+        normalized,
+    )) or bool(re.search(r"\\b[a-z0-9_.-]+/[a-z0-9_.-]+\\b", normalized))
+    has_write_intent = bool(re.search(
+        r"\\b(?:modifie|modifier|corrige|corriger|ajoute|ajouter|supprime|supprimer|"
+        r"refactorise|refactoriser|implemente|implementer|change|changer|update|fix|"
+        r"commit|pousse|pousser|ouvre|ouvrir)\\b",
+        normalized,
+    ))
+    return has_repository and has_write_intent
+
+
 def _is_development_request(message: str) -> bool:
     if _is_job_search_request(message):
         return False
@@ -331,8 +348,24 @@ def build_plan(
             action="read",
         )]
         mode = "regle:recrutement"
+    elif _is_repository_change_request(message):
+        planned = _clean([
+            PlannedTask(
+                agent_key="claude_codeur",
+                title=TASK_TITLES["claude_codeur"],
+                instruction=message,
+                action="external_write",
+            ),
+            PlannedTask(
+                agent_key="code_auditor",
+                title="Contrôle qualité des modifications GitHub",
+                instruction="Examine le code_bundle livré par Claude Codeur, les fichiers réellement modifiés, les tests exécutés et le lien de pull request. Vérifie la cohérence et les risques sans prétendre avoir exécuté les tests.",
+                action="read",
+            ),
+        ], message, set(AGENT_SPECS))
+        mode = "regle:claude_codeur"
     elif _is_repository_analysis_request(message) or _is_development_request(message):
-        # Les demandes de code sont routées côté serveur : un LLM ne peut pas les détourner vers Marketing/Recherche.
+        # Les demandes de code sans dépôt GitHub explicitement ciblé restent dans Codeur historique.
         planned = _clean([
             PlannedTask(agent_key="coder", title=TASK_TITLES["coder"], instruction=message, action="draft"),
             PlannedTask(
