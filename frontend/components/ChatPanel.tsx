@@ -64,7 +64,8 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
   const [error, setError] = useState<string | null>(null);
   const [messagePendingDelete, setMessagePendingDelete] = useState<DisplayMessage | null>(null);
   const [deletingMessage, setDeletingMessage] = useState(false);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const shouldAutoScrollRef = useRef(true);
   const initialMessageHandled = useRef(false);
   const callbacksRef = useRef({ onApprovalsPending, onMissionChange });
 
@@ -209,7 +210,11 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
   }, [orgId, conversation.id]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    // Follow new content only while the reader is already at the bottom.
+    // This prevents Realtime/polling updates from pulling someone away from older messages.
+    const container = scrollContainerRef.current;
+    if (!container || !shouldAutoScrollRef.current) return;
+    container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
   }, [messages, sending, missionView]);
 
   async function handleSend(files: File[] = [], overrideContent?: string) {
@@ -380,8 +385,14 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
       <div
+        ref={scrollContainerRef}
         className="scrollbar-thin"
-        style={{ flex: 1, overflowY: "auto", padding: "20px", display: "flex", flexDirection: "column", gap: 14 }}
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          const distanceFromBottom = element.scrollHeight - element.scrollTop - element.clientHeight;
+          shouldAutoScrollRef.current = distanceFromBottom <= 120;
+        }}
+        style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehaviorY: "contain", padding: "20px", display: "flex", flexDirection: "column", gap: 14 }}
       >
         {messages === null ? (
           <p style={{ color: "var(--text-muted)" }}>Chargement de la conversation…</p>
@@ -412,7 +423,6 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
         {sending && missionView?.mission.status !== "cancelled" && (
           <p style={{ color: "var(--text-muted)", fontSize: 13.5 }}>ATLAS coordonne les agents…</p>
         )}
-        <div ref={bottomRef} />
       </div>
 
       {error && (
