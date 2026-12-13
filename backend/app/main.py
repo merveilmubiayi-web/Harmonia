@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.routes import router
 from app.speech_routes import router as speech_router
+from app.guest_routes import router as guest_router
 
 
 def create_app() -> FastAPI:
@@ -20,6 +21,7 @@ def create_app() -> FastAPI:
     )
     application.include_router(router, prefix="/api/v1")
     application.include_router(speech_router, prefix="/api/v1")
+    application.include_router(guest_router, prefix="/api/public")
 
     @application.get("/health")
     def health() -> dict:
