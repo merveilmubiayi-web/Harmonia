@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     tavily_api_key: str | None = None
     exa_api_key: str | None = None
 
+    # Dedicated research model; never changes ATLAS's default LLM.
+    deepseek_api_key: str | None = None
+    deepseek_base_url: str = "https://api.deepseek.com"
+    deepseek_model: str = "deepseek-flash"
+
     # CinetPay : clés serveur uniquement (sandbox d'abord, sk_live_ seulement après validation).
     cinetpay_enabled: bool = False  # Activation explicite après validation des identifiants et du webhook.
     cinetpay_api_key: str | None = None
