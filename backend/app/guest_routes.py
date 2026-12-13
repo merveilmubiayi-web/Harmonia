@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -53,11 +54,20 @@ def _verify_turnstile(token: str, remote_ip: str | None, secret: str, expected_h
         and result.get("action") == "public_guest_chat"
     )
 
+def _client_ip(request: Request) -> str:
+    """Return the ASGI-resolved peer IP; never trust client-supplied forwarding headers."""
+    raw_ip = request.client.host if request.client else ""
+    try:
+        return str(ipaddress.ip_address(raw_ip))
+    except ValueError:
+        raise HTTPException(status_code=503, detail="Adresse réseau du visiteur indisponible.") from None
+
+
 def _visitor_hash(request: Request, secret: str) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    ip = (request.headers.get("cf-connecting-ip") or forwarded.split(",")[0].strip() or (request.client.host if request.client else "unknown"))
-    agent = request.headers.get("user-agent", "")[:300]
-    return hmac.new(secret.encode(), f"{ip}|{agent}".encode(), hashlib.sha256).hexdigest()
+    # IP-only key: rotating User-Agent/cookies or spoofing X-Forwarded-For cannot reset the quota.
+    # The ASGI server must only trust forwarding headers from the hosting platform's proxy.
+    ip = _client_ip(request)
+    return hmac.new(secret.encode(), f"public-guest-ip:{ip}".encode(), hashlib.sha256).hexdigest()
 
 @router.post("/chat")
 def public_guest_chat(payload: GuestChatRequest, request: Request, conn=Depends(get_conn)) -> dict:
@@ -75,8 +85,7 @@ def public_guest_chat(payload: GuestChatRequest, request: Request, conn=Depends(
     llm = get_llm(settings)
     if llm is None:
         raise HTTPException(status_code=503, detail="Le service IA est temporairement indisponible.")
-    forwarded = request.headers.get("x-forwarded-for", "")
-    remote_ip = request.headers.get("cf-connecting-ip") or (forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else None))
+    remote_ip = _client_ip(request)
     if not _verify_turnstile(payload.turnstile_token, remote_ip, turnstile_secret, expected_host):
         raise HTTPException(status_code=403, detail="Vérification anti-robot invalide. Recommencez.")
     visitor_hash = _visitor_hash(request, fingerprint_secret)
