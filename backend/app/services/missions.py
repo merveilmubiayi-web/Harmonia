@@ -58,7 +58,20 @@ def set_mission_status(conn: Connection, *, mission_id: UUID, status: str) -> No
 def fail_active_execution(
     conn: Connection, *, mission_id: UUID, category: str, message: str
 ) -> None:
-    """Clôture une exécution interrompue par une exception inattendue sans écraser une pause utilisateur."""
+    """Clôture une exécution en échec, mais conserve la reprise si le plan n'a pas encore créé de tâches."""
+    has_tasks = conn.execute(
+        "select exists(select 1 from public.tasks where mission_id = %s) as value",
+        (mission_id,),
+    ).fetchone()["value"]
+    if not has_tasks:
+        # Une panne pendant la planification est récupérable : « continuer » doit
+        # pouvoir relancer le plan au lieu de rendre la mission définitivement échouée.
+        conn.execute(
+            "update public.missions set status = 'paused' where id = %s and status = 'running'",
+            (mission_id,),
+        )
+        return
+
     failure = Jsonb({
         "error": "mission_execution_failed",
         "category": category,
