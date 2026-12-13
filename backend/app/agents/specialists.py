@@ -3,6 +3,8 @@
 import json
 from dataclasses import dataclass
 
+from pydantic import ValidationError
+
 from app.agents.base import AgentOutput, LLMClient, LLMNotConfiguredError
 
 OUTPUT_RULES = """
@@ -187,4 +189,30 @@ def run_agent(
         default=str,
     )
     data = llm.complete_json(system=system, user=user)
-    return AgentOutput.model_validate(data).clipped()
+    try:
+        return AgentOutput.model_validate(data).clipped()
+    except ValidationError as exc:
+        # L'auditeur général clôt la mission après les spécialistes. Une réponse mal
+        # formée à cette dernière étape ne doit pas annuler des livrables déjà produits.
+        # On lui donne une seule possibilité de réparer le contrat JSON ; aucun autre
+        # agent n'est modifié par ce mécanisme.
+        if agent_key != "auditor":
+            raise
+        details = [
+            {
+                "field": ".".join(str(part) for part in item.get("loc", ())),
+                "problem": str(item.get("msg", "invalid value"))[:180],
+            }
+            for item in exc.errors(include_input=False)[:12]
+        ]
+        repair_system = (
+            system
+            + "\\n\\n[CORRECTION OBLIGATOIRE — TENTATIVE UNIQUE]\\n"
+            + "La réponse précédente ne respecte pas le schéma AgentOutput. "
+            + "Renvoie un objet JSON complet avec summary (texte), findings, sources, "
+            + "missing_data, risks, opportunities, visuals et actions (tableaux). "
+            + "N'ajoute aucune clé. Corrige ces erreurs : "
+            + json.dumps(details, ensure_ascii=False)
+        )
+        repaired = llm.complete_json(system=repair_system, user=user)
+        return AgentOutput.model_validate(repaired).clipped()
