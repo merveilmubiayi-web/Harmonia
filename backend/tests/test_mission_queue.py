@@ -1,5 +1,5 @@
 """Tests d'intégration de la file PostgreSQL durable des missions."""
-from app.services import mission_queue
+from app.services import mission_queue, missions as mission_db
 from tests.test_api import _org_setup
 import threading
 
@@ -211,3 +211,79 @@ def test_reclaimed_job_fences_off_previous_worker(api, people):
     assert mission_queue.complete_job(
         api.db, new_job["id"], "worker-new", new_job["lease_generation"]
     )
+
+
+def test_exhausted_worker_attempts_fail_mission_and_close_open_tasks(api, people):
+    organization_id, conversation_id = _org_setup(api, people)
+    owner_id, _ = people["owner"]
+    mission_id = api.db.execute(
+        """
+        insert into public.missions
+          (organization_id, conversation_id, created_by, title, objective, status)
+        values (%s, %s, %s, 'Mission épuisée', 'Tester les états terminaux', 'running')
+        returning id
+        """,
+        (organization_id, conversation_id, owner_id),
+    ).fetchone()["id"]
+    for position, status in enumerate(("running", "queued")):
+        mission_db.insert_task(
+            api.db, organization_id=organization_id, mission_id=mission_id,
+            position=position, agent_key="analyst", title=f"Tâche {position}",
+            instruction="test", action="read", status=status,
+        )
+    mission_queue.enqueue_mission(
+        api.db, mission_id=mission_id, organization_id=organization_id, created_by=owner_id
+    )
+    api.db.execute("update public.mission_jobs set max_attempts=1 where mission_id=%s", (mission_id,))
+    job = mission_queue.claim_next_job(api.db, "failing-worker", lease_seconds=60)
+    assert job is not None
+
+    assert mission_queue.fail_job(
+        api.db, job, "failing-worker", "RuntimeError: test failure", retry_delay_seconds=0
+    )
+
+    assert api.db.execute(
+        "select status from public.missions where id=%s", (mission_id,)
+    ).fetchone()["status"] == "failed"
+    statuses = api.db.execute(
+        "select status from public.tasks where mission_id=%s order by position", (mission_id,)
+    ).fetchall()
+    assert [task["status"] for task in statuses] == ["failed", "failed"]
+    outputs = api.db.execute(
+        "select output from public.tasks where mission_id=%s", (mission_id,)
+    ).fetchall()
+    assert all(item["output"]["category"] == "worker_exhausted" for item in outputs)
+
+
+def test_unexpected_execution_error_closes_running_mission_and_tasks(api, people):
+    organization_id, conversation_id = _org_setup(api, people)
+    owner_id, _ = people["owner"]
+    mission_id = api.db.execute(
+        """
+        insert into public.missions
+          (organization_id, conversation_id, created_by, title, objective, status)
+        values (%s, %s, %s, 'Mission erreur', 'Tester la clôture', 'running')
+        returning id
+        """,
+        (organization_id, conversation_id, owner_id),
+    ).fetchone()["id"]
+    mission_db.insert_task(
+        api.db, organization_id=organization_id, mission_id=mission_id,
+        position=0, agent_key="analyst", title="Analyse",
+        instruction="test", action="read", status="running",
+    )
+
+    mission_db.fail_active_execution(
+        api.db, mission_id=mission_id, category="mission_execution_error",
+        message="Une erreur interne a interrompu l'exécution.",
+    )
+    api.db.commit()
+
+    assert api.db.execute(
+        "select status from public.missions where id=%s", (mission_id,)
+    ).fetchone()["status"] == "failed"
+    task = api.db.execute(
+        "select status, output from public.tasks where mission_id=%s", (mission_id,)
+    ).fetchone()
+    assert task["status"] == "failed"
+    assert task["output"]["category"] == "mission_execution_error"
