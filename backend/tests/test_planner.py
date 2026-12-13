@@ -24,7 +24,7 @@ def _keys(tasks):
 def test_development_mission_always_runs_codeur_then_code_auditor():
     plan, mode = build_plan("Crée un site web pour mon entreprise", None)
     assert mode == "regle:developpement"
-    assert _keys(plan) == ["coder", "code_auditor"]
+    assert _keys(plan) == ["coder", "code_auditor", "auditor"]
     assert plan[0].action == "draft"
     assert plan[1].action == "read"
 
