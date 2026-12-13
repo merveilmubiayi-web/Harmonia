@@ -107,3 +107,54 @@ def test_codeur_retries_once_when_model_returns_invalid_project_schema():
 def test_codeur_fails_closed_when_model_is_not_configured():
     with pytest.raises(RuntimeError, match="Aucun modèle IA"):
         generate_code_project(None, objective="Crée une application")
+
+
+
+def test_codeur_files_are_rendered_inside_atlas_final_message():
+    from app.agents.code_generation import render_code_deliverables
+
+    tasks = [{
+        "output": {
+            "code_bundle": {
+                "project_name": "site-vitrine",
+                "summary": "Site vitrine prêt à ouvrir.",
+                "files": [
+                    {"path": "index.html", "content": "<main>Bonjour</main>"},
+                    {"path": "styles.css", "content": "body { color: black; }"},
+                ],
+            }
+        }
+    }]
+
+    rendered = render_code_deliverables(tasks)
+
+    assert "## Fichiers du projet — site-vitrine" in rendered
+    assert "### `index.html`" in rendered
+    assert "```html\n<main>Bonjour</main>\n```" in rendered
+    assert "### `styles.css`" in rendered
+    assert "```css\nbody { color: black; }\n```" in rendered
+
+
+def test_codeur_deliverables_rendering_handles_embedded_markdown_fences():
+    from app.agents.code_generation import render_code_deliverables
+
+    tasks = [{
+        "output": {
+            "code_bundle": {
+                "project_name": "docs",
+                "files": [{"path": "README.md", "content": "Example:\n```js\nconsole.log('ok')\n```"}],
+            }
+        }
+    }]
+
+    rendered = render_code_deliverables(tasks)
+
+    assert "````markdown" in rendered
+    assert "console.log('ok')" in rendered
+
+
+def test_codeur_deliverables_rendering_ignores_missing_or_invalid_bundles():
+    from app.agents.code_generation import render_code_deliverables
+
+    assert render_code_deliverables([]) == ""
+    assert render_code_deliverables([{"output": {"code_bundle": {"files": "invalid"}}}]) == ""
