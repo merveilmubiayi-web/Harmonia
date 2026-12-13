@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     tavily_api_key: str | None = None
     exa_api_key: str | None = None
 
+    # Claude Codeur API key is only used by the server-side proxy; never sent to runners.
+    anthropic_api_key: str | None = None
+
     # Dedicated research model; never changes ATLAS's default LLM.
     deepseek_api_key: str | None = None
     deepseek_base_url: str = "https://api.deepseek.com"
