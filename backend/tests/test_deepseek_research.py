@@ -270,3 +270,10 @@ def test_deepseek_tool_loop_requires_two_distinct_successful_searches(monkeypatc
         for item in request_history[1]
         if item.get("role") == "assistant"
     )
+
+
+def test_deepseek_client_fails_closed_when_key_is_missing():
+    from app.agents.base import LLMNotConfiguredError
+
+    with pytest.raises(LLMNotConfiguredError):
+        get_deepseek_llm(SimpleNamespace(deepseek_api_key=None))
