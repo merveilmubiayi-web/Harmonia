@@ -66,8 +66,10 @@ def _client_ip(request: Request) -> str:
 def _visitor_hash(request: Request, secret: str) -> str:
     # IP-only key: rotating User-Agent/cookies or spoofing X-Forwarded-For cannot reset the quota.
     # The ASGI server must only trust forwarding headers from the hosting platform's proxy.
-    ip = _client_ip(request)
-    return hmac.new(secret.encode(), f"public-guest-ip:{ip}".encode(), hashlib.sha256).hexdigest()
+    ip = ipaddress.ip_address(_client_ip(request))
+    # IPv6 privacy addresses rotate within a subnet; charge the stable /64 prefix.
+    quota_key = str(ipaddress.ip_network(f"{ip}/64", strict=False)) if ip.version == 6 else str(ip)
+    return hmac.new(secret.encode(), f"public-guest-ip:{quota_key}".encode(), hashlib.sha256).hexdigest()
 
 @router.post("/chat")
 def public_guest_chat(payload: GuestChatRequest, request: Request, conn=Depends(get_conn)) -> dict:
