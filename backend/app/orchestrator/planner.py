@@ -327,7 +327,13 @@ def build_plan(
     elif _is_repository_analysis_request(message) or _is_development_request(message):
         # Les demandes de code sont routées côté serveur : un LLM ne peut pas les détourner vers Marketing/Recherche.
         planned = _clean([
-            PlannedTask(agent_key="coder", title=TASK_TITLES["coder"], instruction=message, action="draft")
+            PlannedTask(agent_key="coder", title=TASK_TITLES["coder"], instruction=message, action="draft"),
+            PlannedTask(
+                agent_key="code_auditor",
+                title="Contrôle qualité du code généré",
+                instruction="Examine le bundle complet produit par Codeur. Contrôle les fichiers réellement fournis, les incohérences entre fichiers, les risques et les tests manquants. Ne prétends pas avoir exécuté le projet.",
+                action="read",
+            ),
         ], message, set(AGENT_SPECS))
         mode = "regle:developpement"
     elif _is_explicit_marketing_request(message) and llm is None:
