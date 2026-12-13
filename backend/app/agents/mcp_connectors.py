@@ -288,7 +288,7 @@ def build_exa_mcp_server() -> Any:
         payload: dict[str, Any] = {
             "query": query.strip()[:1200],
             "type": "auto",
-            "numResults": max(1, min(int(num_results), 15)),
+            "numResults": max(1, min(int(num_results), 10)),
             "contents": {"highlights": True, "text": {"maxCharacters": 3000}},
         }
         if category:
@@ -315,7 +315,7 @@ def build_exa_mcp_server() -> Any:
     )
     def fetch_url(url: str, max_chars: int = 8000) -> str:
         safe_url = safe_public_url(url)
-        limit = max(500, min(int(max_chars), 12000))
+        limit = max(500, min(int(max_chars), 8000))
         data = request("contents", {"urls": [safe_url], "text": {"maxCharacters": limit}})
         items = data.get("results", [])
         if not items or not isinstance(items[0], dict):
@@ -343,7 +343,7 @@ def build_exa_mcp_server() -> Any:
         data = request("search", {
             "query": f"pages similar to {safe_url}",
             "type": "auto",
-            "numResults": max(1, min(int(num_results), 12)),
+            "numResults": max(1, min(int(num_results), 10)),
             "contents": {"highlights": True},
         })
         return json.dumps(normalize_results(data), ensure_ascii=False)
