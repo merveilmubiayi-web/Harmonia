@@ -530,6 +530,31 @@ export interface WorkspaceCodeValidation {
   logs: string;
 }
 
+export interface ClaudeCodeurRun {
+  id: string;
+  repository_owner: string;
+  repository_name: string;
+  base_branch: string;
+  base_sha: string;
+  work_branch: string;
+  status: "queued" | "running" | "success" | "failure" | "cancelled";
+  pull_request_url: string | null;
+  summary: string | null;
+  files_changed: Array<{ path: string; summary: string }>;
+  tests_run: string[];
+  blockers: string[];
+  next_steps: string[];
+  report: {
+    summary?: string;
+    files?: Array<{ path: string; content: string; summary: string }>;
+    tests_run?: string[];
+    blockers?: string[];
+    next_steps?: string[];
+  };
+  created_at: string;
+  updated_at: string;
+}
+
 
 export interface ConversationMessageResult {
   mission: Mission | null;
