@@ -28,6 +28,27 @@ def test_development_mission_always_runs_codeur_then_code_auditor():
     assert plan[0].action == "draft"
     assert plan[1].action == "read"
 
+def test_explicit_github_repository_changes_route_to_claude_codeur():
+    plan, mode = build_plan(
+        "Corrige le bug dans le dépôt merveilmubiayi-web/Harmonia et exécute les tests",
+        None,
+    )
+    assert mode == "regle:claude_codeur"
+    assert _keys(plan) == ["claude_codeur", "code_auditor", "auditor"]
+    assert plan[0].action == "draft"
+
+
+def test_generic_code_creation_without_github_target_stays_with_coder():
+    plan, mode = build_plan("Crée un site web pour mon entreprise", None)
+    assert mode == "regle:developpement"
+    assert _keys(plan) == ["coder", "code_auditor", "auditor"]
+
+
+def test_github_read_only_review_does_not_launch_claude_codeur():
+    plan, mode = build_plan("Analyse le dépôt merveilmubiayi-web/Harmonia sans rien modifier", None)
+    assert mode == "regle:developpement"
+    assert _keys(plan) == ["coder", "code_auditor", "auditor"]
+
 def test_keyword_plan_detects_sensitive_send_and_adds_approval_task():
     plan = keyword_plan("Recherche les concurrents et envoie un email à nos prospects")
     by_agent = {t.agent_key: t for t in plan}
