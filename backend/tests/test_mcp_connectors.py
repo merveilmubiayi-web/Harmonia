@@ -205,3 +205,106 @@ def test_github_agent_search_reads_repository_context_and_skips_secret_files(mon
     assert "Harmonia</main>" in results[0]["excerpt"]
     assert all(".env" not in path for path, _ in calls if "/contents/" in path)
     assert all("node_modules" not in path for path, _ in calls)
+
+
+
+def test_github_repository_audit_reads_critical_files_and_reports_evidence(monkeypatch):
+    import base64
+    from app.services import connectors
+
+    def encoded(value):
+        return base64.b64encode(value.encode("utf-8")).decode("ascii")
+
+    critical = {
+        "backend/app/auth.py": "AUTHENTICATION_SOURCE_MARKER",
+        "backend/app/permissions.py": "PERMISSIONS_SOURCE_MARKER",
+        "backend/app/agents/base.py": "AGENT_BASE_SOURCE_MARKER",
+        "backend/app/agents/factory.py": "AGENT_FACTORY_SOURCE_MARKER",
+        "backend/app/agents/llm.py": "AGENT_LLM_SOURCE_MARKER",
+        "backend/app/routes.py": "API_ROUTES_SOURCE_MARKER",
+        "backend/tests/conftest.py": "PYTEST_FIXTURE_SOURCE_MARKER",
+        ".github/workflows/backend-ci.yml": "CI_WORKFLOW_SOURCE_MARKER",
+        "supabase/migrations/20261212090000_schema.sql": "SUPABASE_MIGRATION_SOURCE_MARKER",
+        "frontend/package.json": '{"scripts":{"build":"next build"}}',
+    }
+    paths = [
+        {"path": path, "type": "blob", "size": len(value)}
+        for path, value in critical.items()
+    ]
+    calls = []
+
+    def fake_get(token, path, params=None):
+        calls.append(path)
+        if path == "/repos/acme/product":
+            return {
+                "full_name": "acme/product",
+                "html_url": "https://github.com/acme/product",
+                "default_branch": "main",
+                "language": "Python",
+            }
+        if path.endswith("/readme"):
+            raise connectors.HTTPException(status_code=403, detail="README unavailable")
+        if path.endswith("/git/trees/main"):
+            return {"tree": paths, "truncated": False}
+        prefix = "/repos/acme/product/contents/"
+        if path.startswith(prefix):
+            file_path = path[len(prefix):]
+            if file_path in critical:
+                return {"encoding": "base64", "content": encoded(critical[file_path])}
+        raise AssertionError(f"Unexpected GitHub API path: {path}")
+
+    monkeypatch.setattr(connectors, "_github_api_get", fake_get)
+    result = connectors._github_agent_search(
+        "github-access-token",
+        "Analyse le dépôt acme/product",
+    )[0]
+    excerpt = result["excerpt"]
+
+    for marker in (
+        "AUTHENTICATION_SOURCE_MARKER",
+        "PERMISSIONS_SOURCE_MARKER",
+        "AGENT_BASE_SOURCE_MARKER",
+        "AGENT_FACTORY_SOURCE_MARKER",
+        "AGENT_LLM_SOURCE_MARKER",
+        "API_ROUTES_SOURCE_MARKER",
+        "PYTEST_FIXTURE_SOURCE_MARKER",
+        "CI_WORKFLOW_SOURCE_MARKER",
+        "SUPABASE_MIGRATION_SOURCE_MARKER",
+    ):
+        assert marker in excerpt
+    assert "README: échec de lecture (HTTP 403)" in excerpt
+    assert "FICHIERS lus" not in excerpt
+    assert "Fichiers lus:" in excerpt
+    assert "tree_truncated=False" in excerpt
+    assert all(".env" not in path for path in calls)
+    assert all("connector" not in path or "/contents/" not in path for path in calls)
+
+
+def test_github_repository_audit_marks_truncated_tree_as_incomplete(monkeypatch):
+    import base64
+    from app.services import connectors
+
+    def encoded(value):
+        return base64.b64encode(value.encode("utf-8")).decode("ascii")
+
+    def fake_get(token, path, params=None):
+        if path == "/repos/acme/product":
+            return {
+                "full_name": "acme/product",
+                "html_url": "https://github.com/acme/product",
+                "default_branch": "main",
+            }
+        if path.endswith("/readme"):
+            return {"encoding": "base64", "content": encoded("# Product")}
+        if path.endswith("/git/trees/main"):
+            return {"tree": [{"path": "README.md", "type": "blob", "size": 20}], "truncated": True}
+        raise AssertionError(f"Unexpected GitHub API path: {path}")
+
+    monkeypatch.setattr(connectors, "_github_api_get", fake_get)
+    result = connectors._github_agent_search("github-access-token", "Analyse acme/product")[0]
+    excerpt = result["excerpt"]
+
+    assert "tree_truncated=True" in excerpt
+    assert "GitHub a tronqué l'arborescence récursive" in excerpt
+    assert "aucune conclusion d'absence de fichier" in excerpt
+    assert "Fichiers lus: aucun" in excerpt
