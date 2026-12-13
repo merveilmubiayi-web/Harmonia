@@ -28,7 +28,7 @@ class GeneratedCodeFile(BaseModel):
             path.startswith("/")
             or re.match(r"^[a-zA-Z]:", path)
             or any(part in {"", ".", ".."} for part in path.split("/"))
-            or any(part.lower() in blocked for part in parsed.parts)
+            or any(part.lower() in blocked or part.lower().startswith(".env") for part in parsed.parts)
             or any(part.lower() in {"node_modules", ".git", ".next", "dist", "build", "vendor"} for part in parsed.parts)
             or re.search(r"(?i)(^|/)(secrets?|credentials?)(/|$)", path)
             or re.search(r"(?i)\\.(pem|key|p12|pfx)$", path)
