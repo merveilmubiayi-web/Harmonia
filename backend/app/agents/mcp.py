@@ -78,7 +78,7 @@ def catalog_snapshot() -> list[dict[str, Any]]:
         tenant_oauth_bridge = key in MCP_OAUTH_CLIENT_FIELDS
         tenant_api_key_bridge = key in MCP_API_KEY_PROVIDERS
         tenant_bridge = tenant_oauth_bridge or tenant_api_key_bridge
-        deployment_ready = key == "exa" and bool(settings.exa_api_key)
+        deployment_ready = key == "exa" and bool(getattr(settings, "exa_api_key", None))
         remote_ready = key in remote_configured
         if remote_ready:
             readiness = "remote_endpoint_configured"
