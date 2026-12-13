@@ -105,7 +105,7 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
               <h1 style={{ fontSize: 25, margin: "0 0 10px" }}>Bonjour, je suis Atlas.</h1>
               <p style={{ color: "var(--text-muted)", lineHeight: 1.7 }}>Posez-moi vos questions et découvrez Harmonia. Pour lancer une mission ou analyser un CV, connectez-vous à votre espace.</p>
             </div>}
-            {messages.map((item, index) => <div key={index} style={{ alignSelf: item.role === "user" ? "flex-end" : "stretch", maxWidth: item.role === "user" ? "86%" : "100%", padding: item.role === "user" ? "12px 15px" : "12px 0", borderRadius: 14, background: item.role === "user" ? "var(--bg-raised)" : "transparent", border: item.role === "user" ? "1px solid var(--border)" : 0, lineHeight: 1.7, whiteSpace: "pre-wrap" }}>
+            {messages.map((item, index) => <div key={index} style={{ alignSelf: item.role === "user" ? "flex-end" : "stretch", maxWidth: item.role === "user" ? "86%" : "100%", padding: item.role === "user" ? "12px 15px" : "12px 0", borderRadius: 14, background: item.role === "user" ? "var(--bg-raised)" : "transparent", border: item.role === "user" ? "1px solid var(--border)" : "0", lineHeight: 1.7, whiteSpace: "pre-wrap" }}>
               {item.role === "assistant" && <div className="brand-wordmark" style={{ color: "var(--accent-strong)", fontSize: 10, marginBottom: 7 }}>ATLAS</div>}
               {item.content}
             </div>)}
