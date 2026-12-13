@@ -20,6 +20,14 @@ def _keys(tasks):
     return [t.agent_key for t in tasks]
 
 
+
+def test_development_mission_always_runs_codeur_then_code_auditor():
+    plan, mode = build_plan("Crée un site web pour mon entreprise", None)
+    assert mode == "regle:developpement"
+    assert _keys(plan) == ["coder", "code_auditor"]
+    assert plan[0].action == "draft"
+    assert plan[1].action == "read"
+
 def test_keyword_plan_detects_sensitive_send_and_adds_approval_task():
     plan = keyword_plan("Recherche les concurrents et envoie un email à nos prospects")
     by_agent = {t.agent_key: t for t in plan}
