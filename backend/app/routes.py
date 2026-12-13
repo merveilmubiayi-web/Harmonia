@@ -739,9 +739,15 @@ def workspace_start_claude_codeur(
     user: AuthUser = Depends(get_current_user), conn=Depends(get_conn),
 ) -> dict:
     require_capability(conn, user, organization_id, Capability.MISSION_CREATE)
+    try:
+        mission_id = UUID(str(payload["mission_id"])) if payload.get("mission_id") else None
+        task_id = UUID(str(payload["task_id"])) if payload.get("task_id") else None
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Identifiant de mission ou de tâche invalide.") from None
     return claude_codeur_service.start_run(
         conn, user, organization_id, owner, repo,
         str(payload.get("base_branch") or ""), str(payload.get("objective") or ""),
+        mission_id=mission_id, task_id=task_id,
     )
 
 
