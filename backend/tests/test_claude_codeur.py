@@ -62,6 +62,14 @@ def test_report_rejects_github_workflow_changes(monkeypatch):
 
     assert exc.value.status_code == 403
 
+def test_report_rejects_dependency_manifests_and_migrations(monkeypatch):
+    monkeypatch.setattr(claude_codeur.connectors, "_validate_workspace_path", lambda path: None)
+
+    for path in ("frontend/package.json", "backend/requirements.lock.txt", "supabase/migrations/unsafe.sql"):
+        with pytest.raises(HTTPException) as exc:
+            claude_codeur._validate_report_files([{"path": path, "content": "protected"}])
+        assert exc.value.status_code == 403
+
 
 def test_report_enforces_file_count_and_size(monkeypatch):
     monkeypatch.setattr(claude_codeur.connectors, "_validate_workspace_path", lambda path: None)
