@@ -108,8 +108,8 @@ jobs:
           cat > /tmp/harmonia-git-askpass.sh <<'ASKPASS'
           #!/bin/sh
           case "$1" in
-            *Username*) printf '%s\\n' "x-access-token" ;;
-            *Password*) printf '%s\\n' "$CHECKOUT_TOKEN" ;;
+            *Username*) echo "x-access-token" ;;
+            *Password*) printf '%s' "$CHECKOUT_TOKEN" ;;
             *) exit 1 ;;
           esac
           ASKPASS
