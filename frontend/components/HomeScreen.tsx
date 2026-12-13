@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { OrbVisual } from "./OrbVisual";
 import { MessageInputBar } from "./MessageInputBar";
 import { CheckCircleIcon, ChatIcon, DocumentIcon, ReportIcon, TargetIcon, UsersIcon } from "./icons/Icons";
 
@@ -39,8 +38,6 @@ export function HomeScreen({ displayName, onStartConversation, onNavigate }: Hom
         className="scrollbar-thin"
         style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", alignItems: "center", padding: "40px 24px 20px" }}
       >
-        <OrbVisual size={200} />
-
         <h1 style={{ fontSize: 24, textAlign: "center", marginTop: 28, lineHeight: 1.3 }}>
           Bonjour {displayName},
         </h1>
