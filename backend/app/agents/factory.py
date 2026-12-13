@@ -74,15 +74,40 @@ class SpecialistAgentFactory:
                 "Effectue au moins deux requêtes exa_search distinctes avant de conclure. "
                 "Les URL de sources doivent provenir des résultats exa_search ou exa_find_similar reçus."
             )
-        user = json.dumps(
-            {
-                "instruction": state["instruction"],
+        user_payload = {
+            "instruction": state["instruction"],
+            "demande_originale": state["original_request"],
+            "resultats_precedents": state.get("previous_results", []),
+        }
+        if agent_key == "deepseek_reasoner":
+            try:
+                contract = json.loads(state["instruction"])
+            except (TypeError, ValueError):
+                contract = {}
+            if not isinstance(contract, dict):
+                contract = {}
+            constraints = contract.get("constraints") if isinstance(contract.get("constraints"), dict) else {}
+            max_sources = max(1, min(int(constraints.get("max_sources", 15) or 15), 15))
+            freshness_days = constraints.get("freshness_days", 90)
+            if freshness_days is not None:
+                freshness_days = max(1, min(int(freshness_days), 3650))
+            output_format = contract.get("output_format", "synthese_avec_sources")
+            if output_format not in {"synthese_avec_sources", "liste_brute", "rapport_structure"}:
+                output_format = "synthese_avec_sources"
+            user_payload = {
+                "task": str(contract.get("task") or state["instruction"])[:8000],
+                "constraints": {
+                    "language": str(constraints.get("language") or "fr")[:20],
+                    "max_sources": max_sources,
+                    "freshness_days": freshness_days,
+                    "domains_allow": [str(x)[:200] for x in constraints.get("domains_allow", [])[:30]],
+                    "domains_deny": [str(x)[:200] for x in constraints.get("domains_deny", [])[:30]],
+                },
+                "output_format": output_format,
                 "demande_originale": state["original_request"],
                 "resultats_precedents": state.get("previous_results", []),
-            },
-            ensure_ascii=False,
-            default=str,
-        )
+            }
+        user = json.dumps(user_payload, ensure_ascii=False, default=str)
         allowed_servers = list(config.get("allowed_mcp_servers") or [])
         allowed_tools = list((config.get("config") or {}).get("allowed_mcp_tools") or [])
         # Server allowlists alone remain metadata: no remote connection or tool
@@ -155,8 +180,8 @@ class SpecialistAgentFactory:
             payload = {
                 "summary": str(payload.get("summary") or ""),
                 "findings": [str(item) for item in findings if item is not None][:20],
-                "sources": source_urls[:20],
-                "source_details": source_details[:20],
+                "sources": source_urls[:15],
+                "source_details": source_details[:15],
                 "missing_data": [str(item) for item in limitations if item is not None][:20],
                 "risks": risks,
                 "opportunities": [],
