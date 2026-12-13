@@ -162,7 +162,7 @@ jobs:
       - name: Mask scoped Claude proxy token
         shell: bash
         env:
-          RUNTIME_TOKEN: @@RUNTIME_TOKEN@@
+          RUNTIME_TOKEN: ${{ needs.prepare.outputs.runtime_token }}
         run: echo "::add-mask::$RUNTIME_TOKEN"
 
       - name: Download source checkout
