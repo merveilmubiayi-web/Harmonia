@@ -389,7 +389,8 @@ def report_run(conn: Connection, oidc_token: str, payload: dict) -> dict:
         raise HTTPException(status_code=422, detail="Nonce de mission invalide.")
 
     row = conn.execute(
-        """select id,repository_owner,repository_name,nonce_hash,status,github_run_id
+        """select id,organization_id,created_by,repository_owner,repository_name,objective,
+                  mission_id,task_id,nonce_hash,status,github_run_id
            from public.claude_codeur_runs where id=%s for update""",
         (run_id,),
     ).fetchone()
@@ -444,8 +445,62 @@ def report_run(conn: Connection, oidc_token: str, payload: dict) -> dict:
             Jsonb(tests), Jsonb(blockers), Jsonb(next_steps), Jsonb(report), run_id,
         ),
     )
+    mission_id = row["mission_id"]
+    task_id = row["task_id"]
+    if mission_id and task_id:
+        from app.services import missions as mission_db
+
+        task = conn.execute(
+            "select status from public.tasks where id=%s and mission_id=%s",
+            (task_id, mission_id),
+        ).fetchone()
+        if task and task["status"] == "running":
+            task_status = "completed" if status == "success" else "failed"
+            if status == "success":
+                code_bundle = {
+                    "project_name": row["repository_name"],
+                    "summary": summary or "Modifications réalisées par Claude Codeur.",
+                    "files": files,
+                    "risks": blockers,
+                }
+                task_output = {
+                    "summary": summary or "Claude Codeur a terminé les modifications.",
+                    "findings": [
+                        f"{len(files)} fichier(s) modifié(s) dans {row['repository_owner']}/{row['repository_name']}.",
+                        f"Pull request : {pr_url}",
+                        *[str(item)[:1000] for item in tests],
+                    ],
+                    "risks": [str(item)[:1000] for item in blockers],
+                    "code_bundle": code_bundle,
+                    "pull_request_url": pr_url,
+                    "tests_run": tests,
+                    "external_run_id": str(run_id),
+                }
+            else:
+                task_output = {
+                    "category": "external_agent_failed",
+                    "message": summary or "Claude Codeur n'a pas terminé la mission.",
+                    "findings": [str(item)[:1000] for item in tests],
+                    "risks": [str(item)[:1000] for item in blockers],
+                    "next_steps": [str(item)[:1000] for item in next_steps],
+                    "external_run_id": str(run_id),
+                }
+            mission_db.set_task_state(conn, task_id=task_id, status=task_status, output=task_output)
+            mission_db.append_task_activity(conn, task_id, {
+                "kind": "claude_codeur_completed" if status == "success" else "claude_codeur_failed",
+                "message": summary or ("Claude Codeur a terminé et créé une pull request." if status == "success" else "L'exécution Claude Codeur a échoué."),
+                "at": datetime.now(timezone.utc).isoformat(),
+                "pull_request_url": pr_url,
+            })
     conn.commit()
-    return {"run_id": str(run_id), "status": status, "pull_request_url": pr_url}
+    return {
+        "run_id": str(run_id),
+        "status": status,
+        "pull_request_url": pr_url,
+        "mission_id": str(mission_id) if mission_id else None,
+        "organization_id": str(row["organization_id"]) if mission_id else None,
+        "actor_id": str(row["created_by"]) if mission_id else None,
+    }
 
 
 def get_run(conn: Connection, actor: AuthUser, organization_id: UUID, run_id: UUID) -> dict:
