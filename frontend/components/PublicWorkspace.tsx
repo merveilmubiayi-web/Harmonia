@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TopBar } from "./TopBar";
 import { MessageInputBar } from "./MessageInputBar";
 import { MarkdownContent } from "./MarkdownContent";
