@@ -144,3 +144,27 @@ def test_guest_chat_is_disabled_by_default(monkeypatch):
             make_request(), FakeConnection(None),
         )
     assert error.value.status_code == 404
+
+
+def test_guest_atlas_knows_harmonia_creator(monkeypatch):
+    captured = {}
+    monkeypatch.setenv("PUBLIC_GUEST_ENABLED", "true")
+    monkeypatch.setenv("PUBLIC_GUEST_TURNSTILE_SECRET", "server-only-secret")
+    monkeypatch.setenv("PUBLIC_GUEST_FINGERPRINT_SECRET", "x" * 64)
+    monkeypatch.setattr(guest_routes, "get_settings", lambda: SimpleNamespace(frontend_url="https://harmonia-ia.vercel.app"))
+    def complete_json(**kwargs):
+        captured.update(kwargs)
+        return {"answer": "Harmonia a été développé par Merveil Tshibasu, à Kinshasa."}
+    monkeypatch.setattr(guest_routes, "get_llm", lambda settings: SimpleNamespace(complete_json=complete_json))
+    monkeypatch.setattr(guest_routes, "_verify_turnstile", lambda *args: True)
+
+    result = guest_routes.public_guest_chat(
+        guest_routes.GuestChatRequest(message="Qui est le créateur de Harmonia ?", turnstile_token="valid"),
+        make_request(),
+        FakeConnection({"request_count": 1}),
+    )
+
+    assert "Merveil Tshibasu" in captured["system"]
+    assert "créé" in captured["system"]
+    assert "développé" in captured["system"]
+    assert "Merveil Tshibasu" in result["answer"]
