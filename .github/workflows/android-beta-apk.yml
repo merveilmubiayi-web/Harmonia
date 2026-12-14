@@ -35,6 +35,10 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+          # The legacy "tools" package was removed from Google's SDK repository.
+        with:
+          cmdline-tools-version: "latest"
+          packages: platform-tools
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
