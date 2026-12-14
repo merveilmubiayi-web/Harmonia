@@ -102,8 +102,8 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
     <div className="harmonia-app-layout" style={{ position: "fixed", inset: 0, display: "flex", minHeight: 0, overflow: "hidden", background: "var(--bg)" }}>
       <aside className="desktop-nav" aria-label="Navigation principale">
         <div className="desktop-nav-brand"><img src="/brand/harmonia-mark.webp" alt="" /><span>HARMONIA<small>ATLAS • Intelligence in Harmony</small></span></div>
-        <div className="desktop-nav-user">Espace visiteur<small>Accès découverte</small></div>
-        {["Tableau de bord", "Conversations", "Missions", "Équipe", "Rapports", "Atelier de code", "Paramètres"].map((label) => (
+        <div className="desktop-nav-user">Mon espace Harmonia<small>ATLAS • Assistant IA</small></div>
+        {["Tableau de bord", "Conversations", "Validations", "Membres", "Missions", "Opportunités", "Atelier de code", "Paramètres"].map((label) => (
           <button key={label} type="button" onClick={() => requireSignIn(`L’accès à « ${label} »`)}>{label} <span aria-hidden="true" style={{ float: "right", opacity: .6 }}>⌑</span></button>
         ))}
         <button type="button" className="desktop-nav-new" onClick={onSignIn}>Se connecter</button>
@@ -117,7 +117,7 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
             {messages.length === 0 && <div style={{ margin: "auto", textAlign: "center", maxWidth: 560 }}>
               <img src="/brand/harmonia-mark.webp" alt="" width="48" height="48" style={{ objectFit: "contain", marginBottom: 14 }} />
               <h1 style={{ fontSize: 25, margin: "0 0 10px" }}>Bonjour, je suis Atlas.</h1>
-              <p style={{ color: "var(--text-muted)", lineHeight: 1.7 }}>Posez-moi vos questions et découvrez Harmonia. Les missions et les analyses de CV sont accessibles après connexion.</p>
+              <p style={{ color: "var(--text-muted)", lineHeight: 1.7 }}>Posez-moi vos questions. Vous pouvez commencer ici ; les fonctions nécessitant un compte vous demanderont de vous connecter.</p>
               <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 9, marginTop: 18 }}>
                 <button type="button" className="btn" onClick={() => requireSignIn("La création de mission")}>＋ Créer une mission</button>
                 <button type="button" className="btn" onClick={() => requireSignIn("L’analyse de CV")}>Analyser un CV</button>
@@ -147,8 +147,8 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
       </div>
       <aside className="desktop-work-preview" aria-label="Aperçu du travail">
         <div className="desktop-preview-heading">Aperçu du travail</div>
-        <div className="desktop-preview-card"><span className="desktop-preview-kicker">ATLAS • ESPACE PUBLIC</span><strong>Votre espace de travail</strong><p>Posez vos questions à Atlas. Vos missions, documents, équipes et résultats seront disponibles après connexion.</p></div>
-        <div className="desktop-preview-card"><strong>Fonctionnalités protégées</strong><p>Missions · CV · Connecteurs · Dépôts GitHub</p><button type="button" className="btn btn-primary" onClick={onSignIn}>Se connecter</button></div>
+        <div className="desktop-preview-card"><span className="desktop-preview-kicker">ATLAS • EN DIRECT</span><strong>Votre espace de travail</strong><p>Vos échanges avec Atlas commencent ici. Les résultats et éléments de travail autorisés apparaîtront dans cet espace.</p></div>
+        <div className="desktop-preview-card"><strong>Votre environnement</strong><p>Conversations · Missions · Équipe · Rapports</p><button type="button" className="btn btn-primary" onClick={onSignIn}>Se connecter</button></div>
       </aside>
     </div>
   );
