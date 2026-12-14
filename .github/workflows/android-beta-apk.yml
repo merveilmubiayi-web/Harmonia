@@ -2,6 +2,11 @@ name: Build Harmonia Android beta APK
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/android-beta-apk.yml"
+      - "frontend/capacitor.config.ts"
 
 permissions:
   contents: read
