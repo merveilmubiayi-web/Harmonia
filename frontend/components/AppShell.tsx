@@ -5,6 +5,7 @@ import { useAuth } from "@/app/providers";
 import { api, ApiError } from "@/lib/api";
 import type { Conversation, Member, Mission, MissionStatus, Organization } from "@/lib/types";
 import { Drawer, DrawerView } from "./Drawer";
+import { AppFrame } from "./AppFrame";
 import { TopBar } from "./TopBar";
 import { HomeScreen } from "./HomeScreen";
 import { ConversationsList } from "./ConversationsList";
@@ -253,17 +254,40 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
   })();
 
   return (
-    <div onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd} className="harmonia-app-layout" style={{ position: "fixed", inset: 0, width: "100%", height: "100dvh", display: "flex", flexDirection: "row", minHeight: 0, overflow: "hidden", overscrollBehavior: "none", touchAction: "pan-y" }}>
-      <aside className="desktop-nav" aria-label="Navigation principale">
-        <div className="desktop-nav-brand"><img src="/brand/harmonia-mark.webp" alt="" /><span>HARMONIA<small>ATLAS • Intelligence in Harmony</small></span></div>
-        <div className="desktop-nav-user">{displayName}<small>{org.name}</small></div>
-        {[{id:"home",label:"Tableau de bord"},{id:"conversations",label:"Conversations"},{id:"approvals",label:"Validations"},{id:"members",label:"Membres"},{id:"missions",label:"Missions"},{id:"opportunities",label:"Opportunités"},{id:"studio",label:"Atelier de code"},{id:"settings",label:"Paramètres"}].map((item) => <button key={item.id} type="button" className={view === item.id ? "active" : ""} onClick={() => setView(item.id as View)}>{item.label}</button>)}
-        <button type="button" className="desktop-nav-new" onClick={() => startConversation()}>＋ Nouvelle conversation</button>
-      </aside>
-      <div className="workspace-center">
-      <TopBar {...topBarProps} />
-
-      <main style={{ flex: 1, minHeight: 0, overflow: "hidden", position: "relative" }}>
+    <AppFrame
+      userLabel={displayName}
+      userSubLabel={org.name}
+      activeNav={view}
+      navItems={[{id:"home",label:"Tableau de bord"},{id:"conversations",label:"Conversations"},{id:"approvals",label:"Validations"},{id:"members",label:"Membres"},{id:"missions",label:"Missions"},{id:"opportunities",label:"Opportunités"},{id:"studio",label:"Atelier de code"},{id:"settings",label:"Paramètres"}]}
+      onNavigate={(id) => setView(id as View)}
+      onNewAction={() => startConversation()}
+      newActionLabel="Nouvelle conversation"
+      header={<TopBar {...topBarProps} />}
+      preview={<>
+        <div className="desktop-preview-heading">Aperçu du travail</div>
+        <div className="desktop-preview-card"><span className="desktop-preview-kicker">ATLAS • EN DIRECT</span><strong>{selectedConversation?.title || "Espace de travail"}</strong><p>{chatMissionStatus ? MISSION_LABEL[chatMissionStatus] : latestMission ? latestMission.title : "Les missions, résultats et fichiers traités apparaîtront ici."}</p>{latestMission && <div className="desktop-preview-status"><span style={{ width: `${latestMission.status === "completed" ? 100 : latestMission.status === "running" ? 58 : 18}%` }} /></div>}</div>
+        <div className="desktop-preview-card"><strong>Activité récente</strong><p>{inProgressMissions.length ? `${inProgressMissions.length} mission(s) en cours` : "Aucune tâche en cours"}</p></div>
+        <div className="desktop-preview-card"><strong>Validations</strong><p>{pendingCount} en attente</p></div>
+      </>}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      overlay={<Drawer
+        org={org}
+        me={me}
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        onNavigate={(v) => setView(v)}
+        onNewConversation={() => startConversation()}
+        conversationCount={(conversations || []).length}
+        pendingApprovalsCount={pendingCount}
+        activeMembersCount={activeMembers.length}
+        memberInitials={memberInitials}
+        missionsInProgress={inProgressMissions.length}
+        missionsProgressFraction={missionsProgressFraction}
+        latestMission={latestMission}
+        canManageOrg={canManageOrg}
+      />}
+    >
         {actionError && <div style={{ padding: "12px 16px 0" }}><div className="error-banner" role="alert">{actionError}</div></div>}
         {view === "home" && (
           <HomeScreen
@@ -298,30 +322,7 @@ export function AppShell({ org: initialOrg }: { org: Organization }) {
         {view === "settings" && canManageOrg && (
           <SettingsPanel org={org} onOrgRenamed={(name) => setOrg((prev) => ({ ...prev, name }))} />
         )}
-      </main>
-      </div>
-      <aside className="desktop-work-preview" aria-label="Aperçu du travail">
-        <div className="desktop-preview-heading">Aperçu du travail</div>
-        <div className="desktop-preview-card"><span className="desktop-preview-kicker">ATLAS • EN DIRECT</span><strong>{selectedConversation?.title || "Espace de travail"}</strong><p>{chatMissionStatus ? MISSION_LABEL[chatMissionStatus] : latestMission ? latestMission.title : "Les missions, résultats et fichiers traités apparaîtront ici."}</p>{latestMission && <div className="desktop-preview-status"><span style={{ width: `${latestMission.status === "completed" ? 100 : latestMission.status === "running" ? 58 : 18}%` }} /></div>}</div>
-        <div className="desktop-preview-card"><strong>Activité récente</strong><p>{inProgressMissions.length ? `${inProgressMissions.length} mission(s) en cours` : "Aucune tâche en cours"}</p></div>
-        <div className="desktop-preview-card"><strong>Validations</strong><p>{pendingCount} en attente</p></div>
-      </aside>
-      <Drawer
-        org={org}
-        me={me}
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        onNavigate={(v) => setView(v)}
-        onNewConversation={() => startConversation()}
-        conversationCount={(conversations || []).length}
-        pendingApprovalsCount={pendingCount}
-        activeMembersCount={activeMembers.length}
-        memberInitials={memberInitials}
-        missionsInProgress={inProgressMissions.length}
-        missionsProgressFraction={missionsProgressFraction}
-        latestMission={latestMission}
-        canManageOrg={canManageOrg}
-      />
-    </div>
+
+    </AppFrame>
   );
 }
