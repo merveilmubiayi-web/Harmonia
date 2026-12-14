@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "./providers";
 import { AuthScreen } from "@/components/AuthScreen";
 import { SplashScreen } from "@/components/SplashScreen";
 import { AppShell } from "@/components/AppShell";
+import { PublicWorkspace } from "@/components/PublicWorkspace";
 import { api, ApiError } from "@/lib/api";
 import type { Organization } from "@/lib/types";
 
@@ -17,6 +17,9 @@ export default function Home() {
   const [resolvingOrg, setResolvingOrg] = useState(true);
   const [orgError, setOrgError] = useState<string | null>(null);
   const [connectorNotice, setConnectorNotice] = useState<string | null>(null);
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [showAuth, setShowAuth] = useState(false);
+  const handleCaptchaVerified = useCallback((token: string) => setCaptchaToken(token), []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -33,10 +36,15 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    if (session) setShowAuth(false);
+  }, [session]);
+
+  useEffect(() => {
     let active = true;
     if (loading) return;
     if (!session) { setOrg(null); setOrgError(null); setResolvingOrg(false); return; }
-    setResolvingOrg(true); setOrgError(null);
+    setResolvingOrg(true);
+    setOrgError(null);
     async function resolveOrganization() {
       try {
         const organizations = await api.listOrganizations();
@@ -44,23 +52,31 @@ export default function Home() {
         const savedOrgId = window.sessionStorage.getItem(ACTIVE_ORG_KEY);
         const selected = organizations.find((item) => item.id === savedOrgId) || organizations[0];
         if (selected) {
-          window.sessionStorage.setItem(ACTIVE_ORG_KEY, selected.id); setOrg(selected); return;
+          window.sessionStorage.setItem(ACTIVE_ORG_KEY, selected.id);
+          setOrg(selected);
+          return;
         }
         const created = await api.createOrganization("Mon espace");
         if (!active) return;
         const personalWorkspace = { ...created, role: created.role || "owner" } as Organization;
-        window.sessionStorage.setItem(ACTIVE_ORG_KEY, personalWorkspace.id); setOrg(personalWorkspace);
+        window.sessionStorage.setItem(ACTIVE_ORG_KEY, personalWorkspace.id);
+        setOrg(personalWorkspace);
       } catch (error) {
         if (!active) return;
         setOrgError(error instanceof ApiError ? error.message : "Impossible d’ouvrir votre espace Harmonia.");
-      } finally { if (active) setResolvingOrg(false); }
+      } finally {
+        if (active) setResolvingOrg(false);
+      }
     }
     void resolveOrganization();
     return () => { active = false; };
   }, [session, loading]);
 
-  if (loading || (session && resolvingOrg)) return <SplashScreen />;
-  if (!session) return <><AuthScreen /><div style={{ position: "fixed", bottom: 18, left: 0, right: 0, textAlign: "center", zIndex: 5 }}><Link href="/public-chat" style={{ color: "#e6c47c", fontSize: 13 }}>Découvrir Harmonia sans créer de compte →</Link></div></>;
+  if (loading || !captchaToken) return <SplashScreen onVerified={handleCaptchaVerified} />;
+  if (showAuth && !session) return <AuthScreen />;
+  if (!session) return <PublicWorkspace initialToken={captchaToken} onSignIn={() => setShowAuth(true)} />;
+
+  if (resolvingOrg) return <main className="harmonia-splash" role="status"><div className="harmonia-splash-content"><img src="/brand/harmonia-logo.webp" alt="Harmonia" className="harmonia-splash-logo" /><p className="harmonia-splash-caption">Ouverture de votre espace de travail…</p><div className="harmonia-loading-track"><span /></div></div></main>;
   if (orgError || !org) {
     return <main style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: 24 }}>
       <img src="/brand/harmonia-mark.webp" alt="Harmonia" width="76" height="66" />
