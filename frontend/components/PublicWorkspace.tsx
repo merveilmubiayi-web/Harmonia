@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { TopBar } from "./TopBar";
 import { MessageInputBar } from "./MessageInputBar";
-import { MarkdownContent } from "./MarkdownContent";
+import { MessageBubble, type DisplayMessage } from "./ChatPanel";
 import { AppFrame } from "./AppFrame";
 
 declare global {
@@ -16,7 +16,7 @@ declare global {
   }
 }
 
-type Message = { role: "user" | "assistant"; content: string };
+type Message = Extract<DisplayMessage, { local: true }>;
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://harmonia-api-r502.onrender.com";
 const SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
 const SIGN_IN_REQUIRED = /(?:\b(?:créer|creer|lancer|démarrer|demarrer|exécuter|executer|planifier|confier|donner|faire|réaliser|realiser)\b.{0,45}\bmission\b|\bmission\b.{0,35}\b(?:pour moi|à atlas|a atlas|lancer|créer|creer|exécuter|executer)\b|\b(?:analyse|analyser|examiner|évaluer|evaluer|corriger|améliorer|ameliorer)\b.{0,45}\b(?:mon|moi|ce|le|un)\s+cv\b|\b(?:cv|curriculum vitae)\b.{0,45}\b(?:analyse|analyser|évaluer|evaluer|améliorer|ameliorer)\b|\b(?:recruter|recrutement|embaucher|embauche|candidature)\b)/i;
@@ -96,7 +96,7 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
     }
     setBusy(true);
     setError("");
-    const next = [...messages, { role: "user" as const, content: message }];
+    const next: Message[] = [...messages, { id: `local-${Date.now()}`, role: "user", agent_key: "atlas", content: message, created_at: new Date().toISOString(), local: true }];
     try {
       const response = await fetch(`${API_URL}/api/public/chat`, {
         method: "POST",
@@ -105,7 +105,7 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Une erreur est survenue.");
-      setMessages([...next, { role: "assistant", content: data.answer }]);
+      setMessages([...next, { id: `local-${Date.now()}-atlas`, role: "assistant", agent_key: "atlas", content: data.answer, created_at: new Date().toISOString(), local: true }]);
       setRemaining(Number(data.remaining_today ?? Math.max(0, remaining - 1)));
       setInput("");
     } catch (err) {
@@ -144,22 +144,16 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
       </>}
     >
       <div style={{ height: "100%", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-        <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "30px 20px 18px", display: "flex", flexDirection: "column", gap: 15 }}>
-          {messages.length === 0 && <div style={{ margin: "auto", textAlign: "center", maxWidth: 560 }}>
-            <img src="/brand/harmonia-mark.webp" alt="" width="48" height="48" style={{ objectFit: "contain", marginBottom: 14 }} />
-            <h1 style={{ fontFamily: "Georgia, serif", fontSize: "clamp(30px,5vw,44px)", letterSpacing: "-.04em", fontWeight: 600, margin: "0 0 46px" }}>Bonjour, je suis Atlas.</h1>
-            <p style={{ color: "var(--text-muted)", lineHeight: 1.7 }}>Comment puis-je vous aider aujourd’hui ? Vous pouvez discuter avec Atlas. Pour lancer une mission ou accéder à vos données, connectez-vous.</p>
-            <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 9, marginTop: 18 }}>
-              <button type="button" className="btn" onClick={() => requireSignIn("La création de mission")}>＋ Créer une mission</button>
-              <button type="button" className="btn" onClick={() => requireSignIn("L’analyse de CV")}>Analyser un CV</button>
+        <div className="scrollbar-thin" style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehaviorY: "contain", padding: "20px", display: "flex", flexDirection: "column", gap: 14 }}>
+          {messages.length === 0 ? (
+            <div style={{ maxWidth: 620, margin: "auto", textAlign: "center", padding: "48px 20px" }}>
+              <h1 style={{ fontFamily: "Georgia, serif", fontSize: "clamp(30px,5vw,44px)", letterSpacing: "-.04em", fontWeight: 600, margin: "0 0 22px" }}>Allez, on repart, visiteur !</h1>
+              <p style={{ color: "var(--text-muted)", lineHeight: 1.7, fontSize: 14 }}>Discutez librement avec Atlas. Pour créer une mission ou accéder à vos données et outils privés, connectez-vous.</p>
             </div>
-          </div>}
-          {messages.map((item, index) => <div key={index} style={{ alignSelf: item.role === "user" ? "flex-end" : "stretch", maxWidth: item.role === "user" ? "86%" : "100%", padding: item.role === "user" ? "12px 15px" : "12px 0", borderRadius: 14, background: item.role === "user" ? "var(--bg-raised)" : "transparent", border: item.role === "user" ? "1px solid var(--border)" : "0", lineHeight: 1.7, whiteSpace: "pre-wrap" }}>
-            {item.role === "assistant" && <div className="brand-wordmark" style={{ color: "var(--accent-strong)", fontSize: 10, marginBottom: 7 }}>ATLAS</div>}
-            <MarkdownContent content={item.content} showSources={item.role === "assistant"} />
-            {item.role === "assistant" && /(?:nécessite un compte|connectez-vous|réservé aux utilisateurs connectés)/i.test(item.content) && <button type="button" className="btn btn-primary" onClick={onSignIn} style={{ marginTop: 10 }}>Se connecter</button>}
-          </div>)}
-          {busy && <p style={{ color: "var(--text-muted)" }}>Atlas prépare une réponse…</p>}
+          ) : messages.map((message) => (
+            <MessageBubble key={message.id} message={message} onDelete={() => {}} onRate={() => {}} />
+          ))}
+          {busy && <p style={{ color: "var(--text-muted)", fontSize: 13.5 }}>ATLAS prépare une réponse…</p>}
         </div>
         <div style={{ padding: "12px 20px max(14px, env(safe-area-inset-bottom))", borderTop: "1px solid var(--border-soft)", display: "grid", gap: 9 }}>
           <div ref={widgetRef} />
