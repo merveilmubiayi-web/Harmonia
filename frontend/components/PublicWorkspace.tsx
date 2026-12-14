@@ -113,8 +113,8 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
 
   return (
     <AppFrame
-      userLabel="Visiteur"
-      userSubLabel="Connexion requise pour les fonctions privées"
+      userLabel="HARMONIA"
+      userSubLabel="ATLAS • Assistant IA"
       activeNav="conversations"
       navItems={NAV_ITEMS}
       onNavigate={(id) => { setMenuOpen(false); requireSignIn(`L’accès à « ${NAV_ITEMS.find((item) => item.id === id)?.label || "cette rubrique"} »`); }}
