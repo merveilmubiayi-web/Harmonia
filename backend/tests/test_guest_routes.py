@@ -32,7 +32,7 @@ def make_request():
     return Request({
         "type": "http", "method": "POST", "scheme": "https",
         "path": "/api/public/chat", "query_string": b"",
-        "headers": [(b"user-agent", b"pytest-agent"), (b"x-forwarded-for", b"203.0.113.10")],
+        "headers": [(b"user-agent", b"pytest-agent"), (b"x-forwarded-for", b"203.0.113.10"), (b"cf-connecting-ip", b"203.0.113.20")],
         "client": ("127.0.0.1", 1234), "server": ("test", 443),
     })
 
@@ -71,7 +71,7 @@ def test_guest_chat_rejects_invalid_turnstile_before_quota_write(monkeypatch):
     assert conn.cursor_instance.query is None
 
 
-def test_quota_fingerprint_ignores_spoofed_forwarding_headers_and_user_agent(monkeypatch):
+def test_quota_fingerprint_uses_cloudflare_edge_ip_not_forwarded_for_or_peer():
     first = make_request()
     second = Request({
         "type": "http", "method": "POST", "scheme": "https",
@@ -79,20 +79,45 @@ def test_quota_fingerprint_ignores_spoofed_forwarding_headers_and_user_agent(mon
         "headers": [
             (b"user-agent", b"rotated-agent"),
             (b"x-forwarded-for", b"198.51.100.99"),
-            (b"cf-connecting-ip", b"198.51.100.88"),
+            (b"cf-connecting-ip", b"203.0.113.20"),
         ],
-        "client": ("127.0.0.1", 9999), "server": ("test", 443),
+        "client": ("192.0.2.44", 9999), "server": ("test", 443),
     })
     assert guest_routes._visitor_hash(first, "s" * 64) == guest_routes._visitor_hash(second, "s" * 64)
-    assert guest_routes._client_ip(second) == "127.0.0.1"
+    assert guest_routes._client_ip(second) == "203.0.113.20"
+
+
+def test_client_ip_fails_closed_without_cloudflare_edge_header():
+    request = Request({
+        "type": "http", "method": "POST", "scheme": "https",
+        "path": "/api/public/chat", "query_string": b"",
+        "headers": [(b"x-forwarded-for", b"198.51.100.99")],
+        "client": ("192.0.2.44", 9999), "server": ("test", 443),
+    })
+    with pytest.raises(HTTPException) as error:
+        guest_routes._client_ip(request)
+    assert error.value.status_code == 503
+
+
+def test_client_ip_rejects_forwarded_ip_lists():
+    request = Request({
+        "type": "http", "method": "POST", "scheme": "https",
+        "path": "/api/public/chat", "query_string": b"",
+        "headers": [(b"cf-connecting-ip", b"203.0.113.20, 198.51.100.99")],
+        "client": ("192.0.2.44", 9999), "server": ("test", 443),
+    })
+    with pytest.raises(HTTPException) as error:
+        guest_routes._client_ip(request)
+    assert error.value.status_code == 503
 
 
 def test_ipv6_privacy_addresses_in_same_64_share_quota_fingerprint():
     def request_for(ip):
         return Request({
             "type": "http", "method": "POST", "scheme": "https",
-            "path": "/api/public/chat", "query_string": b"", "headers": [],
-            "client": (ip, 443), "server": ("test", 443),
+            "path": "/api/public/chat", "query_string": b"",
+            "headers": [(b"cf-connecting-ip", ip.encode())],
+            "client": ("192.0.2.44", 443), "server": ("test", 443),
         })
     first = request_for("2001:db8:abcd:12::1")
     rotated = request_for("2001:db8:abcd:12::beef")
