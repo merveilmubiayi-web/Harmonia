@@ -5,6 +5,7 @@ import { TopBar } from "./TopBar";
 import { MessageInputBar } from "./MessageInputBar";
 import { MessageBubble, type DisplayMessage } from "./ChatPanel";
 import { AppFrame } from "./AppFrame";
+import type { ChatMessage } from "@/lib/types";
 
 declare global {
   interface Window {
@@ -16,7 +17,7 @@ declare global {
   }
 }
 
-type Message = Extract<DisplayMessage, { local: true }>;
+type Message = ChatMessage & { local: true };
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://harmonia-api-r502.onrender.com";
 const SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
 const SIGN_IN_REQUIRED = /(?:\b(?:créer|creer|lancer|démarrer|demarrer|exécuter|executer|planifier|confier|donner|faire|réaliser|realiser)\b.{0,45}\bmission\b|\bmission\b.{0,35}\b(?:pour moi|à atlas|a atlas|lancer|créer|creer|exécuter|executer)\b|\b(?:analyse|analyser|examiner|évaluer|evaluer|corriger|améliorer|ameliorer)\b.{0,45}\b(?:mon|moi|ce|le|un)\s+cv\b|\b(?:cv|curriculum vitae)\b.{0,45}\b(?:analyse|analyser|évaluer|evaluer|améliorer|ameliorer)\b|\b(?:recruter|recrutement|embaucher|embauche|candidature)\b)/i;
