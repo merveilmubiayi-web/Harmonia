@@ -55,9 +55,15 @@ def _verify_turnstile(token: str, remote_ip: str | None, secret: str, expected_h
     )
 
 def _client_ip(request: Request) -> str:
-    """Return the ASGI-resolved peer IP; never trust client-supplied forwarding headers."""
-    raw_ip = request.client.host if request.client else ""
+    """Use Cloudflare's edge-overwritten client IP header on Render; never parse X-Forwarded-For.
+
+    Render documents that public traffic passes through Cloudflare and that
+    CF-Connecting-IP is written by Cloudflare on every request, replacing any
+    caller-supplied value. Fail closed if the trusted edge header is absent.
+    """
+    raw_ip = request.headers.get("cf-connecting-ip", "").strip()
     try:
+        # Reject lists and malformed values; this header must contain one IP only.
         return str(ipaddress.ip_address(raw_ip))
     except ValueError:
         raise HTTPException(status_code=503, detail="Adresse réseau du visiteur indisponible.") from None
