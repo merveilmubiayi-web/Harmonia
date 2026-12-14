@@ -38,11 +38,10 @@ jobs:
           # The legacy "tools" package was removed from Google's SDK repository.
         with:
           cmdline-tools-version: "latest"
-          tools: ""
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
+
+
+      - name: Install Android SDK packages
+        run: yes | sdkmanager --licenses && sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
