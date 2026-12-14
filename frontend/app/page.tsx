@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useAuth } from "./providers";
 import { AuthScreen } from "@/components/AuthScreen";
 import { SplashScreen } from "@/components/SplashScreen";
 import { AppShell } from "@/components/AppShell";
+import { PublicWorkspace } from "@/components/PublicWorkspace";
 import { api, ApiError } from "@/lib/api";
 import type { Organization } from "@/lib/types";
 
@@ -17,6 +17,7 @@ export default function Home() {
   const [resolvingOrg, setResolvingOrg] = useState(true);
   const [orgError, setOrgError] = useState<string | null>(null);
   const [connectorNotice, setConnectorNotice] = useState<string | null>(null);
+  const [showAuth, setShowAuth] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -60,7 +61,10 @@ export default function Home() {
   }, [session, loading]);
 
   if (loading || (session && resolvingOrg)) return <SplashScreen />;
-  if (!session) return <><AuthScreen /><div style={{ position: "fixed", bottom: 18, left: 0, right: 0, textAlign: "center", zIndex: 5 }}><Link href="/public-chat" style={{ color: "#e6c47c", fontSize: 13 }}>Découvrir Harmonia sans créer de compte →</Link></div></>;
+  if (showAuth && !session) return <AuthScreen />;
+  // Un visiteur arrive directement dans l’interface de travail Harmonia.
+  // Le contrôle Turnstile est intégré au composeur public, pas dans un écran intermédiaire.
+  if (!session) return <PublicWorkspace initialToken="" onSignIn={() => setShowAuth(true)} />;
   if (orgError || !org) {
     return <main style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: 24 }}>
       <img src="/brand/harmonia-mark.webp" alt="Harmonia" width="76" height="66" />
