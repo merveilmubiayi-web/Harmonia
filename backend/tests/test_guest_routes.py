@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from starlette.requests import Request
 
 from app import guest_routes
@@ -16,7 +16,6 @@ class FakeCursor:
     def execute(self, query, params):
         self.query = query
         assert "public_guest_usage" in query
-        assert "request_count < 5" in query
         assert len(params[0]) == 64
     def fetchone(self): return self.row
 
@@ -57,6 +56,7 @@ def test_guest_chat_uses_only_guest_quota_and_returns_ephemeral_answer(monkeypat
     )
     assert result == {"answer": "Harmonia aide à organiser votre PME.", "remaining_today": 4}
     assert "public_guest_usage" in conn.cursor_instance.query
+    assert "request_count < 5" in conn.cursor_instance.query
 
 
 def test_guest_chat_rejects_invalid_turnstile_before_quota_write(monkeypatch):
@@ -168,3 +168,16 @@ def test_guest_atlas_knows_harmonia_creator(monkeypatch):
     assert "créé" in captured["system"]
     assert "développé" in captured["system"]
     assert "Merveil Tshibasu" in result["answer"]
+
+
+
+@pytest.mark.parametrize(("used", "expected"), [(0, 5), (1, 4), (5, 0), (8, 0)])
+def test_guest_quota_reads_authoritative_database_count_after_refresh(monkeypatch, used, expected):
+    conn = setup(monkeypatch, row={"request_count": used} if used else None)
+    response = Response()
+
+    result = guest_routes.public_guest_quota(make_request(), response, conn)
+
+    assert result == {"remaining_today": expected}
+    assert response.headers["cache-control"] == "no-store, max-age=0"
+    assert "SELECT request_count" in conn.cursor_instance.query

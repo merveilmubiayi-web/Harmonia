@@ -12,7 +12,7 @@ import urllib.request
 from typing import Literal
 from urllib.error import HTTPError, URLError
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from app.agents.llm import get_llm
@@ -76,6 +76,31 @@ def _visitor_hash(request: Request, secret: str) -> str:
     # IPv6 privacy addresses rotate within a subnet; charge the stable /64 prefix.
     quota_key = str(ipaddress.ip_network(f"{ip}/64", strict=False)) if ip.version == 6 else str(ip)
     return hmac.new(secret.encode(), f"public-guest-ip:{quota_key}".encode(), hashlib.sha256).hexdigest()
+
+@router.get("/quota")
+def public_guest_quota(request: Request, response: Response, conn=Depends(get_conn)) -> dict:
+    """Return the server-side daily allowance; the browser counter is never authoritative."""
+    if os.getenv("PUBLIC_GUEST_ENABLED", "false").strip().lower() != "true":
+        raise HTTPException(status_code=404, detail="Chat public indisponible.")
+    fingerprint_secret = os.getenv("PUBLIC_GUEST_FINGERPRINT_SECRET", "").strip()
+    if len(fingerprint_secret) < 32:
+        raise HTTPException(status_code=503, detail="Le chat public n'est pas encore configuré.")
+    visitor_hash = _visitor_hash(request, fingerprint_secret)
+    with conn.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT request_count
+            FROM public.public_guest_usage
+            WHERE visitor_hash = %s
+              AND usage_date = (now() AT TIME ZONE 'utc')::date
+            """,
+            (visitor_hash,),
+        )
+        row = cursor.fetchone()
+    response.headers["Cache-Control"] = "no-store, max-age=0"
+    used = int(row["request_count"]) if row else 0
+    return {"remaining_today": max(0, 5 - used)}
+
 
 @router.post("/chat")
 def public_guest_chat(payload: GuestChatRequest, request: Request, conn=Depends(get_conn)) -> dict:

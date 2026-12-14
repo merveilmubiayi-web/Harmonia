@@ -38,7 +38,8 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
   const [input, setInput] = useState("");
   const [token, setToken] = useState(initialToken);
   const [needsChallenge, setNeedsChallenge] = useState(!initialToken);
-  const [remaining, setRemaining] = useState(5);
+  const [remaining, setRemaining] = useState(0);
+  const [quotaLoaded, setQuotaLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -48,6 +49,26 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
   function requireSignIn(feature: string) {
     setError(`${feature} est réservé aux utilisateurs connectés. Connectez-vous pour continuer.`);
   }
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${API_URL}/api/public/quota`, { method: "GET", cache: "no-store" })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Impossible de vérifier le quota.");
+        const count = Number(data.remaining_today);
+        if (!Number.isFinite(count)) throw new Error("Réponse de quota invalide.");
+        if (!cancelled) setRemaining(Math.max(0, Math.min(5, count)));
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setRemaining(0);
+          setError(err instanceof Error ? err.message : "Impossible de vérifier le quota.");
+        }
+      })
+      .finally(() => { if (!cancelled) setQuotaLoaded(true); });
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     if (!needsChallenge || !SITE_KEY || !widgetRef.current) return;
@@ -90,7 +111,7 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
   async function send(files: File[] = []) {
     if (files.length) { setError("Les pièces jointes et l’analyse de documents nécessitent une connexion. Connectez-vous pour continuer."); return; }
     const message = input.trim();
-    if (!message || busy || !token || remaining <= 0) return;
+    if (!message || busy || !token || !quotaLoaded || remaining <= 0) return;
     if (SIGN_IN_REQUIRED.test(message)) {
       setError("Cette fonctionnalité nécessite un compte Harmonia. Connectez-vous pour lancer une mission ou analyser un CV.");
       return;
@@ -105,7 +126,10 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
         body: JSON.stringify({ message, history: messages.slice(-8), turnstile_token: token }),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Une erreur est survenue.");
+      if (!response.ok) {
+        if (response.status === 429) setRemaining(0);
+        throw new Error(typeof data.detail === "string" ? data.detail : "Une erreur est survenue.");
+      }
       setMessages([...next, { id: `local-${Date.now()}-atlas`, role: "assistant", agent_key: "atlas", content: data.answer, created_at: new Date().toISOString(), local: true }]);
       setRemaining(Number(data.remaining_today ?? Math.max(0, remaining - 1)));
       setInput("");
@@ -163,8 +187,8 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
             <span>{error}</span>
             {/(nécessite un compte|connectez-vous|réservé aux utilisateurs connectés|pièces jointes)/i.test(error) && <button type="button" className="btn btn-primary" onClick={onSignIn} style={{ justifySelf: "start" }}>Se connecter</button>}
           </div>}
-          <MessageInputBar value={input} onChange={setInput} onSubmit={send} placeholder="Demander à Harmonia…" disabled={!token || busy || remaining <= 0} sending={busy} />
-          <small style={{ color: "var(--text-faint)", paddingLeft: 4 }}>{remaining} message(s) restant(s) aujourd'hui · Connectez-vous pour les missions, fichiers et fonctions de l'espace.</small>
+          <MessageInputBar value={input} onChange={setInput} onSubmit={send} placeholder="Demander à Harmonia…" disabled={!token || !quotaLoaded || busy || remaining <= 0} sending={busy} />
+          <small style={{ color: "var(--text-faint)", paddingLeft: 4 }}>{!quotaLoaded ? "Vérification du quota…" : remaining + " message(s) restant(s) aujourd'hui"} · Connectez-vous pour les missions, fichiers et fonctions de l'espace.</small>
         </div>
       </div>
     </AppFrame>
