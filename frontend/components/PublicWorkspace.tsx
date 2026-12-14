@@ -2,6 +2,8 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { TopBar } from "./TopBar";
+import { MessageInputBar } from "./MessageInputBar";
+import { MarkdownContent } from "./MarkdownContent";
 import { AppFrame } from "./AppFrame";
 
 declare global {
@@ -62,14 +64,19 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
     };
     const existing = document.querySelector<HTMLScriptElement>('script[data-harmonia-turnstile="true"]');
     if (window.turnstile) render();
-    else if (existing) existing.addEventListener("load", render, { once: true });
-    else {
+    else if (existing) {
+      existing.addEventListener("load", render, { once: true });
+      existing.addEventListener("error", () => { if (!cancelled) setError("Impossible de charger la vérification anti-robot. Actualisez la page."); }, { once: true });
+      // Le script peut déjà être chargé alors que le widget global n'était pas encore disponible.
+      window.setTimeout(render, 0);
+    } else {
       const script = document.createElement("script");
       script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
       script.async = true;
       script.defer = true;
       script.dataset.harmoniaTurnstile = "true";
       script.onload = render;
+      script.onerror = () => { if (!cancelled) setError("Impossible de charger la vérification anti-robot. Actualisez la page."); };
       document.head.appendChild(script);
     }
     return () => {
@@ -79,8 +86,8 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
     };
   }, [needsChallenge]);
 
-  async function send(event: FormEvent) {
-    event.preventDefault();
+  async function send(files: File[] = []) {
+    if (files.length) { setError("Les pièces jointes et l’analyse de documents nécessitent une connexion. Connectez-vous pour continuer."); return; }
     const message = input.trim();
     if (!message || busy || !token || remaining <= 0) return;
     if (SIGN_IN_REQUIRED.test(message)) {
@@ -140,7 +147,7 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
         <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "30px 20px 18px", display: "flex", flexDirection: "column", gap: 15 }}>
           {messages.length === 0 && <div style={{ margin: "auto", textAlign: "center", maxWidth: 560 }}>
             <img src="/brand/harmonia-mark.webp" alt="" width="48" height="48" style={{ objectFit: "contain", marginBottom: 14 }} />
-            <h1 style={{ fontSize: 25, margin: "0 0 10px" }}>Bonjour, je suis Atlas.</h1>
+            <h1 style={{ fontFamily: "Georgia, serif", fontSize: "clamp(30px,5vw,44px)", letterSpacing: "-.04em", fontWeight: 600, margin: "0 0 18px" }}>Bonjour, je suis Atlas.</h1>
             <p style={{ color: "var(--text-muted)", lineHeight: 1.7 }}>Comment puis-je vous aider aujourd’hui ? Vous pouvez discuter avec Atlas. Pour lancer une mission ou accéder à vos données, connectez-vous.</p>
             <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 9, marginTop: 18 }}>
               <button type="button" className="btn" onClick={() => requireSignIn("La création de mission")}>＋ Créer une mission</button>
@@ -149,24 +156,21 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
           </div>}
           {messages.map((item, index) => <div key={index} style={{ alignSelf: item.role === "user" ? "flex-end" : "stretch", maxWidth: item.role === "user" ? "86%" : "100%", padding: item.role === "user" ? "12px 15px" : "12px 0", borderRadius: 14, background: item.role === "user" ? "var(--bg-raised)" : "transparent", border: item.role === "user" ? "1px solid var(--border)" : "0", lineHeight: 1.7, whiteSpace: "pre-wrap" }}>
             {item.role === "assistant" && <div className="brand-wordmark" style={{ color: "var(--accent-strong)", fontSize: 10, marginBottom: 7 }}>ATLAS</div>}
-            {item.content}
+            <MarkdownContent content={item.content} showSources={item.role === "assistant"} />
             {item.role === "assistant" && /(?:nécessite un compte|connectez-vous|réservé aux utilisateurs connectés)/i.test(item.content) && <button type="button" className="btn btn-primary" onClick={onSignIn} style={{ marginTop: 10 }}>Se connecter</button>}
           </div>)}
           {busy && <p style={{ color: "var(--text-muted)" }}>Atlas prépare une réponse…</p>}
         </div>
-        <form onSubmit={send} style={{ padding: "12px 16px max(14px, env(safe-area-inset-bottom))", borderTop: "1px solid var(--border-soft)", display: "grid", gap: 10 }}>
-          <textarea value={input} onChange={e => setInput(e.target.value)} maxLength={2000} rows={2} placeholder="Écrivez à Atlas…" disabled={busy || remaining <= 0} style={{ width: "100%", resize: "vertical", color: "var(--text)", background: "var(--bg-raised)", border: "1px solid var(--border)", borderRadius: 14, padding: 13, font: "inherit" }} />
+        <div style={{ padding: "12px 20px max(14px, env(safe-area-inset-bottom))", borderTop: "1px solid var(--border-soft)", display: "grid", gap: 9 }}>
           <div ref={widgetRef} />
           {!SITE_KEY && <p role="alert" style={{ color: "var(--danger)", fontSize: 12 }}>La vérification anti-robot n'est pas configurée.</p>}
           {error && <div role="alert" style={{ display: "grid", gap: 9, color: "var(--text)", fontSize: 13 }}>
             <span>{error}</span>
-            {/(nécessite un compte|connectez-vous|réservé aux utilisateurs connectés)/i.test(error) && <button type="button" className="btn btn-primary" onClick={onSignIn} style={{ justifySelf: "start" }}>Se connecter</button>}
+            {/(nécessite un compte|connectez-vous|réservé aux utilisateurs connectés|pièces jointes)/i.test(error) && <button type="button" className="btn btn-primary" onClick={onSignIn} style={{ justifySelf: "start" }}>Se connecter</button>}
           </div>}
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-            <small style={{ color: "var(--text-faint)" }}>{remaining} message(s) restant(s) aujourd'hui</small>
-            <button type="submit" className="btn btn-primary" disabled={busy || !input.trim() || !token || remaining <= 0}>{busy ? "Envoi…" : "Envoyer"}</button>
-          </div>
-        </form>
+          <MessageInputBar value={input} onChange={setInput} onSubmit={send} placeholder="Demander à Harmonia…" disabled={!token || busy || remaining <= 0} sending={busy} />
+          <small style={{ color: "var(--text-faint)", paddingLeft: 4 }}>{remaining} message(s) restant(s) aujourd'hui · Connectez-vous pour les missions, fichiers et fonctions de l'espace.</small>
+        </div>
       </div>
     </AppFrame>
   );
