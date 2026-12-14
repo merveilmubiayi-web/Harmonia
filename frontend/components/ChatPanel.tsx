@@ -18,7 +18,7 @@ interface ChatPanelProps {
   onMissionChange?: (mission: { status: MissionStatus } | null) => void;
 }
 
-type DisplayMessage = ChatMessage | { id: string; role: "assistant"; agent_key: string; content: string; created_at: string; local: true; my_rating?: 1 | -1 | null; attachments?: ChatMessage["attachments"] };
+export type DisplayMessage = ChatMessage | { id: string; role: "assistant"; agent_key: string; content: string; created_at: string; local: true; my_rating?: 1 | -1 | null; attachments?: ChatMessage["attachments"] };
 
 interface MissionView {
   mission: Mission;
@@ -481,7 +481,7 @@ export function ChatPanel({ orgId, conversation, displayName, initialMessage, on
   );
 }
 
-function MessageBubble({ message, onDelete, onRate }: { message: DisplayMessage; onDelete: () => void; onRate: (rating: 1 | -1) => void }) {
+export function MessageBubble({ message, onDelete, onRate }: { message: DisplayMessage; onDelete: () => void; onRate: (rating: 1 | -1) => void }) {
   const [rating, setRating] = useState<1 | -1 | null>(message.my_rating === 1 || message.my_rating === -1 ? message.my_rating : null);
   const [shareState, setShareState] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);

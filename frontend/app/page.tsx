@@ -72,9 +72,10 @@ export default function Home() {
     return () => { active = false; };
   }, [session, loading]);
 
-  if (loading || !captchaToken) return <SplashScreen onVerified={handleCaptchaVerified} />;
+  if (loading) return <SplashScreen onVerified={handleCaptchaVerified} />;
   if (showAuth && !session) return <AuthScreen />;
   if (!session) return <PublicWorkspace initialToken={captchaToken} onSignIn={() => setShowAuth(true)} />;
+  if (!captchaToken) return <SplashScreen onVerified={handleCaptchaVerified} />;
 
   if (resolvingOrg) return <main className="harmonia-splash" role="status"><div className="harmonia-splash-content"><img src="/brand/harmonia-logo.webp" alt="Harmonia" className="harmonia-splash-logo" /><p className="harmonia-splash-caption">Ouverture de votre espace de travail…</p><div className="harmonia-loading-track"><span /></div></div></main>;
   if (orgError || !org) {
