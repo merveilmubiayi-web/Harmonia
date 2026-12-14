@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { TopBar } from "./TopBar";
 import { MessageInputBar } from "./MessageInputBar";
-import { MessageBubble, type DisplayMessage } from "./ChatPanel";
+import { MessageBubble } from "./ChatPanel";
 import { AppFrame } from "./AppFrame";
 import type { ChatMessage } from "@/lib/types";
 
