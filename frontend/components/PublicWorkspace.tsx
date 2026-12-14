@@ -127,7 +127,7 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
       onNavigate={(id) => { setMenuOpen(false); requireSignIn(`L’accès à « ${NAV_ITEMS.find((item) => item.id === id)?.label || "cette rubrique"} »`); }}
       onNewAction={onSignIn}
       newActionLabel="Se connecter"
-      header={<TopBar mode="menu" onAction={() => setMenuOpen((open) => !open)} title="HARMONIA" subtitle="ATLAS • Assistant IA" rightSlot={<button type="button" className="btn btn-primary" onClick={onSignIn} style={{ padding: "9px 13px", fontSize: 12 }}>Se connecter</button>} />}
+      header={<TopBar mode="back" onAction={onSignIn} title="Nouvelle conversation" subtitle="ATLAS • Assistant IA" />}
       overlay={menuOpen ? <div style={{ position: "fixed", inset: 0, zIndex: 60, display: "flex" }}>
         <button type="button" aria-label="Fermer le menu" onClick={() => setMenuOpen(false)} style={{ position: "absolute", inset: 0, border: 0, background: "var(--bg-overlay)", backdropFilter: "blur(2px)" }} />
         <nav aria-label="Navigation Harmonia" style={{ position: "relative", width: "min(320px, 86vw)", height: "100%", overflowY: "auto", display: "flex", flexDirection: "column", gap: 6, padding: 20, background: "var(--bg)", borderRight: "1px solid var(--border-soft)" }}>
@@ -147,7 +147,7 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
         <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "30px 20px 18px", display: "flex", flexDirection: "column", gap: 15 }}>
           {messages.length === 0 && <div style={{ margin: "auto", textAlign: "center", maxWidth: 560 }}>
             <img src="/brand/harmonia-mark.webp" alt="" width="48" height="48" style={{ objectFit: "contain", marginBottom: 14 }} />
-            <h1 style={{ fontFamily: "Georgia, serif", fontSize: "clamp(30px,5vw,44px)", letterSpacing: "-.04em", fontWeight: 600, margin: "0 0 18px" }}>Bonjour, je suis Atlas.</h1>
+            <h1 style={{ fontFamily: "Georgia, serif", fontSize: "clamp(30px,5vw,44px)", letterSpacing: "-.04em", fontWeight: 600, margin: "0 0 46px" }}>Bonjour, je suis Atlas.</h1>
             <p style={{ color: "var(--text-muted)", lineHeight: 1.7 }}>Comment puis-je vous aider aujourd’hui ? Vous pouvez discuter avec Atlas. Pour lancer une mission ou accéder à vos données, connectez-vous.</p>
             <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 9, marginTop: 18 }}>
               <button type="button" className="btn" onClick={() => requireSignIn("La création de mission")}>＋ Créer une mission</button>
