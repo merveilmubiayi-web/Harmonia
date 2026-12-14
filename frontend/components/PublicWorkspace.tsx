@@ -126,6 +126,7 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
             {messages.map((item, index) => <div key={index} style={{ alignSelf: item.role === "user" ? "flex-end" : "stretch", maxWidth: item.role === "user" ? "86%" : "100%", padding: item.role === "user" ? "12px 15px" : "12px 0", borderRadius: 14, background: item.role === "user" ? "var(--bg-raised)" : "transparent", border: item.role === "user" ? "1px solid var(--border)" : "0", lineHeight: 1.7, whiteSpace: "pre-wrap" }}>
               {item.role === "assistant" && <div className="brand-wordmark" style={{ color: "var(--accent-strong)", fontSize: 10, marginBottom: 7 }}>ATLAS</div>}
               {item.content}
+              {item.role === "assistant" && /(?:nécessite un compte|connectez-vous|réservé aux utilisateurs connectés)/i.test(item.content) && <button type="button" className="btn btn-primary" onClick={onSignIn} style={{ marginTop: 10 }}>Se connecter</button>}
             </div>)}
             {busy && <p style={{ color: "var(--text-muted)" }}>Atlas prépare une réponse…</p>}
           </div>
