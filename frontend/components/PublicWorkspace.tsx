@@ -38,6 +38,7 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
   const [remaining, setRemaining] = useState(5);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
   const widgetRef = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string | null>(null);
 
@@ -116,10 +117,19 @@ export function PublicWorkspace({ initialToken, onSignIn }: { initialToken: stri
       userSubLabel="Connexion requise pour les fonctions privées"
       activeNav="conversations"
       navItems={NAV_ITEMS}
-      onNavigate={(id) => requireSignIn(`L’accès à « ${NAV_ITEMS.find((item) => item.id === id)?.label || "cette rubrique"} »`)}
+      onNavigate={(id) => { setMenuOpen(false); requireSignIn(`L’accès à « ${NAV_ITEMS.find((item) => item.id === id)?.label || "cette rubrique"} »`); }}
       onNewAction={onSignIn}
       newActionLabel="Se connecter"
-      header={<TopBar mode="menu" onAction={onSignIn} title="HARMONIA" subtitle="ATLAS • Assistant IA" rightSlot={<button type="button" className="btn btn-primary" onClick={onSignIn} style={{ padding: "9px 13px", fontSize: 12 }}>Se connecter</button>} />}
+      header={<TopBar mode="menu" onAction={() => setMenuOpen((open) => !open)} title="HARMONIA" subtitle="ATLAS • Assistant IA" rightSlot={<button type="button" className="btn btn-primary" onClick={onSignIn} style={{ padding: "9px 13px", fontSize: 12 }}>Se connecter</button>} />}
+      overlay={menuOpen ? <div style={{ position: "fixed", inset: 0, zIndex: 60, display: "flex" }}>
+        <button type="button" aria-label="Fermer le menu" onClick={() => setMenuOpen(false)} style={{ position: "absolute", inset: 0, border: 0, background: "var(--bg-overlay)", backdropFilter: "blur(2px)" }} />
+        <nav aria-label="Navigation Harmonia" style={{ position: "relative", width: "min(320px, 86vw)", height: "100%", overflowY: "auto", display: "flex", flexDirection: "column", gap: 6, padding: 20, background: "var(--bg)", borderRight: "1px solid var(--border-soft)" }}>
+          <div className="brand-wordmark" style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 18 }}><img src="/brand/harmonia-mark.webp" alt="" style={{ width: 30, height: 30, objectFit: "contain" }} /> HARMONIA</div>
+          <div style={{ color: "var(--text-muted)", fontSize: 12, marginBottom: 10 }}>Connectez-vous pour accéder à votre espace complet.</div>
+          {NAV_ITEMS.map((item) => <button key={item.id} type="button" className="btn-ghost" onClick={() => { setMenuOpen(false); requireSignIn(`L’accès à « ${item.label} »`); }} style={{ textAlign: "left", padding: "11px 12px", borderRadius: 9 }}>{item.label} <span aria-hidden="true" style={{ float: "right", opacity: .6 }}>⌑</span></button>)}
+          <button type="button" className="btn btn-primary" onClick={onSignIn} style={{ marginTop: 12 }}>Se connecter</button>
+        </nav>
+      </div> : null}
       preview={<>
         <div className="desktop-preview-heading">Aperçu du travail</div>
         <div className="desktop-preview-card"><span className="desktop-preview-kicker">ATLAS • EN DIRECT</span><strong>Votre espace de travail</strong><p>Échangez avec Atlas. Les données, missions et résultats privés sont accessibles après connexion.</p></div>
