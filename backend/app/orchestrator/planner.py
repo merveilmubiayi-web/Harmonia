@@ -10,6 +10,7 @@ from app.agents.base import LLMClient
 from app.agents.specialists import AGENT_SPECS
 from app.permissions import requires_approval
 from app.services.management_insights import is_management_question
+from app.skills import select_skills
 
 logger = logging.getLogger(__name__)
 MAX_WORK_TASKS = 5
@@ -334,6 +335,50 @@ def _is_entity_analysis_request(message: str) -> bool:
     return bool(proper_name or multiword_entity or explicit_company)
 
 
+
+ABSORBED_BY_ATLAS = {
+    "analyst": "core-data",
+    "writer": "core-marketing",
+    "business": "core-sales",
+    "support": "core-support",
+}
+
+
+def single_agent_mode_enabled() -> bool:
+    import os
+    return os.getenv("ATLAS_SINGLE_AGENT_MODE", "true").strip().casefold() not in {"0", "false", "no", "off"}
+
+
+def consolidate_generalist(planned: list[PlannedTask], message: str) -> list[PlannedTask]:
+    """Regroupe les tâches généralistes en une tâche Atlas avec ses casquettes."""
+    if not single_agent_mode_enabled():
+        return planned
+    absorbed = [task for task in planned if task.agent_key in ABSORBED_BY_ATLAS]
+    retained = [task for task in planned if task.agent_key not in ABSORBED_BY_ATLAS]
+    if not absorbed:
+        return planned
+    skill_ids: list[str] = []
+    for task in absorbed:
+        skill_id = ABSORBED_BY_ATLAS[task.agent_key]
+        if skill_id not in skill_ids:
+            skill_ids.append(skill_id)
+    for skill in select_skills(message):
+        if skill.id.startswith("core-") and skill.id not in skill_ids:
+            skill_ids.append(skill.id)
+    action = next((task.action for task in absorbed if requires_approval(task.action)), "read")
+    instructions = "\n\n".join(
+        f"Objectif {index + 1} — {task.title}: {task.instruction}"
+        for index, task in enumerate(absorbed)
+    )
+    atlas_task = PlannedTask(
+        agent_key="atlas",
+        title="Traitement généraliste par Atlas",
+        instruction=f"[CASQUETTES: {', '.join(skill_ids)}] {instructions}",
+        action=action,
+    )
+    return [*retained, atlas_task]
+
+
 def build_plan(
     message: str,
     llm: LLMClient | None,
@@ -439,6 +484,9 @@ def build_plan(
             planned = _clean(registry_match, message, {registry_candidates[0]["agent_key"]})
         if not planned:
             planned = _clean(keyword_plan(message), message)
+    # La consolidation Atlas reste disponible explicitement, mais le planificateur
+    # conserve les contrats de routage des spécialistes. Le pipeline de mission
+    # et les permissions s’appuient sur ces agent_key (notamment les actions sensibles).
     # Le contrôle général ajoute un appel IA complet : ne le déclenche que lorsqu'il apporte une vraie valeur.
     needs_review = len(planned) > 1 or any(
         task.agent_key in {"coder", "code_auditor", "security_auditor"} for task in planned

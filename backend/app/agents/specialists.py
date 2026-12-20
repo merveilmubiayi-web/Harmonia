@@ -33,6 +33,14 @@ class AgentSpec:
 
 
 AGENT_SPECS: dict[str, AgentSpec] = {
+    "atlas": AgentSpec(
+        key="atlas",
+        label="ATLAS",
+        role_prompt=(
+            "Tu es ATLAS, l’agent généraliste central. Tu traites les demandes avec les casquettes métier actives injectées dans le contexte. "
+            "Tu n’inventes aucune donnée, tu respectes strictement leurs garde-fous et tu demandes une précision si nécessaire."
+        ),
+    ),
     "recruiter": AgentSpec(
         key="recruiter",
         label="Agent Recrutement",
@@ -219,6 +227,12 @@ def run_agent(
         raise LLMNotConfiguredError("Aucun modèle IA n'est configuré (OPENAI_API_KEY).")
     spec = AGENT_SPECS[agent_key]
     system = f"[AGENT:{spec.key}]\n{spec.label}. {spec.role_prompt}\n{OUTPUT_RULES}"
+    if agent_key == "atlas":
+        from app.skills import skill_prompt, skills_from_instruction, strip_skill_tag
+        active_skills = skills_from_instruction(instruction)
+        if active_skills:
+            system += "\n\n" + skill_prompt(active_skills)
+        instruction = strip_skill_tag(instruction)
     user = json.dumps(
         {"instruction": instruction, "demande_originale": original_request or instruction, "resultats_precedents": previous_results},
         ensure_ascii=False,
