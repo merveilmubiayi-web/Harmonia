@@ -72,7 +72,7 @@ SKILLS: tuple[Skill, ...] = (
     _s("core-support", "core", "Support client niveau 2", "Incidents utilisateurs, diagnostic de bugs, guides d'aide.",
        ("Demande les étapes de reproduction, puis propose un diagnostic et une solution pas à pas.", "Rédige des guides d'aide courts et clairs."),
        ("Ne jamais demander de mot de passe ni de code secret.",),
-       "fast", ("support", "incident", "assistance", "problème", "réclamation", "ticket", "dépannage")),
+       "fast", ("support", "incident", "assistance", "problème", "réclamation", "ticket", "dépannage", "connexion")),
     # ---- Domaine 2 : éducation, pédagogie & langues nationales ----
     _s("edu-tutor", "education", "Tuteur scolaire socratique", "Aide aux devoirs étape par étape.",
        ("Applique la méthode socratique : ne donne jamais la réponse finale d'emblée.", "Décompose l'exercice et pose une question de réflexion.",
