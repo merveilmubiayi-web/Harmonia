@@ -379,6 +379,27 @@ def consolidate_generalist(planned: list[PlannedTask], message: str) -> list[Pla
     return [*retained, atlas_task]
 
 
+def _is_writing_request(message: str) -> bool:
+    """Route les demandes explicites de rédaction vers Writer sans dépendre du LLM."""
+    normalized = _normalize_intent_text(message)
+    direct_request = bool(re.match(
+        r"^(?:ecrit|ecris|ecrire|redige|rediger|prepare|preparer|genere|generer|"
+        r"compose|composer|cree|creer|fais|faire|write|draft)\b",
+        normalized,
+    ))
+    requested_action = bool(re.search(
+        r"\b(?:je veux|je voudrais|je souhaite|j aimerais|i want|i need|can you|"
+        r"could you|peux tu|pourrais tu)\b",
+        normalized,
+    ))
+    has_document = bool(re.search(
+        r"\b(?:cv|curriculum vitae|lettre de motivation|lettre|resume|biographie|"
+        r"profil linkedin|presentation|rapport|proposition)\b",
+        normalized,
+    ))
+    return (direct_request or requested_action) and has_document
+
+
 def build_plan(
     message: str,
     llm: LLMClient | None,
@@ -398,6 +419,14 @@ def build_plan(
             action="read",
         )]
         mode = "regle:recrutement"
+    elif _is_writing_request(message):
+        planned = [PlannedTask(
+            agent_key="writer",
+            title=TASK_TITLES["writer"],
+            instruction=message,
+            action="draft",
+        )]
+        mode = "regle:redaction"
     elif _is_repository_change_request(message):
         planned = _clean([
             PlannedTask(

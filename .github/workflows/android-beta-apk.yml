@@ -2,6 +2,11 @@ name: Build Harmonia Android beta APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/android-beta-apk.yml"
+      - "frontend/capacitor.config.ts"
   push:
     branches: [main]
     paths:
@@ -35,8 +40,9 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-          # The legacy "tools" package was removed from Google's SDK repository.
         with:
+          # setup-android v3 defaults to the removed legacy "tools" package.
+          packages: ""
           cmdline-tools-version: "latest"
 
 
