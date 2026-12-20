@@ -33,9 +33,9 @@ MISSION_INTENT_MARKERS = (
     "crée", "créer", "création", "construis", "construire", "développe ", "développer",
     "code", "programme", "implémente", "implémenter", "analyse", "analyser", "audite", "auditer",
     "recherche", "rechercher", "cherche", "trouve", "trouver", "rédige", "rédiger",
-    "écris", "écrire", "écrit", "ecrit", "ecris", "ecrire",
-    "rédige", "redige", "rédiger", "rediger", "génère", "genere", "générer", "generer",
-    "prépare", "prepare", "préparer", "preparer", "compare", "comparer",
+    "écris", "écrire", "rédige", "rédiger", "génère", "générer", "prépare", "préparer",
+    "ecrit moi", "ecrit-moi", "ecris moi", "ecris-moi", "redige moi", "redige-moi",
+    "prepare moi", "prepare-moi", "genere moi", "genere-moi", "compare", "comparer",
     "extrais", "extraire", "résume", "résumer", "organise", "organiser", "planifie", "planifier",
     "exécute", "exécuter", "postule", "candidater", "candidate",
     "envoie", "envoyer", "publie", "publier", "supprime", "supprimer", "paie", "payer", "applique", "appliquer",
@@ -80,7 +80,7 @@ def _is_mission_request(content: str) -> bool:
     explicit_object_request = re.search(
         r"\b(?:je veux|je voudrais|j['’ ]aimerais|je souhaite|i want|i need|can you|could you|please)\b.{0,100}"
         r"\b(?:site|website|application|app|plateforme|platform|logiciel|software|depot|repository|repo|"
-        r"rapport|report|analyse|audit|campagne|campaign|api)\b",
+        r"rapport|report|analyse|audit|campagne|campaign|api|cv|curriculum vitae|lettre de motivation|lettre)\b",
         normalized,
     )
     return bool(explicit_object_request) or any(marker in normalized for marker in MISSION_INTENT_MARKERS)

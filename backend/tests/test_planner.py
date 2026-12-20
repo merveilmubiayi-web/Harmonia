@@ -58,6 +58,11 @@ def test_cv_and_cover_letter_requests_route_directly_to_writer_even_if_llm_sugge
     assert _keys(plan) == ["writer"]
 
 
+def test_existing_cv_analysis_does_not_get_misrouted_to_writer():
+    plan, _ = build_plan("Analyse mon CV et dis-moi ce qui manque", None)
+    assert "writer" not in _keys(plan)
+
+
 def test_github_read_only_review_does_not_launch_claude_codeur():
     plan, mode = build_plan("Analyse le dépôt merveilmubiayi-web/Harmonia sans rien modifier", None)
     assert mode == "regle:developpement"
