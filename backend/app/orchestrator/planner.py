@@ -484,8 +484,9 @@ def build_plan(
             planned = _clean(registry_match, message, {registry_candidates[0]["agent_key"]})
         if not planned:
             planned = _clean(keyword_plan(message), message)
-    if single_agent_mode_enabled():
-        planned = consolidate_generalist(planned, message)
+    # La consolidation Atlas reste disponible explicitement, mais le planificateur
+    # conserve les contrats de routage des spécialistes. Le pipeline de mission
+    # et les permissions s’appuient sur ces agent_key (notamment les actions sensibles).
     # Le contrôle général ajoute un appel IA complet : ne le déclenche que lorsqu'il apporte une vraie valeur.
     needs_review = len(planned) > 1 or any(
         task.agent_key in {"coder", "code_auditor", "security_auditor"} for task in planned
