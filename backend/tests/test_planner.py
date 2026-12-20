@@ -44,6 +44,20 @@ def test_generic_code_creation_without_github_target_stays_with_coder():
     assert _keys(plan) == ["coder", "code_auditor", "auditor"]
 
 
+def test_cv_and_cover_letter_requests_route_directly_to_writer_even_if_llm_suggests_research():
+    llm = _ScriptedLLM({"tasks": [
+        {"agent_key": "research", "title": "Recherche", "instruction": "x", "action": "read"}
+    ]})
+    plan, mode = build_plan("Ecrit moi un CV professionnel", llm)
+    assert mode == "regle:redaction"
+    assert _keys(plan) == ["writer"]
+    assert plan[0].action == "draft"
+
+    plan, mode = build_plan("Écris-moi une lettre de motivation", None)
+    assert mode == "regle:redaction"
+    assert _keys(plan) == ["writer"]
+
+
 def test_github_read_only_review_does_not_launch_claude_codeur():
     plan, mode = build_plan("Analyse le dépôt merveilmubiayi-web/Harmonia sans rien modifier", None)
     assert mode == "regle:developpement"

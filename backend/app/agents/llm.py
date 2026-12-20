@@ -7,7 +7,7 @@ from urllib.error import HTTPError, URLError
 from typing import Any
 
 from fastapi import Depends
-from openai import APIConnectionError, OpenAI
+from openai import APIConnectionError, AsyncOpenAI, OpenAI
 
 from app.agents.base import LLMClient, LLMNotConfiguredError
 from app.reliability.retry import retry_transient
@@ -22,10 +22,20 @@ class OpenAIJSONClient:
         if base_url:
             options["base_url"] = base_url
         self._client = OpenAI(**options)
+        self._client_options = dict(options)
+        self._timeout = timeout
         self._model = model
         self._base_url = base_url
         self._reasoning_effort = reasoning_effort
         self._extra_body = dict(extra_body or {})
+
+    async def _create_completion_with_deadline(self, **kwargs):
+        """Apply a wall-clock deadline as well as the HTTP client's inactivity timeout."""
+        async with AsyncOpenAI(**self._client_options) as client:
+            return await asyncio.wait_for(
+                client.chat.completions.create(**kwargs),
+                timeout=self._timeout,
+            )
 
     async def acomplete_json_with_tools(
         self, *, system: str, user: str, tools: list[Any], max_tool_calls: int = 8,
@@ -160,22 +170,25 @@ class OpenAIJSONClient:
 
     def complete_json(self, *, system: str, user: str) -> dict[str, Any]:
         def request():
+            return asyncio.run(self._create_completion_with_deadline(
+                model=self._model,
+                messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+                response_format={"type": "json_object"},
+                temperature=0.2,
+                **({"extra_body": {**getattr(self, "_extra_body", {}), **({"reasoning": {"effort": self._reasoning_effort}} if self._reasoning_effort else {})}} if (getattr(self, "_extra_body", {}) or self._reasoning_effort) else {}),
+            ))
+
+        def request_with_retry():
             return retry_transient(
-                lambda: self._client.chat.completions.create(
-                    model=self._model,
-                    messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-                    response_format={"type": "json_object"},
-                    temperature=0.2,
-                    **({"extra_body": {**getattr(self, "_extra_body", {}), **({"reasoning": {"effort": self._reasoning_effort}} if self._reasoning_effort else {})}} if (getattr(self, "_extra_body", {}) or self._reasoning_effort) else {}),
-                ),
+                request,
                 retry_exceptions=(APIConnectionError, ConnectionError, TimeoutError),
-                max_attempts=3,
+                max_attempts=2,
                 initial_interval=0.5,
                 backoff=2.0,
             )
 
         with traced_span("llm.complete_json", **{"operation": "llm", "model": self._model}):
-            response = call_with_breaker(f"llm:{self._model}", request)
+            response = call_with_breaker(f"llm:{self._model}", request_with_retry)
             content = response.choices[0].message.content or "{}"
             data = json.loads(content)
         if not isinstance(data, dict):

@@ -37,6 +37,8 @@ jobs:
         uses: android-actions/setup-android@v3
           # The legacy "tools" package was removed from Google's SDK repository.
         with:
+          # setup-android v3 defaults to the removed legacy "tools" package.
+          packages: ""
           cmdline-tools-version: "latest"
 
 

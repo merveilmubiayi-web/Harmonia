@@ -33,7 +33,9 @@ MISSION_INTENT_MARKERS = (
     "crée", "créer", "création", "construis", "construire", "développe ", "développer",
     "code", "programme", "implémente", "implémenter", "analyse", "analyser", "audite", "auditer",
     "recherche", "rechercher", "cherche", "trouve", "trouver", "rédige", "rédiger",
-    "écris", "écrire", "génère", "générer", "prépare", "préparer", "compare", "comparer",
+    "écris", "écrire", "écrit", "ecrit", "ecris", "ecrire",
+    "rédige", "redige", "rédiger", "rediger", "génère", "genere", "générer", "generer",
+    "prépare", "prepare", "préparer", "preparer", "compare", "comparer",
     "extrais", "extraire", "résume", "résumer", "organise", "organiser", "planifie", "planifier",
     "exécute", "exécuter", "postule", "candidater", "candidate",
     "envoie", "envoyer", "publie", "publier", "supprime", "supprimer", "paie", "payer", "applique", "appliquer",
@@ -102,6 +104,8 @@ def _conversation_reply(conn: Connection, actor: AuthUser, organization_id: UUID
     )
     profile_context = profile_service.load_agent_context(conn, actor)
     memory_context = memory_service.load_memory_context(conn, actor.id, organization_id)
+    # Ne pas conserver de transaction PostgreSQL ouverte pendant l'appel au fournisseur IA.
+    conn.commit()
     profile_block = ""
     if profile_context:
         profile_block += (
@@ -119,10 +123,12 @@ def _conversation_reply(conn: Connection, actor: AuthUser, organization_id: UUID
             "\n[FIN DE LA MÉMOIRE]"
         )
     try:
+        logger.info("Réponse conversationnelle Atlas démarrée (conversation_id=%s)", conversation_id)
         payload = llm.complete_json(
             system=CONVERSATION_PROMPT,
             user=f"Profil et mémoire enregistrés :{profile_block}\n\nHistorique récent :\n{transcript}\n\nDernier message et contexte :\n{objective}",
         )
+        logger.info("Réponse conversationnelle Atlas reçue (conversation_id=%s)", conversation_id)
         answer = payload.get("message") if isinstance(payload, dict) else None
         if not isinstance(answer, str) or not answer.strip():
             raise ValueError("Réponse conversationnelle vide")

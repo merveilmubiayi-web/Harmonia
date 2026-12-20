@@ -60,7 +60,7 @@ KEYWORD_AGENTS: list[tuple[str, tuple[str, ...]]] = [
     ("research", ("recherch", "veille", "concurren", "marché", "actualit", "source", "linkedin", "upwork", "fiverr")),
     ("analyst", ("analys", "rapport", "chiffre", "donnée", "kpi", "bilan", "statistique", "compar", "classement")),
     ("support", ("réclamation", "plainte", "ticket", "assistance", "support", "répondre au client")),
-    ("writer", ("rédige", "rédiger", "rédaction", "mise en page", "mise en forme", "contenu", "article", "lettre", "présentation", "reformule")),
+    ("writer", ("rédige", "redige", "rédiger", "rediger", "écrit", "ecrit", "écris", "ecris", "écrire", "ecrire", "rédaction", "mise en page", "mise en forme", "contenu", "article", "lettre", "cv", "curriculum vitae", "motivation", "présentation", "reformule")),
     ("business", ("prospect", "commercial", "vente", "proposition", "stratégie", "e-mail", "email", "campagne", "devis", "prospection")),
     ("coder", ("code", "coder", "développe ", "développer", "program", "bug", "fonctionnalité", "implémente", "application", "site web", "api")),
     ("code_auditor", ("revue de code", "audit de code", "code review", "qualité du code", "refactor")),
@@ -379,6 +379,22 @@ def consolidate_generalist(planned: list[PlannedTask], message: str) -> list[Pla
     return [*retained, atlas_task]
 
 
+def _is_writing_request(message: str) -> bool:
+    """Route les demandes explicites de rédaction vers Writer sans dépendre du LLM."""
+    normalized = _normalize_intent_text(message)
+    has_writing_verb = bool(re.search(
+        r"\b(?:ecrit|ecris|ecrire|redige|rediger|prepare|preparer|genere|generer|"
+        r"compose|composer|cree|creer|fais|faire|write|draft)\b",
+        normalized,
+    ))
+    has_document = bool(re.search(
+        r"\b(?:cv|curriculum vitae|lettre de motivation|lettre|resume|biographie|"
+        r"profil linkedin|presentation|rapport|proposition)\b",
+        normalized,
+    ))
+    return has_writing_verb and has_document
+
+
 def build_plan(
     message: str,
     llm: LLMClient | None,
@@ -398,6 +414,14 @@ def build_plan(
             action="read",
         )]
         mode = "regle:recrutement"
+    elif _is_writing_request(message):
+        planned = [PlannedTask(
+            agent_key="writer",
+            title=TASK_TITLES["writer"],
+            instruction=message,
+            action="draft",
+        )]
+        mode = "regle:redaction"
     elif _is_repository_change_request(message):
         planned = _clean([
             PlannedTask(
